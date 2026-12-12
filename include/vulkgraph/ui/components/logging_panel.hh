@@ -12,6 +12,10 @@ public:
 
 private:
   void render() override;
+  void applyTheme(const Theme &theme, ThemeColorSpace target) override;
+
+  ImVec4 warning_color_{};
+  ImVec4 error_color_{};
 
   bool auto_scroll_{true};
   int minimum_level_;

@@ -73,7 +73,8 @@ public:
 
   void update(const OverlayPassDesc &desc);
 
-  auto mesh(const scene::IMesh &mesh, uint32_t instances = 1) -> OverlayPass &;
+  auto mesh(const scene::IMesh &mesh, uint32_t instances = 1,
+            uint32_t firstInstance = 0) -> OverlayPass &;
   void clearMesh();
 
   [[nodiscard]] auto target(uint32_t frameIndex) const
@@ -113,6 +114,7 @@ private:
   std::optional<std::reference_wrapper<const scene::IMesh>> mesh_{};
   std::unique_ptr<scene::IndexBuffer> line_indices_;
   uint32_t instances_{1};
+  uint32_t first_instance_{0};
 
   void validate(const OverlayPassDesc &desc) const;
   [[nodiscard]] auto validateTargets() const -> VkFormat;

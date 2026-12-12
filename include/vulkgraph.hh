@@ -17,6 +17,8 @@
 #include "vulkgraph/exec/apps/compute.hh"
 #include "vulkgraph/exec/apps/render.hh"
 #include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/engines/compute.hh"
+#include "vulkgraph/exec/engines/render.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"

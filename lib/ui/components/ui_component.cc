@@ -2,8 +2,9 @@
 
 namespace vulkgraph::ui {
 
-UiComponent::UiComponent(std::string name, bool defaultOpen)
-    : name_(std::move(name)), open_(defaultOpen), default_open_(defaultOpen) {}
+UiComponent::UiComponent(std::string name, bool defaultOpen, PanelRegion region)
+    : name_(std::move(name)), region_(region), open_(defaultOpen),
+      default_open_(defaultOpen) {}
 
 void UiComponent::renderWindow() {
   ImGui::SetNextWindowSize(

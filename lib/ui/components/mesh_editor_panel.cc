@@ -1,4 +1,5 @@
 #include "vulkgraph/ui/components/mesh_editor_panel.hh"
+#include "panel_text.hh"
 #include <imgui.h>
 #include <utility>
 
@@ -18,12 +19,6 @@ void MeshEditorPanel::render() {
     filter_.Build();
   }
 
-  ImGui::BeginDisabled(selection_.type != SelectionType::Mesh);
-  if (ImGui::Button("Clear selection")) {
-    on_select_({});
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
   ImGui::TextDisabled("%zu meshes", meshNames.size());
 
   if (meshNames.empty()) {
@@ -31,14 +26,14 @@ void MeshEditorPanel::render() {
     return;
   }
 
-  if (ImGui::BeginChild("##mesh_list", ImVec2(0.0f, 0.0f))) {
+  if (ImGui::BeginChild("##mesh_list")) {
     for (const auto &name : meshNames) {
       if (!filter_.PassFilter(name.c_str())) {
         continue;
       }
       const bool selected =
           selection_.type == SelectionType::Mesh && selection_.name == name;
-      if (ImGui::Selectable(name.c_str(), selected)) {
+      if (resourceRow(name, selected)) {
         on_select_({SelectionType::Mesh, name});
       }
     }

@@ -5,38 +5,14 @@
 
 namespace vulkgraph::ui {
 
-namespace {
-
-auto messageColor(spdlog::level::level_enum level, const ImGuiStyle &style)
-    -> ImVec4 {
-  const bool lightBackground = style.Colors[ImGuiCol_WindowBg].x > 0.5f;
-  switch (level) {
-  case spdlog::level::trace:
-    return style.Colors[ImGuiCol_TextDisabled];
-  case spdlog::level::debug: {
-    const auto &text = style.Colors[ImGuiCol_Text];
-    const auto &accent = style.Colors[ImGuiCol_CheckMark];
-    constexpr float tint = 0.65f;
-    return {text.x + (accent.x - text.x) * tint,
-            text.y + (accent.y - text.y) * tint,
-            text.z + (accent.z - text.z) * tint, 1.0f};
-  }
-  case spdlog::level::warn:
-    return lightBackground ? ImVec4(0.29f, 0.12f, 0.02f, 1.0f)
-                           : ImVec4(1.0f, 0.78f, 0.35f, 1.0f);
-  case spdlog::level::err:
-  case spdlog::level::critical:
-    return lightBackground ? ImVec4(0.37f, 0.04f, 0.06f, 1.0f)
-                           : ImVec4(1.0f, 0.48f, 0.48f, 1.0f);
-  default:
-    return style.Colors[ImGuiCol_Text];
-  }
-}
-
-} // namespace
-
 LoggingPanel::LoggingPanel()
-    : UiComponent("Logging"), minimum_level_(spdlog::level::info) {}
+    : UiComponent("Logging", true, PanelRegion::Diagnostics),
+      minimum_level_(spdlog::level::info) {}
+
+void LoggingPanel::applyTheme(const Theme &theme, ThemeColorSpace target) {
+  warning_color_ = theme.color(ThemeColor::Warning, target);
+  error_color_ = theme.color(ThemeColor::Error, target);
+}
 
 void LoggingPanel::render() {
   constexpr std::array levels{"Trace and up", "Debug and up",
@@ -107,7 +83,23 @@ void LoggingPanel::render() {
 
   const auto &style = ImGui::GetStyle();
   for (const auto &message : messages) {
-    ImGui::PushStyleColor(ImGuiCol_Text, messageColor(message.level, style));
+    auto color = style.Colors[ImGuiCol_Text];
+    switch (message.level) {
+    case spdlog::level::trace:
+    case spdlog::level::debug:
+      color = style.Colors[ImGuiCol_TextDisabled];
+      break;
+    case spdlog::level::warn:
+      color = warning_color_;
+      break;
+    case spdlog::level::err:
+    case spdlog::level::critical:
+      color = error_color_;
+      break;
+    default:
+      break;
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
     ImGui::TextUnformatted(message.text.c_str());
     ImGui::PopStyleColor();
   }

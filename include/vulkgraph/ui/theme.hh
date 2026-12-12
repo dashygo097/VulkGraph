@@ -3,6 +3,7 @@
 #include <cstdint>
 
 struct ImGuiStyle;
+struct ImVec4;
 
 namespace vulkgraph::ui {
 
@@ -22,6 +23,15 @@ enum class ThemeDensity : uint8_t {
 enum class ThemeColorSpace : uint8_t {
   Srgb,
   Linear,
+};
+
+enum class ThemeColor : uint8_t {
+  Warning,
+  Error,
+  Keyword,
+  Number,
+  String,
+  Constant
 };
 
 struct ThemeDesc {
@@ -52,12 +62,16 @@ struct ThemeSnapshot {
 
 class Theme {
 public:
+  static constexpr float headingScale = 1.25f;
   static constexpr float minTextScale = 0.85f;
   static constexpr float maxTextScale = 1.40f;
 
   void update(const ThemeDesc &desc);
   void restore(const ThemeSnapshot &snapshot);
   [[nodiscard]] auto snapshot() const noexcept -> ThemeSnapshot;
+
+  [[nodiscard]] auto color(ThemeColor role, ThemeColorSpace target) const
+      -> ImVec4;
 
   void apply(ImGuiStyle &style, float dpiScale,
              ThemeColorSpace targetColorSpace) const;

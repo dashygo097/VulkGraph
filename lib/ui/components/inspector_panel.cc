@@ -5,20 +5,20 @@
 #include "vulkgraph/pipeline/targets/offscreen.hh"
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <imgui.h>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vulkan/vulkan.hpp>
 
 namespace vulkgraph::ui {
 
 InspectorPanel::InspectorPanel(const core::Device &device,
                                const scene::Scene &scene,
-                               const Selection &selection,
-                               std::function<void(Selection)> onSelect)
-    : UiComponent("Inspector"), device_(device), scene_(scene),
-      selection_(selection), on_select_(std::move(onSelect)) {}
+                               const util::AssetSystem &assetSystem,
+                               const Selection &selection)
+    : UiComponent("Inspector", true, PanelRegion::Inspector), device_(device),
+      scene_(scene), asset_system_(assetSystem), selection_(selection) {}
 
 InspectorPanel::~InspectorPanel() = default;
 
@@ -41,6 +41,28 @@ void InspectorPanel::unbindGraph() noexcept {
   inspected_pass_.reset();
   graph_.reset();
   output_name_ = {};
+}
+
+auto InspectorPanel::relativePath(std::string_view path) const -> std::string {
+  if (path.empty()) {
+    return {};
+  }
+  const std::filesystem::path source{path};
+  const auto &assets = asset_system_.desc();
+  const auto appPath =
+      source.lexically_relative(std::filesystem::path(assets.appRoot));
+  if (!appPath.empty() && *appPath.begin() != "..") {
+    return appPath.generic_string();
+  }
+  const auto userPath =
+      source.lexically_relative(std::filesystem::path(assets.userRoot));
+  if (!userPath.empty() && *userPath.begin() != "..") {
+    return userPath.generic_string();
+  }
+  const auto workingPath =
+      source.lexically_relative(std::filesystem::current_path());
+  return workingPath.empty() ? source.generic_string()
+                             : workingPath.generic_string();
 }
 
 void InspectorPanel::prepare(uint32_t frameIndex,
@@ -82,19 +104,10 @@ void InspectorPanel::render() {
     break;
   }
   ImGui::TextDisabled("%s", type.data());
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.2f);
+  ImGui::PushFont(nullptr,
+                  ImGui::GetStyle().FontSizeBase * Theme::headingScale);
   panelText(selection_.name);
   ImGui::PopFont();
-  if (ImGui::SmallButton("Copy name")) {
-    ImGui::SetClipboardText(selection_.name.c_str());
-  }
-  ImGui::SameLine();
-  if (ImGui::SmallButton("Clear selection")) {
-    on_select_({});
-    inspected_pass_.reset();
-    return;
-  }
-
   ImGui::Separator();
   ImGui::PushID(static_cast<int>(selection_.type));
   ImGui::PushID(selection_.name.c_str());
@@ -183,7 +196,7 @@ void InspectorPanel::renderResource() {
 
     const auto &value = texture->get();
     const auto &desc = value.desc();
-    const std::string_view source = desc.filePath;
+    const auto source = relativePath(desc.filePath);
     if (beginPropertyTable("##texture_summary")) {
       propertyRow("State", value.valid() ? "Valid" : "Invalid");
       propertyRow("Size", std::to_string(value.width()) + " x " +
@@ -233,7 +246,7 @@ void InspectorPanel::renderResource() {
       constexpr std::array<std::string_view, 6> faces{"+X", "-X", "+Y",
                                                       "-Y", "+Z", "-Z"};
       for (size_t index = 0; index < faces.size(); ++index) {
-        const std::string_view path = desc.facePaths[index];
+        const auto path = relativePath(desc.facePaths[index]);
         propertyRow(faces[index], path.empty() ? "None" : path);
       }
       ImGui::EndTable();

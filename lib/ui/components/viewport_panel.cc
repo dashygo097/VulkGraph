@@ -4,8 +4,8 @@
 namespace vulkgraph::ui {
 
 ViewportPanel::ViewportPanel(VkViewport &viewport, bool &focused, bool &hovered)
-    : UiComponent("Viewport"), viewport_(viewport), focused_(focused),
-      hovered_(hovered) {}
+    : UiComponent("Viewport", true, PanelRegion::Workspace),
+      viewport_(viewport), focused_(focused), hovered_(hovered) {}
 
 auto ViewportPanel::windowFlags() const noexcept -> ImGuiWindowFlags {
   return ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |

@@ -16,9 +16,7 @@ include(CompilerSetup)
 include(SourceCollections)
 include(Dependencies)
 include(LibraryTargets)
-
 add_subdirectory(shaders)
-
 include(Stastics)
 
 if(ENABLE_TOOLING)

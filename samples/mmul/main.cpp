@@ -86,10 +86,12 @@ class MMulApplication final : public ComputeApplication {
     const auto descB = StorageBufferDesc::input(K * N);
     const auto descC = StorageBufferDesc::output(M * N);
 
-    input_A_ = std::make_unique<StorageBuffer<float>>(device(), descA);
-    input_B_ = std::make_unique<StorageBuffer<float>>(device(), descB);
-    output_C_ = std::make_unique<StorageBuffer<float>>(device(), descC);
-    params_ = std::make_unique<UniformBuffer>(device(), sizeof(MMulParams));
+    input_A_ = std::make_unique<StorageBuffer<float>>(engine().device(), descA);
+    input_B_ = std::make_unique<StorageBuffer<float>>(engine().device(), descB);
+    output_C_ =
+        std::make_unique<StorageBuffer<float>>(engine().device(), descC);
+    params_ =
+        std::make_unique<UniformBuffer>(engine().device(), sizeof(MMulParams));
 
     input_A_->write(A_);
     input_B_->write(B_);
@@ -112,7 +114,7 @@ class MMulApplication final : public ComputeApplication {
 #endif
         .dispatch2D(LocalSize, M, LocalSize, N);
 
-    auto &pass = graph().compute("mmul", passDesc);
+    auto &pass = engine().graph().compute("mmul", passDesc);
     auto &sets = pass.descriptorSets(0);
     sets[0].storage(0, *input_A_).storage(1, *input_B_).storage(2, *output_C_);
     sets[1].uniform(0, *params_);
@@ -122,7 +124,7 @@ class MMulApplication final : public ComputeApplication {
               VK_ACCESS_SHADER_READ_BIT)
         .write(*output_C_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                VK_ACCESS_SHADER_WRITE_BIT);
-    graph().readback(*output_C_);
+    engine().graph().readback(*output_C_);
   }
 
   void afterExecute(const ProfileReport &report) override {
@@ -189,8 +191,8 @@ class MMulApplication final : public ComputeApplication {
   }
 
   void configure() override {
-    ctx.instance.name = "mmul";
-    ctx.profiler.enableGpuTimestamps = true;
+    ctx.engine.instance.name = "mmul";
+    ctx.engine.profiler.enableGpuTimestamps = true;
   }
 };
 

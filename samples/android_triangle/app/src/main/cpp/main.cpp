@@ -45,19 +45,20 @@ public:
 
 private:
   void configure() override {
-    ctx.instance.name = "android_triangle";
+    ctx.engine.instance.name = "android_triangle";
     ctx.window.nativeWindow = native_window_;
-    ctx.instance.apiVersion = VK_API_VERSION_1_3;
+    ctx.engine.instance.apiVersion = VK_API_VERSION_1_3;
     ctx.asset.appRoot = data_path_.string();
     ctx.asset.userRoot = ctx.asset.appRoot;
   }
 
   void createResources() override {
-    scene().createMesh<Vertex2D>("triangle",
-                                 {{{0.0f, -0.60f}, {1.0f, 0.15f, 0.25f}},
-                                  {{0.62f, 0.48f}, {0.15f, 0.95f, 0.45f}},
-                                  {{-0.62f, 0.48f}, {0.24f, 0.42f, 1.0f}}},
-                                 {0, 1, 2});
+    engine().scene().createMesh<Vertex2D>(
+        "triangle",
+        {{{0.0f, -0.60f}, {1.0f, 0.15f, 0.25f}},
+         {{0.62f, 0.48f}, {0.15f, 0.95f, 0.45f}},
+         {{-0.62f, 0.48f}, {0.24f, 0.42f, 1.0f}}},
+        {0, 1, 2});
   }
 
   void buildGraph() override {
@@ -68,8 +69,8 @@ private:
         .vertexShader(ShaderModuleDesc::vertexGlslSource(vertexShader))
         .fragmentShader(ShaderModuleDesc::fragmentGlslSource(fragmentShader));
 
-    auto &triangle = graph().raster("triangle", std::move(desc));
-    triangle.mesh(scene().mesh("triangle"));
+    auto &triangle = engine().graph().raster("triangle", std::move(desc));
+    triangle.mesh(engine().scene().mesh("triangle"));
     present(triangle);
   }
 

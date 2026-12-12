@@ -15,30 +15,6 @@
 
 namespace vulkgraph::ui {
 
-static auto abgr(uint8_t r, uint8_t g, uint8_t b, uint8_t a) -> uint32_t {
-  return (static_cast<uint32_t>(a) << 24) | (static_cast<uint32_t>(b) << 16) |
-         (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(r);
-}
-
-static auto styleColorToAbgr(const ImVec4 &color) -> uint32_t {
-  auto toByte = [](float value) -> uint8_t {
-    return static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f);
-  };
-
-  return abgr(toByte(color.x), toByte(color.y), toByte(color.z),
-              toByte(color.w));
-}
-
-static auto styleColorToAbgr(const ImVec4 &color, float alpha) -> uint32_t {
-  ImVec4 c = color;
-  c.w = alpha;
-  return styleColorToAbgr(c);
-}
-
-static auto relativeLuminance(const ImVec4 &color) -> float {
-  return color.x * 0.2126f + color.y * 0.7152f + color.z * 0.0722f;
-}
-
 static void addKeywords(TextEditor::LanguageDefinition &lang,
                         std::initializer_list<const char *> words) {
   for (const char *word : words) {
@@ -510,61 +486,9 @@ auto ShaderEditor::makeGlslLanguageDefinition()
   return lang;
 }
 
-auto ShaderEditor::materialDarkPalette() -> TextEditor::Palette {
-  TextEditor::Palette p;
-
-  p[static_cast<int>(TextEditor::PaletteIndex::Default)] =
-      abgr(0xEE, 0xEF, 0xF0, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Background)] =
-      abgr(0x1A, 0x1B, 0x26, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Cursor)] =
-      abgr(0xFF, 0xFF, 0xFF, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Selection)] =
-      abgr(0x82, 0xAA, 0xFF, 0x35);
-  p[static_cast<int>(TextEditor::PaletteIndex::LineNumber)] =
-      abgr(0x55, 0x6E, 0x7A, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFill)] =
-      abgr(0x82, 0xAA, 0xFF, 0x0C);
-  p[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFillInactive)] =
-      abgr(0x82, 0xAA, 0xFF, 0x06);
-  p[static_cast<int>(TextEditor::PaletteIndex::CurrentLineEdge)] =
-      abgr(0x82, 0xAA, 0xFF, 0x18);
-
-  p[static_cast<int>(TextEditor::PaletteIndex::Keyword)] =
-      abgr(0xC7, 0x92, 0xEA, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Number)] =
-      abgr(0xF7, 0x8C, 0x6C, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::String)] =
-      abgr(0xC3, 0xE8, 0x8D, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::CharLiteral)] =
-      abgr(0xC3, 0xE8, 0x8D, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Punctuation)] =
-      abgr(0xA0, 0xA8, 0xB8, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Preprocessor)] =
-      abgr(0xFF, 0x51, 0x70, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Identifier)] =
-      abgr(0xEE, 0xEF, 0xF0, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::KnownIdentifier)] =
-      abgr(0x82, 0xAA, 0xFF, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::PreprocIdentifier)] =
-      abgr(0xFF, 0xCB, 0x6B, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::Comment)] =
-      abgr(0x55, 0x6E, 0x7A, 0xFF);
-  p[static_cast<int>(TextEditor::PaletteIndex::MultiLineComment)] =
-      abgr(0x55, 0x6E, 0x7A, 0xFF);
-
-  p[static_cast<int>(TextEditor::PaletteIndex::ErrorMarker)] =
-      abgr(0xFF, 0x53, 0x70, 0x22);
-  p[static_cast<int>(TextEditor::PaletteIndex::Breakpoint)] =
-      abgr(0x82, 0xAA, 0xFF, 0xFF);
-
-  return p;
-}
-
 auto ShaderEditor::makeEditor() -> TextEditor {
   TextEditor ed;
   ed.SetLanguageDefinition(makeGlslLanguageDefinition());
-  ed.SetPalette(materialDarkPalette());
   ed.SetShowWhitespaces(false);
   ed.SetTabSize(4);
   ed.SetImGuiChildIgnored(true);
@@ -572,8 +496,9 @@ auto ShaderEditor::makeEditor() -> TextEditor {
 }
 
 ShaderEditor::ShaderEditor(ImFont &codeFont)
-    : UiComponent("Shader Editor"), code_font_(codeFont),
-      vert_editor_(makeEditor()), frag_editor_(makeEditor()) {}
+    : UiComponent("Shader Editor", true, PanelRegion::Workspace),
+      code_font_(codeFont), vert_editor_(makeEditor()),
+      frag_editor_(makeEditor()) {}
 
 void ShaderEditor::attachGraph(exec::Graph &graph) {
   pipeline_sources_.clear();
@@ -691,6 +616,23 @@ auto ShaderEditor::currentFileState() const noexcept
 void ShaderEditor::setStatus(std::string msg, bool isError) {
   status_message_ = std::move(msg);
   status_is_error_ = isError;
+  vert_editor_.SetErrorMarkers({});
+  frag_editor_.SetErrorMarkers({});
+  const auto pipeline = isError ? activePipeline() : std::nullopt;
+  if (!pipeline) {
+    return;
+  }
+  const auto &desc = pipeline->get().desc();
+  const auto vert = findShader(desc, VK_SHADER_STAGE_VERTEX_BIT);
+  const auto frag = findShader(desc, VK_SHADER_STAGE_FRAGMENT_BIT);
+  if (vert && frag) {
+    const auto &vertexLabel = vert->get().module.glslCompile.label;
+    const auto &fragmentLabel = frag->get().module.glslCompile.label;
+    if (vertexLabel != fragmentLabel) {
+      vert_editor_.SetErrorMarkers(parseErrors(status_message_, vertexLabel));
+      frag_editor_.SetErrorMarkers(parseErrors(status_message_, fragmentLabel));
+    }
+  }
 }
 
 auto ShaderEditor::findShader(pipe::GraphicsPipelineDesc &desc,
@@ -1152,108 +1094,84 @@ void ShaderEditor::renderTargetSelector(
   }
 }
 
-auto ShaderEditor::parseErrors(const std::string &log)
+auto ShaderEditor::parseErrors(const std::string &log, const std::string &label)
     -> TextEditor::ErrorMarkers {
   TextEditor::ErrorMarkers markers;
-  std::istringstream ss(log);
+  if (label.empty()) {
+    return markers;
+  }
+  const std::string prefix = label + ":";
+  const bool sourceIdentified =
+      log.find("compilation failed '" + label + "'") != std::string::npos;
+  std::istringstream stream(log);
   std::string line;
-
-  while (std::getline(ss, line)) {
-    int lineNo = 0;
-
-    if (std::sscanf(line.c_str(), "ERROR: %*d:%d:", &lineNo) == 1 &&
-        lineNo > 0) {
-      markers[lineNo] += (markers.count(lineNo) ? "\n" : "") + line;
-    } else if (std::sscanf(line.c_str(), "%*[^:]:%d:", &lineNo) == 1 &&
-               lineNo > 0) {
-      markers[lineNo] += (markers.count(lineNo) ? "\n" : "") + line;
+  while (std::getline(stream, line)) {
+    int number = 0;
+    const auto source = line.find(prefix);
+    if (source != std::string::npos) {
+      std::sscanf(line.c_str() + source + prefix.size(), "%d:", &number);
+    } else if (sourceIdentified) {
+      std::sscanf(line.c_str(), "ERROR: %*d:%d:", &number);
+    }
+    if (number > 0) {
+      auto &message = markers[number];
+      if (!message.empty()) {
+        message += '\n';
+      }
+      message += line.substr(source == std::string::npos ? 0 : source);
     }
   }
-
   return markers;
+}
+
+void ShaderEditor::applyTheme(const Theme &theme, ThemeColorSpace target) {
+  using Ink = TextEditor::PaletteIndex;
+  TextEditor::Palette palette{};
+  const auto &colors = ImGui::GetStyle().Colors;
+  const auto text = ImGui::ColorConvertFloat4ToU32(colors[ImGuiCol_Text]);
+  const auto muted =
+      ImGui::ColorConvertFloat4ToU32(colors[ImGuiCol_TextDisabled]);
+  const auto accent =
+      ImGui::ColorConvertFloat4ToU32(colors[ImGuiCol_CheckMark]);
+  palette.fill(text);
+  palette[static_cast<size_t>(Ink::Background)] =
+      ImGui::ColorConvertFloat4ToU32(colors[ImGuiCol_ChildBg]);
+  palette[static_cast<size_t>(Ink::Selection)] =
+      ImGui::ColorConvertFloat4ToU32(colors[ImGuiCol_TextSelectedBg]);
+  palette[static_cast<size_t>(Ink::LineNumber)] = muted;
+  palette[static_cast<size_t>(Ink::Comment)] = muted;
+  palette[static_cast<size_t>(Ink::MultiLineComment)] = muted;
+  palette[static_cast<size_t>(Ink::KnownIdentifier)] = accent;
+  palette[static_cast<size_t>(Ink::Breakpoint)] = accent;
+  palette[static_cast<size_t>(Ink::CurrentLineFill)] =
+      ImGui::ColorConvertFloat4ToU32(colors[ImGuiCol_Header]);
+  palette[static_cast<size_t>(Ink::CurrentLineFillInactive)] = 0;
+  palette[static_cast<size_t>(Ink::CurrentLineEdge)] =
+      ImGui::ColorConvertFloat4ToU32(colors[ImGuiCol_Border]);
+  palette[static_cast<size_t>(Ink::Keyword)] =
+      ImGui::ColorConvertFloat4ToU32(theme.color(ThemeColor::Keyword, target));
+  palette[static_cast<size_t>(Ink::Number)] =
+      ImGui::ColorConvertFloat4ToU32(theme.color(ThemeColor::Number, target));
+  palette[static_cast<size_t>(Ink::String)] =
+      ImGui::ColorConvertFloat4ToU32(theme.color(ThemeColor::String, target));
+  palette[static_cast<size_t>(Ink::CharLiteral)] =
+      palette[static_cast<size_t>(Ink::String)];
+  palette[static_cast<size_t>(Ink::PreprocIdentifier)] =
+      ImGui::ColorConvertFloat4ToU32(theme.color(ThemeColor::Constant, target));
+  palette[static_cast<size_t>(Ink::Preprocessor)] =
+      palette[static_cast<size_t>(Ink::Keyword)];
+  error_color_ = theme.color(ThemeColor::Error, target);
+  auto marker = error_color_;
+  marker.w = 0.18f;
+  palette[static_cast<size_t>(Ink::ErrorMarker)] =
+      ImGui::ColorConvertFloat4ToU32(marker);
+  vert_editor_.SetPalette(palette);
+  frag_editor_.SetPalette(palette);
 }
 
 auto ShaderEditor::render() -> void {
   const auto targets = collectTargets();
-
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const ImVec4 bg = style.Colors[ImGuiCol_WindowBg];
-  const ImVec4 childBg = style.Colors[ImGuiCol_ChildBg];
-  const ImVec4 text = style.Colors[ImGuiCol_Text];
-  const ImVec4 textDisabled = style.Colors[ImGuiCol_TextDisabled];
-  const ImVec4 accent = style.Colors[ImGuiCol_CheckMark];
-  const ImVec4 selection = style.Colors[ImGuiCol_TextSelectedBg];
-  const ImVec4 frameBg = style.Colors[ImGuiCol_FrameBg];
-  const ImVec4 editorBg = childBg.w > 0.0f ? childBg : bg;
-  const bool lightBackground = relativeLuminance(editorBg) > 0.55f;
-  const ImVec4 editorAccent =
-      lightBackground
-          ? ImVec4(accent.x * 0.62f, accent.y * 0.62f, accent.z * 0.62f, 1.0f)
-          : accent;
-
-  auto syncPalette = [&](TextEditor &ed) -> void {
-    auto palette = ed.GetPalette();
-
-    palette[static_cast<int>(TextEditor::PaletteIndex::Default)] =
-        styleColorToAbgr(text);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Background)] =
-        styleColorToAbgr(editorBg);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Cursor)] =
-        styleColorToAbgr(text);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Selection)] =
-        styleColorToAbgr(selection);
-    palette[static_cast<int>(TextEditor::PaletteIndex::LineNumber)] =
-        styleColorToAbgr(textDisabled);
-    palette[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFill)] =
-        styleColorToAbgr(frameBg, 0.35f);
-    palette[static_cast<int>(
-        TextEditor::PaletteIndex::CurrentLineFillInactive)] =
-        styleColorToAbgr(frameBg, 0.18f);
-    palette[static_cast<int>(TextEditor::PaletteIndex::CurrentLineEdge)] =
-        styleColorToAbgr(editorAccent, 0.35f);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Keyword)] =
-        lightBackground ? abgr(0x64, 0x28, 0x9E, 0xFF)
-                        : abgr(0xC7, 0x92, 0xEA, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Number)] =
-        lightBackground ? abgr(0x8A, 0x3F, 0x00, 0xFF)
-                        : abgr(0xF7, 0x8C, 0x6C, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::String)] =
-        lightBackground ? abgr(0x2E, 0x6B, 0x2E, 0xFF)
-                        : abgr(0xC3, 0xE8, 0x8D, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::CharLiteral)] =
-        lightBackground ? abgr(0x2E, 0x6B, 0x2E, 0xFF)
-                        : abgr(0xC3, 0xE8, 0x8D, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Punctuation)] =
-        lightBackground ? abgr(0x49, 0x54, 0x63, 0xFF)
-                        : abgr(0xA0, 0xA8, 0xB8, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Preprocessor)] =
-        lightBackground ? abgr(0xB4, 0x23, 0x4F, 0xFF)
-                        : abgr(0xFF, 0x51, 0x70, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Identifier)] =
-        styleColorToAbgr(text);
-    palette[static_cast<int>(TextEditor::PaletteIndex::KnownIdentifier)] =
-        styleColorToAbgr(editorAccent);
-    palette[static_cast<int>(TextEditor::PaletteIndex::PreprocIdentifier)] =
-        lightBackground ? abgr(0x8A, 0x52, 0x00, 0xFF)
-                        : abgr(0xFF, 0xCB, 0x6B, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Comment)] =
-        lightBackground ? abgr(0x5A, 0x64, 0x72, 0xFF)
-                        : abgr(0x55, 0x6E, 0x7A, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::MultiLineComment)] =
-        lightBackground ? abgr(0x5A, 0x64, 0x72, 0xFF)
-                        : abgr(0x55, 0x6E, 0x7A, 0xFF);
-    palette[static_cast<int>(TextEditor::PaletteIndex::ErrorMarker)] =
-        lightBackground ? abgr(0xD9, 0x2D, 0x20, 0x22)
-                        : abgr(0xFF, 0x53, 0x70, 0x22);
-    palette[static_cast<int>(TextEditor::PaletteIndex::Breakpoint)] =
-        styleColorToAbgr(editorAccent);
-
-    ed.SetPalette(palette);
-  };
-
-  syncPalette(vert_editor_);
-  syncPalette(frag_editor_);
-
+  const auto &style = ImGui::GetStyle();
   renderTargetSelector(targets);
 
   if (ImGui::BeginTabBar("ShaderTabs")) {
@@ -1310,18 +1228,13 @@ auto ShaderEditor::render() -> void {
   }
   ImGui::EndDisabled();
 
-  if (status_is_error_ && !status_message_.empty()) {
-    editor.SetErrorMarkers(parseErrors(status_message_));
-  } else {
-    editor.SetErrorMarkers({});
-  }
-
   const float spacingY = style.ItemSpacing.y;
   const float footerHeight = ImGui::GetTextLineHeightWithSpacing();
   const float availableHeight = ImGui::GetContentRegionAvail().y;
   const size_t statusLines =
-      1 + static_cast<size_t>(
-              std::count(status_message_.begin(), status_message_.end(), '\n'));
+      1 + static_cast<size_t>(status_is_error_) +
+      static_cast<size_t>(
+          std::count(status_message_.begin(), status_message_.end(), '\n'));
   const float statusHeight =
       status_message_.empty()
           ? 0.0f
@@ -1331,7 +1244,6 @@ auto ShaderEditor::render() -> void {
   const float codeHeight = std::max(1.0f, availableHeight - footerHeight -
                                               statusHeight - spacingY * 2.0f);
 
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, editorBg);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
   if (ImGui::BeginChild("##shader_source", ImVec2(0.0f, codeHeight),
                         ImGuiChildFlags_None,
@@ -1360,17 +1272,18 @@ auto ShaderEditor::render() -> void {
   }
   ImGui::EndChild();
   ImGui::PopStyleVar();
-  ImGui::PopStyleColor();
 
   if (!status_message_.empty()) {
-    const ImVec4 statusColor =
-        status_is_error_ ? (lightBackground ? ImVec4(0.72f, 0.16f, 0.18f, 1.0f)
-                                            : ImVec4(1.0f, 0.48f, 0.48f, 1.0f))
-                         : textDisabled;
     if (ImGui::BeginChild("##shader_status", ImVec2(0.0f, statusHeight),
                           ImGuiChildFlags_None,
                           ImGuiWindowFlags_HorizontalScrollbar)) {
-      ImGui::PushStyleColor(ImGuiCol_Text, statusColor);
+      if (status_is_error_) {
+        ImGui::TextColored(error_color_, "[!] Error");
+      }
+      ImGui::PushStyleColor(
+          ImGuiCol_Text,
+          style.Colors[status_is_error_ ? ImGuiCol_Text
+                                        : ImGuiCol_TextDisabled]);
       ImGui::TextUnformatted(status_message_.c_str());
       ImGui::PopStyleColor();
     }

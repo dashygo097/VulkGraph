@@ -20,8 +20,8 @@ constexpr ImVec2 nodeSpacing{4.5f, 2.3f};
 
 ExecGraphPanel::ExecGraphPanel(const Selection &selection,
                                std::function<void(Selection)> onSelect)
-    : UiComponent("Exec Graph"), selection_(selection),
-      on_select_(std::move(onSelect)) {}
+    : UiComponent("Exec Graph", true, PanelRegion::Workspace),
+      selection_(selection), on_select_(std::move(onSelect)) {}
 
 void ExecGraphPanel::attachGraph(const exec::Graph &graph,
                                  const exec::Pass &output) {

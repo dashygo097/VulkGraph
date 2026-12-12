@@ -1,4 +1,5 @@
 #include "vulkgraph/ui/components/resource_tree.hh"
+#include "panel_text.hh"
 #include <algorithm>
 #include <utility>
 
@@ -18,9 +19,7 @@ void ResourceTree::render() {
   }
   ImGui::Checkbox("Empty groups", &show_empty_groups_);
 
-  if (ImGui::BeginChild("ResourceTreeScrollRegion", ImVec2(0.0f, 0.0f),
-                        ImGuiChildFlags_None,
-                        ImGuiWindowFlags_HorizontalScrollbar)) {
+  if (ImGui::BeginChild("ResourceTreeScrollRegion", ImVec2(0.0f, 0.0f))) {
     renderCategory(SelectionType::Mesh, "Meshes", scene_.listMeshNames(),
                    scene_.meshCount());
 
@@ -55,8 +54,9 @@ void ResourceTree::renderCategory(SelectionType type, std::string_view label,
     return;
   }
 
-  ImGuiTreeNodeFlags flags =
-      ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen;
+  ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth |
+                             ImGuiTreeNodeFlags_DefaultOpen |
+                             ImGuiTreeNodeFlags_OpenOnArrow;
 
   if (names.empty()) {
     flags |= ImGuiTreeNodeFlags_Leaf;
@@ -74,7 +74,7 @@ void ResourceTree::renderCategory(SelectionType type, std::string_view label,
 
         const bool selected =
             selection_.type == type && selection_.name == name;
-        if (ImGui::Selectable(name.c_str(), selected)) {
+        if (resourceRow(name, selected)) {
           on_select_({type, name});
         }
 
@@ -87,14 +87,6 @@ void ResourceTree::renderCategory(SelectionType type, std::string_view label,
           }
 
           ImGui::EndPopup();
-        }
-
-        if (ImGui::IsItemHovered()) {
-          ImGui::BeginTooltip();
-          ImGui::TextUnformatted(label.data(), label.data() + label.size());
-          ImGui::Separator();
-          ImGui::Text("%s", name.c_str());
-          ImGui::EndTooltip();
         }
 
         ImGui::PopID();

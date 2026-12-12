@@ -92,11 +92,14 @@ private:
     const auto inputDesc = StorageBufferDesc::input(ElementCount);
     const auto outputDesc = StorageBufferDesc::output(ElementCount);
 
-    input_a_ = std::make_unique<StorageBuffer<float>>(device(), inputDesc);
-    input_b_ = std::make_unique<StorageBuffer<float>>(device(), inputDesc);
-    output_c_ = std::make_unique<StorageBuffer<float>>(device(), outputDesc);
-    params_ =
-        std::make_unique<UniformBuffer>(device(), sizeof(VectorOpsParams));
+    input_a_ =
+        std::make_unique<StorageBuffer<float>>(engine().device(), inputDesc);
+    input_b_ =
+        std::make_unique<StorageBuffer<float>>(engine().device(), inputDesc);
+    output_c_ =
+        std::make_unique<StorageBuffer<float>>(engine().device(), outputDesc);
+    params_ = std::make_unique<UniformBuffer>(engine().device(),
+                                              sizeof(VectorOpsParams));
 
     input_a_->write(a_);
     input_b_->write(b_);
@@ -120,7 +123,7 @@ private:
 #endif
         .dispatch1D(LocalSize, ElementCount);
 
-    auto &pass = graph().compute("vector_ops", passDesc);
+    auto &pass = engine().graph().compute("vector_ops", passDesc);
     auto &sets = pass.descriptorSets(0);
     sets[0].storage(0, *input_a_).storage(1, *input_b_).storage(2, *output_c_);
     sets[1].uniform(0, *params_);
@@ -130,7 +133,7 @@ private:
               VK_ACCESS_SHADER_READ_BIT)
         .write(*output_c_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                VK_ACCESS_SHADER_WRITE_BIT);
-    graph().readback(*output_c_);
+    engine().graph().readback(*output_c_);
   }
 
   void afterExecute(const ProfileReport &report) override {
@@ -201,8 +204,8 @@ private:
   }
 
   void configure() override {
-    ctx.instance.name = "vector_ops";
-    ctx.profiler.enableGpuTimestamps = true;
+    ctx.engine.instance.name = "vector_ops";
+    ctx.engine.profiler.enableGpuTimestamps = true;
   }
 };
 

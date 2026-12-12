@@ -40,6 +40,7 @@ public:
 
 private:
   void render() override;
+  void applyTheme(const Theme &theme, ThemeColorSpace target) override;
 
   struct PipelineTarget {
     std::string passName{};
@@ -69,6 +70,7 @@ private:
   std::string loaded_target_key_{};
   uint64_t loaded_revision_{0};
   std::string status_message_{};
+  ImVec4 error_color_{};
   bool status_is_error_{false};
   int active_tab_{0};
   double last_file_probe_time_{0.0};
@@ -127,8 +129,8 @@ private:
   [[nodiscard]] static auto makeEditor() -> TextEditor;
   [[nodiscard]] static auto makeGlslLanguageDefinition()
       -> TextEditor::LanguageDefinition;
-  [[nodiscard]] static auto materialDarkPalette() -> TextEditor::Palette;
-  [[nodiscard]] static auto parseErrors(const std::string &log)
+  [[nodiscard]] static auto parseErrors(const std::string &log,
+                                        const std::string &label)
       -> TextEditor::ErrorMarkers;
 };
 

@@ -1,14 +1,18 @@
 #pragma once
 
+#include "vulkgraph/ui/theme.hh"
 #include <imgui.h>
 #include <string>
 #include <utility>
 
 namespace vulkgraph::ui {
 
+enum class PanelRegion { Browser, Workspace, Inspector, Diagnostics };
+
 class UiComponent {
 public:
-  explicit UiComponent(std::string name, bool defaultOpen = true);
+  explicit UiComponent(std::string name, bool defaultOpen = true,
+                       PanelRegion region = PanelRegion::Browser);
   virtual ~UiComponent() = default;
 
   UiComponent(const UiComponent &) = delete;
@@ -23,6 +27,8 @@ public:
 
   void resetOpen() noexcept { open_ = default_open_; }
 
+  [[nodiscard]] auto region() const noexcept -> PanelRegion { return region_; }
+  virtual void applyTheme(const Theme &, ThemeColorSpace) {}
   virtual void renderWindow();
 
 protected:
@@ -34,6 +40,7 @@ protected:
 
 private:
   std::string name_;
+  PanelRegion region_;
   bool open_{true};
   bool default_open_{true};
 };

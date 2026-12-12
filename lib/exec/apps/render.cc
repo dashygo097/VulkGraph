@@ -12,6 +12,110 @@ RenderApplication::~RenderApplication() {
   }
 }
 
+auto RenderApplication::hasUI() const noexcept -> bool {
+  return static_cast<bool>(ui_);
+}
+
+auto RenderApplication::assetSystem() -> util::AssetSystem & {
+  if (!asset_system_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::assetSystem() requested before initialization");
+  }
+  return *asset_system_;
+}
+
+auto RenderApplication::assetSystem() const -> const util::AssetSystem & {
+  if (!asset_system_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::assetSystem() requested before initialization");
+  }
+  return *asset_system_;
+}
+
+auto RenderApplication::engine() -> RenderEngine & {
+  if (!engine_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::engine() requested before initialization");
+  }
+  return *engine_;
+}
+
+auto RenderApplication::engine() const -> const RenderEngine & {
+  if (!engine_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::engine() requested before initialization");
+  }
+  return *engine_;
+}
+
+auto RenderApplication::window() noexcept -> core::Window & { return window_; }
+
+auto RenderApplication::window() const noexcept -> const core::Window & {
+  return window_;
+}
+
+auto RenderApplication::inputTracer() -> util::InputTracer & {
+  if (!input_tracer_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::inputTracer() requested before initialization");
+  }
+  return *input_tracer_;
+}
+
+auto RenderApplication::inputTracer() const -> const util::InputTracer & {
+  if (!input_tracer_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::inputTracer() requested before initialization");
+  }
+  return *input_tracer_;
+}
+
+auto RenderApplication::camera() -> scene::Camera & {
+  if (!camera_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::camera() requested before initialization");
+  }
+  return *camera_;
+}
+
+auto RenderApplication::camera() const -> const scene::Camera & {
+  if (!camera_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::camera() requested before initialization");
+  }
+  return *camera_;
+}
+
+auto RenderApplication::timer() -> util::Timer & {
+  if (!timer_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::timer() requested before initialization");
+  }
+  return *timer_;
+}
+
+auto RenderApplication::timer() const -> const util::Timer & {
+  if (!timer_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderApplication::timer() requested before initialization");
+  }
+  return *timer_;
+}
+
+auto RenderApplication::ui() -> ui::UI & {
+  if (!ui_) {
+    VULKGRAPH_EXEC_ERROR("UI requested before initialization");
+  }
+  return *ui_;
+}
+
+auto RenderApplication::ui() const -> const ui::UI & {
+  if (!ui_) {
+    VULKGRAPH_EXEC_ERROR("UI requested before initialization");
+  }
+  return *ui_;
+}
+
 void RenderApplication::run() {
   initVulkan();
 
@@ -19,7 +123,9 @@ void RenderApplication::run() {
     mainLoop();
     static_cast<void>(snapshot().save(snapshotPath()));
   } catch (...) {
-    device_->waitIdle();
+    if (engine_) {
+      engine_->waitIdle();
+    }
     static_cast<void>(snapshot().save(snapshotPath()));
     throw;
   }
@@ -27,9 +133,6 @@ void RenderApplication::run() {
 
 void RenderApplication::initVulkan() {
   configure();
-  ctx.instance.presentation = true;
-  ctx.commandPool.queueRole = core::CommandQueueRole::Graphics;
-
   if (!ctx.isValid()) {
     VULKGRAPH_EXEC_ERROR("invalid app config");
   }
@@ -61,55 +164,16 @@ void RenderApplication::initVulkan() {
     camera_->restore(saved->camera);
   }
 
-  // instance
-  instance_ = std::make_unique<core::Instance>();
-  instance_->update(ctx.instance);
-
-  // surface
-  surface_ = std::make_unique<core::Surface>(*instance_, window_);
-
-  // device
-  device_ = std::make_unique<core::Device>(*instance_, *surface_);
-  device_->update(ctx.device);
-  if (!device_->supportsGraphics() || !device_->supportsPresent()) {
-    VULKGRAPH_EXEC_ERROR(
-        "rendering requires graphics and present queue support");
-  }
-
-  // swapchain
-  swapchain_ = std::make_unique<core::Swapchain>(*surface_, *device_);
-  auto swapchainDesc = ctx.swapchain;
-  if (swapchainDesc.extent.width == 0 || swapchainDesc.extent.height == 0) {
-    swapchainDesc.extent = {window_.width(), window_.height()};
-  }
-  swapchain_->update(swapchainDesc);
-  (void)window_.consumeFramebufferResized();
-
-  // command pool
-  command_pool_ = std::make_unique<core::CommandPool>(*device_);
-  command_pool_->update(ctx.commandPool);
-
-  // profiler
-  profiler_ =
-      std::make_unique<Profiler>(*device_, *command_pool_, ctx.profiler);
-
-  // executor
-  executor_ =
-      std::make_unique<Executor>(*device_, *command_pool_, ctx.framesInFlight);
-  presentation_ = std::make_unique<Presentation>(*executor_, *swapchain_);
-  executor_->setProfiler(*profiler_);
-
-  // scene
-  scene_ = std::make_unique<scene::Scene>(*device_, *command_pool_,
-                                          executor_->framesInFlight());
+  engine_ = std::make_unique<RenderEngine>(window_);
+  engine_->update(ctx.engine);
 
   // user resources
   createResources();
 
   if (ctx.ui) {
-    ui_ = std::make_unique<ui::UI>(window_, *instance_, *device_, *scene_,
-                                   *asset_system_, *camera_, *input_tracer_,
-                                   *timer_);
+    ui_ = std::make_unique<ui::UI>(
+        window_, engine().instance(), engine().device(), engine().scene(),
+        *asset_system_, *camera_, *input_tracer_, *timer_);
     ui_->update(*ctx.ui);
     if (saved && saved->ui) {
       ui_->restore(*saved->ui);
@@ -122,7 +186,7 @@ void RenderApplication::present(const Pass &source) {
   if (presentation_source_) {
     VULKGRAPH_EXEC_ERROR("A presentation source is already selected");
   }
-  const auto producer = graph().getPass<Pass>(source.name());
+  const auto producer = engine().graph().getPass<Pass>(source.name());
   if (!producer || &producer->get() != &source ||
       !source.capability<RenderTargetCapability>()) {
     VULKGRAPH_EXEC_ERROR(
@@ -133,7 +197,6 @@ void RenderApplication::present(const Pass &source) {
 }
 
 void RenderApplication::createGraph() {
-  graph_ = std::make_unique<Graph>(*executor_, swapchain_->extent2D());
   presentation_source_.reset();
   buildGraph();
   if (!presentation_source_) {
@@ -141,13 +204,14 @@ void RenderApplication::createGraph() {
   }
   const auto &source = presentation_source_->get();
 
-  Pass &output =
-      ui_ ? static_cast<Pass &>(graph_->ui("ui", {}, *presentation_, *ui_))
-          : static_cast<Pass &>(graph_->present("present", {}, *presentation_));
-  graph_->sample(output, source, 0, 0);
-  graph_->create();
+  Pass &output = ui_ ? static_cast<Pass &>(engine().graph().ui(
+                           "ui", {}, engine_->presentation(), *ui_))
+                     : static_cast<Pass &>(engine().graph().present(
+                           "present", {}, engine_->presentation()));
+  engine().graph().sample(output, source, 0, 0);
+  engine_->create();
   if (ui_) {
-    ui_->bindGraph(*graph_, source, output);
+    ui_->bindGraph(engine().graph(), source, output);
   }
 }
 
@@ -176,30 +240,28 @@ void RenderApplication::mainLoop() {
     timer_->endFrame();
   }
 
-  device_->waitIdle();
+  engine_->waitIdle();
 }
 
 void RenderApplication::drawFrame() {
-  const auto acquired = presentation_->acquire();
+  const auto acquired = engine_->acquire();
   if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
     handlePresentationResult(acquired);
     return;
   }
 
   if (ui_) {
-    graph_->getPass<UiPass>("ui")->get().prepare();
+    engine().graph().getPass<UiPass>("ui")->get().prepare();
     ui().trackCamera();
   } else {
     camera_->track();
   }
   onDraw();
-  profiler_->beginScope(executor_->commandBuffer(), "render_graph");
-  graph_->record();
-  profiler_->endScope(executor_->commandBuffer());
+  engine_->record();
 
-  const auto presented = presentation_->present();
-  const auto report = profiler_ ? profiler_->collect() : ProfileReport{};
-  if (ctx.profiler.logReport && !report.gpuSamples.empty()) {
+  const auto presented = engine_->present();
+  const auto report = engine().profiler().collect();
+  if (ctx.engine.profiler.logReport && !report.gpuSamples.empty()) {
     VULKGRAPH_EXEC_TRACE("Device profile report:");
     for (const auto &sample : report.gpuSamples) {
       VULKGRAPH_EXEC_TRACE("  {}: {:.6f} ms", sample.name, sample.milliseconds);
@@ -228,20 +290,7 @@ void RenderApplication::handlePresentationResult(VkResult result) {
 }
 
 void RenderApplication::recreateSwapchain() {
-  device_->waitIdle();
-  window_.waitUntilDrawable();
-  (void)window_.consumeFramebufferResized();
-
-  if (window_.shouldClose()) {
-    return;
-  }
-
-  const auto previousFormat = swapchain_->format();
-  swapchain_->recreate({window_.width(), window_.height()});
-  presentation_->update();
-
-  if (swapchain_->format() == previousFormat) {
-    graph_->resize(swapchain_->extent2D());
+  if (!engine_->resize()) {
     return;
   }
 
@@ -249,7 +298,7 @@ void RenderApplication::recreateSwapchain() {
     ui_->unbindGraph();
   }
   presentation_source_.reset();
-  graph_.reset();
+  engine_->rebuildGraph();
   createGraph();
 }
 

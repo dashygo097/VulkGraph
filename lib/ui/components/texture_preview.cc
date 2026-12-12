@@ -1,7 +1,7 @@
 #include "texture_preview.hh"
+#include "panel_text.hh"
 #include "shaders/ui.frag.hh"
 #include "shaders/ui.vert.hh"
-#include "panel_text.hh"
 #include "vulkgraph/logger.hh"
 #include <algorithm>
 #include <cmath>
@@ -387,7 +387,7 @@ void TexturePreview::controls(const Image &value, bool enlarged) {
                            0.0f, 1.0f, "%.4f", "%.4f");
   } else {
     ImGui::SetNextItemWidth(width * 2);
-    ImGui::SliderFloat("Exposure (EV)", &exposure_, -16.0f, 16.0f, "%.2f");
+    ImGui::SliderFloat("Exposure (EV)", &exposure_, -8.0f, 8.0f, "%.2f");
     ImGui::Checkbox("Tone map", &tone_map_);
     ImGui::SameLine();
     ImGui::Checkbox("Linear color", &srgb_);

@@ -115,7 +115,6 @@ void UI::create() {
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     dockspace_id_ = ImHashStr("DockSpace", 0, ImHashStr("DockSpace"));
-    updateTheme();
     auto *font = io.Fonts->AddFontDefaultVector();
     if (!font) {
       VULKGRAPH_UI_ERROR("Failed to load the default font");
@@ -134,8 +133,8 @@ void UI::create() {
       select(std::move(selection));
     };
 
-    inspector_panel_ =
-        std::make_unique<InspectorPanel>(device_, scene_, selection_, onSelect);
+    inspector_panel_ = std::make_unique<InspectorPanel>(
+        device_, scene_, asset_system_, selection_);
     graph_panel_ = std::make_unique<ExecGraphPanel>(selection_, onSelect);
     assets_panel_ = std::make_unique<AssetsPanel>(asset_system_);
     camera_panel_ = std::make_unique<CameraPanel>(
@@ -153,6 +152,7 @@ void UI::create() {
                         *shader_editor_,  *fps_panel_,     *logging_panel_,
                         *inspector_panel_};
 
+    updateTheme();
     created_ = true;
     VULKGRAPH_UI_DEBUG("ImGui UI initialized successfully.");
   } catch (...) {
@@ -360,7 +360,7 @@ void UI::destroy() noexcept {
 void UI::addPanel(std::unique_ptr<UiComponent> panel) {
   if (!created_ || !panel ||
       std::any_of(dock_components_.begin(), dock_components_.end(),
-                  [&panel](const UiComponent &existing) {
+                  [&panel](const UiComponent &existing) -> bool {
                     return existing.name() == panel->name();
                   })) {
     VULKGRAPH_UI_ERROR(
@@ -369,6 +369,7 @@ void UI::addPanel(std::unique_ptr<UiComponent> panel) {
   panels_.push_back(std::move(panel));
   try {
     dock_components_.emplace_back(*panels_.back());
+    theme_dirty_ = true;
   } catch (...) {
     panels_.pop_back();
     throw;
@@ -583,44 +584,48 @@ void UI::setupDockingLayout() {
                                           nullptr, &center);
     }
   }
-  ImGuiID diagnostics = center;
-  if (height >= fontSize * 24.0f) {
-    const bool hasRightColumn = right != 0 && right != left;
-    auto &column = hasRightColumn ? right : center;
-    const float diagnosticsHeight = std::min(
-        height * 0.38f, std::clamp(height * (hasRightColumn ? 0.33f : 0.23f),
-                                   fontSize * 10.0f, fontSize * 19.0f));
-    diagnostics = ImGui::DockBuilderSplitNode(
-        column, ImGuiDir_Down, diagnosticsHeight / height, nullptr, &column);
-  }
   left = left != 0 ? left : center;
   right = right != 0 ? right : center;
+  ImGuiID diagnostics = right;
+  if (right != center && height >= fontSize * 24.0f) {
+    const float diagnosticsHeight =
+        std::min(height * 0.38f, std::clamp(height * 0.33f, fontSize * 10.0f,
+                                            fontSize * 19.0f));
+    const bool sharedSidebar = right == left;
+    diagnostics = ImGui::DockBuilderSplitNode(
+        right, ImGuiDir_Down, diagnosticsHeight / height, nullptr, &right);
+    if (sharedSidebar) {
+      left = right;
+    }
+  }
 
-  ImGui::DockBuilderDockWindow(resource_tree_->name().c_str(), left);
-  ImGui::DockBuilderDockWindow(assets_panel_->name().c_str(), left);
-  ImGui::DockBuilderDockWindow(mesh_editor_panel_->name().c_str(), left);
-  ImGui::DockBuilderDockWindow(camera_panel_->name().c_str(), right);
-  ImGui::DockBuilderDockWindow(inspector_panel_->name().c_str(), right);
-  ImGui::DockBuilderDockWindow(viewport_panel_->name().c_str(), center);
-  ImGui::DockBuilderDockWindow(shader_editor_->name().c_str(), center);
-  ImGui::DockBuilderDockWindow(graph_panel_->name().c_str(), center);
-  ImGui::DockBuilderDockWindow(logging_panel_->name().c_str(), diagnostics);
-  ImGui::DockBuilderDockWindow(fps_panel_->name().c_str(), diagnostics);
-  for (const auto &panel : panels_) {
-    ImGui::DockBuilderDockWindow(panel->name().c_str(), left);
+  for (const UiComponent &panel : dock_components_) {
+    ImGuiID node = center;
+    switch (panel.region()) {
+    case PanelRegion::Browser:
+      node = left;
+      break;
+    case PanelRegion::Workspace:
+      break;
+    case PanelRegion::Inspector:
+      node = right;
+      break;
+    case PanelRegion::Diagnostics:
+      node = diagnostics;
+      break;
+    }
+    ImGui::DockBuilderDockWindow(panel.name().c_str(), node);
   }
 
   ImGui::DockBuilderGetNode(center)->SelectedTabId =
       ImHashStr("#TAB", 0, ImHashStr(viewport_panel_->name().c_str()));
-  if (diagnostics != center) {
+  if (diagnostics != right) {
     ImGui::DockBuilderGetNode(diagnostics)->SelectedTabId =
         ImHashStr("#TAB", 0, ImHashStr(fps_panel_->name().c_str()));
   }
   if (left != center) {
     ImGui::DockBuilderGetNode(left)->SelectedTabId =
-        ImHashStr("#TAB", 0,
-                  ImHashStr(panels_.empty() ? resource_tree_->name().c_str()
-                                            : panels_.front()->name().c_str()));
+        ImHashStr("#TAB", 0, ImHashStr(resource_tree_->name().c_str()));
   }
   if (right != center && right != left) {
     ImGui::DockBuilderGetNode(right)->SelectedTabId =
@@ -643,8 +648,14 @@ void UI::renderMainMenu() {
     return;
   }
 
-  ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark), "vulkgraph");
-  ImGui::SameLine(0.0f, ImGui::GetFontSize());
+  const auto &style = ImGui::GetStyle();
+  const float menuWidth =
+      ImGui::CalcTextSize("vulkgraphFileViewPanelsAppearance").x +
+      10.0f * style.ItemSpacing.x + 2.0f * style.WindowPadding.x;
+  if (ImGui::GetContentRegionAvail().x >= menuWidth) {
+    ImGui::TextUnformatted("vulkgraph");
+    ImGui::SameLine(0.0f, style.WindowPadding.x);
+  }
 
   if (ImGui::BeginMenu("File")) {
     if (ImGui::MenuItem("Exit")) {
@@ -670,19 +681,30 @@ void UI::renderMainMenu() {
       layoutMode(LayoutMode::Standard);
     }
 
-    ImGui::Separator();
+    ImGui::EndMenu();
+  }
 
-    for (auto component : dock_components_) {
-      auto &panel = component.get();
-
-      if (ImGui::MenuItem(panel.name().c_str(), nullptr, panel.open())) {
-        panel.openRef() = !panel.open();
-        if (panel.open()) {
-          layoutMode(LayoutMode::Standard);
+  if (ImGui::BeginMenu("Panels")) {
+    constexpr std::pair<PanelRegion, const char *> groups[] = {
+        {PanelRegion::Workspace, "Workspace"},
+        {PanelRegion::Browser, "Browse"},
+        {PanelRegion::Inspector, "Inspect"},
+        {PanelRegion::Diagnostics, "Diagnostics"}};
+    for (const auto &[region, label] : groups) {
+      if (region != groups[0].first) {
+        ImGui::Separator();
+      }
+      ImGui::TextDisabled("%s", label);
+      for (UiComponent &panel : dock_components_) {
+        if (panel.region() == region &&
+            ImGui::MenuItem(panel.name().c_str(), nullptr, panel.open())) {
+          panel.openRef() = !panel.open();
+          if (panel.open()) {
+            layoutMode(LayoutMode::Standard);
+          }
         }
       }
     }
-
     ImGui::EndMenu();
   }
 
@@ -782,6 +804,18 @@ void UI::renderWorkspacePanels(VkDescriptorSet viewportTexture) {
   for (auto component : dock_components_) {
     auto &panel = component.get();
     if (panel.open()) {
+      if (!ImGui::FindWindowByName(panel.name().c_str())) {
+        for (const UiComponent &peer : dock_components_) {
+          if (peer.region() != panel.region()) {
+            continue;
+          }
+          const auto *window = ImGui::FindWindowByName(peer.name().c_str());
+          if (window && window->DockId) {
+            ImGui::SetNextWindowDockID(window->DockId, ImGuiCond_FirstUseEver);
+            break;
+          }
+        }
+      }
       panel.renderWindow();
     }
   }
@@ -818,6 +852,9 @@ void UI::updateTheme() {
     if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
       style.WindowRounding = 0.0f;
       style.Colors[ImGuiCol_WindowBg].w = 1.0f;
+    }
+    for (UiComponent &panel : dock_components_) {
+      panel.applyTheme(theme_, theme_color_space_);
     }
     theme_dirty_ = false;
   }

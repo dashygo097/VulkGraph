@@ -11,7 +11,6 @@ namespace {
 constexpr float defaultTargetFps = 60.0f;
 constexpr float maximumFrameLimit = 500.0f;
 constexpr uint32_t fpsWindow = 12;
-constexpr float slowFrameMargin = 0.5f;
 
 void timingStat(const char *label, float milliseconds, bool singleLine) {
   ImGui::TableNextColumn();
@@ -25,7 +24,8 @@ void timingStat(const char *label, float milliseconds, bool singleLine) {
 } // namespace
 
 FPSPanel::FPSPanel(util::Timer &timer)
-    : UiComponent("Performance"), timer_(timer) {
+    : UiComponent("Performance", true, PanelRegion::Diagnostics),
+      timer_(timer) {
   clear();
   if (timer_.maxFPS() > 0.0f) {
     max_fps_edit_ = timer_.maxFPS();
@@ -99,7 +99,7 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
   char ceilingLabel[32];
   char budgetLabel[32];
   std::snprintf(ceilingLabel, sizeof(ceilingLabel), "%.1f ms", ceiling);
-  std::snprintf(budgetLabel, sizeof(budgetLabel), "%.1f ms", budget);
+  std::snprintf(budgetLabel, sizeof(budgetLabel), "%.2f ms", budget);
   const float axisWidth = std::max(ImGui::CalcTextSize(ceilingLabel).x,
                                    ImGui::CalcTextSize(budgetLabel).x);
   const float plotWidth = available.x - 2.0f * style.FramePadding.x -
@@ -132,8 +132,8 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
                       style.FrameRounding);
   const auto grid = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.30f);
   const auto axis = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-  const auto frameColor = ImGui::GetColorU32(ImGuiCol_PlotLines, 0.58f);
-  const auto slowColor = ImGui::GetColorU32(ImGuiCol_PlotLinesHovered);
+  const auto frameColor = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.58f);
+  const auto slowColor = ImGui::GetColorU32(ImGuiCol_PlotLines);
   const float budgetY = plotMax.y - plotHeight * (budget / ceiling);
   draw->AddLine(plotMin, {plotMax.x, plotMin.y}, grid);
   draw->AddLine({plotMin.x, plotMax.y}, plotMax, grid);
@@ -155,7 +155,7 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
     const float barRight = right - 1.0f;
     const float barHeight =
         std::max(1.0f, plotHeight * std::min(duration / ceiling, 1.0f));
-    const bool slow = duration > budget + slowFrameMargin;
+    const bool slow = duration > budget;
     if (hovering && mouse.x >= left && mouse.x < right) {
       hoveredTime = duration;
       draw->AddRectFilled({left, plotMin.y}, {right, plotMax.y}, grid);
@@ -175,20 +175,23 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
   const float labelX = plotMax.x + style.ItemInnerSpacing.x;
   draw->AddText({labelX, plotMin.y - fontSize * 0.5f}, axis, ceilingLabel);
   draw->AddText({labelX, budgetY - fontSize * 0.5f}, axis, budgetLabel);
-  draw->AddText({labelX, plotMax.y - fontSize * 0.5f}, axis, "0");
+  if (plotMax.y - budgetY >= fontSize) {
+    draw->AddText({labelX, plotMax.y - fontSize * 0.5f}, axis, "0");
+  }
   char historyLabel[32];
   std::snprintf(historyLabel, sizeof(historyLabel), "Last %u frames", visible);
   const float captionY = plotMax.y + style.ItemInnerSpacing.y;
   draw->AddText({plotMin.x, captionY}, axis, historyLabel);
+  const char *latest = paused_ ? "Paused" : "Now";
   if (plotWidth >= ImGui::CalcTextSize(historyLabel).x +
-                       ImGui::CalcTextSize("Now").x + style.ItemSpacing.x) {
-    draw->AddText({plotMax.x - ImGui::CalcTextSize("Now").x, captionY}, axis,
-                  "Now");
+                       ImGui::CalcTextSize(latest).x + style.ItemSpacing.x) {
+    draw->AddText({plotMax.x - ImGui::CalcTextSize(latest).x, captionY}, axis,
+                  latest);
   }
 
   if (hoveredTime > 0.0f && ImGui::BeginTooltip()) {
     ImGui::Text("%.2f ms", hoveredTime);
-    if (hoveredTime > budget + slowFrameMargin) {
+    if (hoveredTime > budget) {
       ImGui::TextDisabled("%.2f ms over budget", hoveredTime - budget);
     }
     ImGui::EndTooltip();
@@ -203,9 +206,10 @@ void FPSPanel::render() {
     return;
   }
 
-  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.25f);
+  ImGui::PushFont(nullptr,
+                  ImGui::GetStyle().FontSizeBase * Theme::headingScale);
   if (sample_count_ == 0) {
-    ImGui::TextDisabled("-- FPS");
+    ImGui::TextDisabled("-- ms / frame");
   } else {
     const uint32_t count = std::min(sample_count_, fpsWindow);
     float total = 0.0f;
@@ -215,7 +219,7 @@ void FPSPanel::render() {
           FPS_PANEL_HISTORY_SIZE;
       total += frame_times_[index];
     }
-    ImGui::Text("%.1f FPS", 1000.0f * static_cast<float>(count) / total);
+    ImGui::Text("%.2f ms / frame", total / static_cast<float>(count));
     ImGui::SetItemTooltip("Average pace over the last %u sampled frames.",
                           count);
   }
@@ -261,20 +265,24 @@ void FPSPanel::render() {
   const float budget = 1000.0f / targetFps;
   auto samples = frame_times_;
   const auto end = samples.begin() + sample_count_;
-  const float average = std::accumulate(samples.begin(), end, 0.0f) /
-                        static_cast<float>(sample_count_);
-  const float peak = *std::max_element(samples.begin(), end);
   const auto percentile = samples.begin() + (sample_count_ * 95 - 1) / 100;
   std::nth_element(samples.begin(), percentile, end);
   const float p95 = *percentile;
-  const auto slowFrames =
-      std::count_if(frame_times_.begin(), frame_times_.begin() + sample_count_,
-                    [budget](float duration) -> bool {
-                      return duration > budget + slowFrameMargin;
-                    });
-
   const float ceiling = std::max(2.0f, std::ceil(p95 / budget)) * budget;
+  ImGui::TextDisabled(limit > 0.0f ? "Budget %.2f ms at %.0f FPS"
+                                   : "Reference %.2f ms at %.0f FPS",
+                      budget, targetFps);
   renderHistory(budget, ceiling);
+
+  if (!ImGui::CollapsingHeader("Frame statistics")) {
+    return;
+  }
+  const float average = std::accumulate(samples.begin(), end, 0.0f) /
+                        static_cast<float>(sample_count_);
+  const float peak = *std::max_element(samples.begin(), end);
+  const auto slowFrames = std::count_if(
+      frame_times_.begin(), frame_times_.begin() + sample_count_,
+      [budget](float duration) -> bool { return duration > budget; });
 
   const bool wideStats = contentWidth >= fontSize * 40.0f;
   const bool inlineStats = contentWidth >= fontSize * 18.0f;
@@ -286,13 +294,12 @@ void FPSPanel::render() {
     ImGui::SetItemTooltip("95%% of recent frames finished within this time.");
     timingStat("Peak", peak, inlineStats);
     ImGui::TableNextColumn();
-    ImGui::TextDisabled("Slow frames");
+    ImGui::TextDisabled("Over budget");
     if (wideStats) {
       ImGui::SameLine();
     }
     ImGui::Text("%td / %u", slowFrames, sample_count_);
-    ImGui::SetItemTooltip("Frames more than %.1f ms over the %.2f ms budget.",
-                          slowFrameMargin, budget);
+    ImGui::SetItemTooltip("Frames taking longer than %.2f ms.", budget);
     ImGui::EndTable();
   }
 }

@@ -72,7 +72,7 @@ private:
     }
 
     const auto cursor = inputTracer().cursorPosition();
-    const auto extent = swapchain().extent2D();
+    const auto extent = engine().swapchain().extent2D();
     const float localX = static_cast<float>(cursor.x) - viewport.x;
     const float localY = static_cast<float>(cursor.y) - viewport.y;
     const float scaledX =
@@ -110,26 +110,27 @@ private:
   }
 
   void createResources() override {
-    scene().createUniformBuffer<UniformBufferShaderToyObject>(
+    engine().scene().createUniformBuffer<UniformBufferShaderToyObject>(
         std::string(kShaderToyUniformName), {});
   }
 
   void buildGraph() override {
     shader_pipelines_.clear();
-    auto &bufferA = graph().fullscreen(
+    auto &bufferA = engine().graph().fullscreen(
         "buffer.a", fullscreenDesc("shadertoy.buffer.a", "buffer_a.frag", 0));
 
-    auto &bufferB = graph().fullscreen(
+    auto &bufferB = engine().graph().fullscreen(
         "buffer.b", fullscreenDesc("shadertoy.buffer.b", "buffer_b.frag", 1));
 
-    auto &bufferC = graph().fullscreen(
+    auto &bufferC = engine().graph().fullscreen(
         "buffer.c", fullscreenDesc("shadertoy.buffer.c", "buffer_c.frag", 2));
-    auto &bufferD = graph().fullscreen(
+    auto &bufferD = engine().graph().fullscreen(
         "buffer.d", fullscreenDesc("shadertoy.buffer.d", "buffer_d.frag", 3));
-    auto &imagePass = graph().fullscreen(
+    auto &imagePass = engine().graph().fullscreen(
         "image", fullscreenDesc("shadertoy.image", "image.frag", 4));
 
-    graph()
+    engine()
+        .graph()
         .sample(bufferB, bufferA, 0, 1)
         .sample(bufferC, bufferA, 0, 1)
         .sample(bufferC, bufferB, 0, 2)
@@ -141,11 +142,12 @@ private:
         .sample(imagePass, bufferC, 0, 3)
         .sample(imagePass, bufferD, 0, 4);
 
-    auto &uniforms = scene().uniformBuffer(kShaderToyUniformName);
+    auto &uniforms = engine().scene().uniformBuffer(kShaderToyUniformName);
     for (auto entry : {std::ref(bufferA), std::ref(bufferB), std::ref(bufferC),
                        std::ref(bufferD), std::ref(imagePass)}) {
       auto &pass = entry.get();
-      for (uint32_t frame = 0; frame < executor().framesInFlight(); ++frame) {
+      for (uint32_t frame = 0; frame < engine().executor().framesInFlight();
+           ++frame) {
         pass.descriptorSets(frame).front().uniform(0, uniforms[frame]);
       }
       shader_pipelines_.emplace_back(pass);
@@ -154,7 +156,7 @@ private:
   }
 
   void onDraw() override {
-    auto &shadertoyUBO = scene().uniformBuffer(kShaderToyUniformName);
+    auto &shadertoyUBO = engine().scene().uniformBuffer(kShaderToyUniformName);
 
     const uint64_t revision = shadertoyPipelineRevision();
     if (revision != shadertoy_pipeline_revision_) {
@@ -171,7 +173,7 @@ private:
                                         : 0;
     const float shadertoyTime = timer().elapsedTime() - shadertoy_time_offset_;
 
-    const auto extent = swapchain().extent2D();
+    const auto extent = engine().swapchain().extent2D();
     const auto width = static_cast<float>(extent.width);
     const auto height = static_cast<float>(extent.height);
     UniformBufferShaderToyObject ubo{};
@@ -198,12 +200,12 @@ private:
       resolution = channelResolution;
     }
 
-    shadertoyUBO[executor().frameSlot()].update(ubo);
+    shadertoyUBO[engine().executor().frameSlot()].update(ubo);
   }
 
   void configure() override {
     ctx = RenderAppDesc::windowed("shadertoy", "ShaderToy Viewer");
-    ctx.swapchain = {
+    ctx.engine.swapchain = {
         .presentMode = VK_PRESENT_MODE_FIFO_KHR,
     };
 

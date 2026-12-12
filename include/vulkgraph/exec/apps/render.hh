@@ -1,19 +1,10 @@
 #pragma once
 
-#include "vulkgraph/core/command/pool.hh"
-#include "vulkgraph/core/device.hh"
-#include "vulkgraph/core/instance.hh"
-#include "vulkgraph/core/surface.hh"
-#include "vulkgraph/core/swapchain.hh"
 #include "vulkgraph/core/window.hh"
-#include "vulkgraph/exec/executor.hh"
-#include "vulkgraph/exec/graph.hh"
+#include "vulkgraph/exec/engines/render.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/exec/presentation.hh"
-#include "vulkgraph/exec/profiler.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/scene/camera.hh"
-#include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/ui/theme.hh"
 #include "vulkgraph/ui/ui.hh"
 #include "vulkgraph/util/asset.hh"
@@ -34,34 +25,26 @@ namespace vulkgraph::exec {
 struct RenderAppDesc {
   util::AssetDesc asset{};
   core::WindowDesc window{};
-  core::InstanceDesc instance{};
-  core::DeviceDesc device{};
-  core::SwapchainDesc swapchain{};
-  core::CommandPoolDesc commandPool{};
-  exec::ProfilerDesc profiler{};
+  RenderEngineDesc engine{};
   scene::CameraDesc camera{};
   std::optional<ui::UiDesc> ui{};
-
-  uint32_t framesInFlight{2};
 
   [[nodiscard]] static auto
   windowed(std::string appName, std::string windowTitle, uint32_t width = 1200,
            uint32_t height = 900, uint32_t framesInFlight = 2)
       -> RenderAppDesc {
     RenderAppDesc desc{};
-    desc.instance.name = std::move(appName);
+    desc.engine.instance.name = std::move(appName);
     desc.window.title = std::move(windowTitle);
     desc.window.width = width;
     desc.window.height = height;
-    desc.framesInFlight = framesInFlight;
+    desc.engine.framesInFlight = framesInFlight;
     return desc;
   }
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
-    return asset.isValid() && window.isValid() && instance.isValid() &&
-           device.isValid() && swapchain.isValid() && commandPool.isValid() &&
-           framesInFlight > 0 && profiler.isValid() && camera.isValid() &&
-           (!ui || ui->isValid());
+    return asset.isValid() && window.isValid() && engine.isValid() &&
+           camera.isValid() && (!ui || ui->isValid());
   }
 };
 
@@ -85,239 +68,25 @@ public:
 
   void run();
   [[nodiscard]] auto snapshot() const -> RenderAppSnapshot;
-  [[nodiscard]] auto hasUI() const noexcept -> bool {
-    return static_cast<bool>(ui_);
-  }
+  [[nodiscard]] auto hasUI() const noexcept -> bool;
 
 protected:
   RenderAppDesc ctx{};
 
-  [[nodiscard]] auto assetSystem() -> util::AssetSystem & {
-    if (!asset_system_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::assetSystem() requested before initialization");
-    }
-    return *asset_system_;
-  }
-
-  [[nodiscard]] auto assetSystem() const -> const util::AssetSystem & {
-    if (!asset_system_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::assetSystem() requested before initialization");
-    }
-    return *asset_system_;
-  }
-
-  [[nodiscard]] auto window() noexcept -> core::Window & { return window_; }
-  [[nodiscard]] auto window() const noexcept -> const core::Window & {
-    return window_;
-  }
-
-  [[nodiscard]] auto instance() -> core::Instance & {
-    if (!instance_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::instance() requested before initialization");
-    }
-    return *instance_;
-  }
-
-  [[nodiscard]] auto instance() const -> const core::Instance & {
-    if (!instance_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::instance() requested before initialization");
-    }
-    return *instance_;
-  }
-
-  [[nodiscard]] auto surface() -> core::Surface & {
-    if (!surface_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::surface() requested before initialization");
-    }
-    return *surface_;
-  }
-
-  [[nodiscard]] auto surface() const -> const core::Surface & {
-    if (!surface_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::surface() requested before initialization");
-    }
-    return *surface_;
-  }
-
-  [[nodiscard]] auto device() -> core::Device & {
-    if (!device_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::device() requested before initialization");
-    }
-    return *device_;
-  }
-
-  [[nodiscard]] auto device() const -> const core::Device & {
-    if (!device_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::device() requested before initialization");
-    }
-    return *device_;
-  }
-
-  [[nodiscard]] auto swapchain() -> core::Swapchain & {
-    if (!swapchain_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::swapchain() requested before initialization");
-    }
-    return *swapchain_;
-  }
-
-  [[nodiscard]] auto swapchain() const -> const core::Swapchain & {
-    if (!swapchain_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::swapchain() requested before initialization");
-    }
-    return *swapchain_;
-  }
-
-  [[nodiscard]] auto commandPool() -> core::CommandPool & {
-    if (!command_pool_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::commandPool() requested before initialization");
-    }
-    return *command_pool_;
-  }
-
-  [[nodiscard]] auto commandPool() const -> const core::CommandPool & {
-    if (!command_pool_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::commandPool() requested before initialization");
-    }
-    return *command_pool_;
-  }
-
-  [[nodiscard]] auto scene() -> scene::Scene & {
-    if (!scene_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::scene() requested before initialization");
-    }
-    return *scene_;
-  }
-
-  [[nodiscard]] auto scene() const -> const scene::Scene & {
-    if (!scene_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::scene() requested before initialization");
-    }
-    return *scene_;
-  }
-
-  [[nodiscard]] auto inputTracer() -> util::InputTracer & {
-    if (!input_tracer_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::inputTracer() requested before initialization");
-    }
-    return *input_tracer_;
-  }
-
-  [[nodiscard]] auto inputTracer() const -> const util::InputTracer & {
-    if (!input_tracer_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::inputTracer() requested before initialization");
-    }
-    return *input_tracer_;
-  }
-
-  [[nodiscard]] auto executor() -> Executor & {
-    if (!executor_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::executor() requested before initialization");
-    }
-    return *executor_;
-  }
-
-  [[nodiscard]] auto executor() const -> const Executor & {
-    if (!executor_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::executor() requested before initialization");
-    }
-    return *executor_;
-  }
-
-  [[nodiscard]] auto graph() -> Graph & {
-    if (!graph_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::graph() requested before initialization");
-    }
-    return *graph_;
-  }
-
-  [[nodiscard]] auto graph() const -> const Graph & {
-    if (!graph_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::graph() requested before initialization");
-    }
-    return *graph_;
-  }
-
-  [[nodiscard]] auto profiler() -> Profiler & {
-    if (!profiler_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::profiler() requested before initialization");
-    }
-    return *profiler_;
-  }
-
-  [[nodiscard]] auto profiler() const -> const Profiler & {
-    if (!profiler_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::profiler() requested before initialization");
-    }
-    return *profiler_;
-  }
-
-  [[nodiscard]] auto camera() -> scene::Camera & {
-    if (!camera_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::camera() requested before initialization");
-    }
-    return *camera_;
-  }
-
-  [[nodiscard]] auto camera() const -> const scene::Camera & {
-    if (!camera_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::camera() requested before initialization");
-    }
-    return *camera_;
-  }
-
-  [[nodiscard]] auto timer() -> util::Timer & {
-    if (!timer_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::timer() requested before initialization");
-    }
-    return *timer_;
-  }
-
-  [[nodiscard]] auto timer() const -> const util::Timer & {
-    if (!timer_) {
-      VULKGRAPH_EXEC_ERROR(
-          "RenderApplication::timer() requested before initialization");
-    }
-    return *timer_;
-  }
-
-  [[nodiscard]] auto ui() -> ui::UI & {
-    if (!ui_) {
-      VULKGRAPH_EXEC_ERROR("UI requested before initialization");
-    }
-    return *ui_;
-  }
-
-  [[nodiscard]] auto ui() const -> const ui::UI & {
-    if (!ui_) {
-      VULKGRAPH_EXEC_ERROR("UI requested before initialization");
-    }
-    return *ui_;
-  }
+  [[nodiscard]] auto assetSystem() -> util::AssetSystem &;
+  [[nodiscard]] auto assetSystem() const -> const util::AssetSystem &;
+  [[nodiscard]] auto engine() -> RenderEngine &;
+  [[nodiscard]] auto engine() const -> const RenderEngine &;
+  [[nodiscard]] auto window() noexcept -> core::Window &;
+  [[nodiscard]] auto window() const noexcept -> const core::Window &;
+  [[nodiscard]] auto inputTracer() -> util::InputTracer &;
+  [[nodiscard]] auto inputTracer() const -> const util::InputTracer &;
+  [[nodiscard]] auto camera() -> scene::Camera &;
+  [[nodiscard]] auto camera() const -> const scene::Camera &;
+  [[nodiscard]] auto timer() -> util::Timer &;
+  [[nodiscard]] auto timer() const -> const util::Timer &;
+  [[nodiscard]] auto ui() -> ui::UI &;
+  [[nodiscard]] auto ui() const -> const ui::UI &;
 
   [[nodiscard]] auto resolve(std::string_view path) const
       -> std::filesystem::path {
@@ -339,20 +108,11 @@ private:
   // components
   std::unique_ptr<util::AssetSystem> asset_system_{};
   core::Window window_{};
-  std::unique_ptr<core::Instance> instance_{};
-  std::unique_ptr<core::Surface> surface_{};
-  std::unique_ptr<core::Device> device_{};
-  std::unique_ptr<core::Swapchain> swapchain_{};
-  std::unique_ptr<core::CommandPool> command_pool_{};
-  std::unique_ptr<scene::Scene> scene_{};
+  std::unique_ptr<RenderEngine> engine_{};
   std::unique_ptr<util::InputTracer> input_tracer_{};
-  std::unique_ptr<Profiler> profiler_{};
   std::unique_ptr<util::Timer> timer_{};
   std::unique_ptr<scene::Camera> camera_{};
-  std::unique_ptr<Executor> executor_{};
-  std::unique_ptr<Presentation> presentation_{};
   std::unique_ptr<ui::UI> ui_{};
-  std::unique_ptr<Graph> graph_{};
   std::optional<std::reference_wrapper<const Pass>> presentation_source_{};
 
   // helpers
@@ -360,9 +120,9 @@ private:
 
   void mainLoop();
   void drawFrame();
-  void handlePresentationResult(VkResult result);
   void createGraph();
   void recreateSwapchain();
+  void handlePresentationResult(VkResult result);
 
   [[nodiscard]] auto loadSnapshot() const -> std::optional<RenderAppSnapshot>;
 };

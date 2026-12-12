@@ -1,16 +1,31 @@
 #include "vulkgraph/ui/components/camera_panel.hh"
 #include "property_table.hh"
-#include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 #include <spdlog/fmt/fmt.h>
 
 namespace vulkgraph::ui {
+namespace {
+
+auto angleField(const char *label, float &degrees, float minimum, float maximum)
+    -> bool {
+  propertyRow(label);
+  ImGui::PushID(label);
+  const bool changed =
+      ImGui::DragFloat("##angle", &degrees, 1.0f, minimum, maximum, "%.1f deg",
+                       ImGuiSliderFlags_AlwaysClamp);
+  ImGui::SetItemTooltip("Drag to adjust. Ctrl-click to enter degrees.");
+  ImGui::PopID();
+  return changed;
+}
+
+} // namespace
 
 CameraPanel::CameraPanel(scene::Camera &camera, const VkViewport &viewport,
                          const bool &viewportFocused,
                          const bool &viewportHovered)
-    : UiComponent("Camera"), camera_(camera), viewport_(viewport),
-      viewport_focused_(viewportFocused), viewport_hovered_(viewportHovered) {}
+    : UiComponent("Camera", true, PanelRegion::Inspector), camera_(camera),
+      viewport_(viewport), viewport_focused_(viewportFocused),
+      viewport_hovered_(viewportHovered) {}
 
 void CameraPanel::render() {
   auto camera = camera_.snapshot();
@@ -19,33 +34,30 @@ void CameraPanel::render() {
   ImGui::SeparatorText("Transform");
   if (beginPropertyTable("##camera_transform")) {
     propertyRow("Position");
-    if (ImGui::GetContentRegionAvail().x >= ImGui::GetFontSize() * 14.0f) {
-      changed |=
-          ImGui::DragFloat3("##position", glm::value_ptr(camera.pos), 0.05f);
-    } else {
-      changed |= ImGui::DragFloat("##position_x", &camera.pos.x, 0.05f, 0.0f,
-                                  0.0f, "X: %.3f");
-      ImGui::SetNextItemWidth(-1.0f);
-      changed |= ImGui::DragFloat("##position_y", &camera.pos.y, 0.05f, 0.0f,
-                                  0.0f, "Y: %.3f");
-      ImGui::SetNextItemWidth(-1.0f);
-      changed |= ImGui::DragFloat("##position_z", &camera.pos.z, 0.05f, 0.0f,
-                                  0.0f, "Z: %.3f");
+    const float width = ImGui::GetContentRegionAvail().x;
+    const bool inlineAxes = width >= ImGui::GetFontSize() * 14.0f;
+    const float fieldWidth =
+        inlineAxes ? (width - 2.0f * ImGui::GetStyle().ItemSpacing.x) / 3.0f
+                   : width;
+    constexpr const char *formats[] = {"X %.3f", "Y %.3f", "Z %.3f"};
+    for (int axis = 0; axis < 3; ++axis) {
+      if (inlineAxes && axis > 0) {
+        ImGui::SameLine();
+      }
+      ImGui::PushID(axis);
+      ImGui::SetNextItemWidth(fieldWidth);
+      changed |= ImGui::DragFloat("##position", &camera.pos[axis], 0.05f, 0.0f,
+                                  0.0f, formats[axis]);
+      ImGui::PopID();
     }
-    propertyRow("Yaw");
-    changed |=
-        ImGui::SliderFloat("##yaw", &camera.yaw, -180.0f, 180.0f, "%.1f deg");
-    propertyRow("Pitch");
-    changed |=
-        ImGui::SliderFloat("##pitch", &camera.pitch, -89.0f, 89.0f, "%.1f deg");
+    changed |= angleField("Yaw", camera.yaw, -180.0f, 180.0f);
+    changed |= angleField("Pitch", camera.pitch, -89.0f, 89.0f);
     ImGui::EndTable();
   }
 
   ImGui::SeparatorText("Lens");
   if (beginPropertyTable("##camera_lens")) {
-    propertyRow("FOV");
-    changed |=
-        ImGui::SliderFloat("##fov", &camera.fov, 1.0f, 120.0f, "%.1f deg");
+    changed |= angleField("FOV", camera.fov, 1.0f, 120.0f);
     propertyRow("Near plane");
     changed |= ImGui::DragFloat("##near_plane", &camera.nearPlane, 0.01f,
                                 0.001f, camera.farPlane - 0.001f, "%.3f");
@@ -117,7 +129,7 @@ void CameraPanel::render() {
       ImGui::EndTable();
     }
   }
-  if (changed) {
+  if (changed && camera.isValid()) {
     camera_.restore(camera);
   }
 }

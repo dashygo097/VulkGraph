@@ -21,11 +21,11 @@ struct Uniform3DObject {
 class TeapotApp : public RenderApplication {
 private:
   void createResources() override {
-    scene().loadMesh<VertexNormalTexture3D>(
+    engine().scene().loadMesh<VertexNormalTexture3D>(
         "teapot", resolve("objects/teapot/teapot.obj"));
-    scene().loadTexture("teapot_texture",
-                        resolve("objects/teapot/default.png"));
-    scene().createUniformBuffer<Uniform3DObject>("default", {});
+    engine().scene().loadTexture("teapot_texture",
+                                 resolve("objects/teapot/default.png"));
+    engine().scene().createUniformBuffer<Uniform3DObject>("default", {});
   }
 
   void buildGraph() override {
@@ -43,14 +43,15 @@ private:
             resolve("shaders/teapot/teapot.frag")))
         .noCull();
 
-    auto &rasterPass = graph().raster("raster", desc);
-    rasterPass.mesh(scene().mesh("teapot"));
+    auto &rasterPass = engine().graph().raster("raster", desc);
+    rasterPass.mesh(engine().scene().mesh("teapot"));
 
-    const auto &rasterUniforms = scene().uniformBuffer("default");
-    for (uint32_t frame = 0; frame < executor().framesInFlight(); ++frame) {
+    const auto &rasterUniforms = engine().scene().uniformBuffer("default");
+    for (uint32_t frame = 0; frame < engine().executor().framesInFlight();
+         ++frame) {
       auto &sets = rasterPass.descriptorSets(frame);
       sets[0].uniform(0, rasterUniforms[frame]);
-      sets[1].texture(0, scene().texture("teapot_texture"));
+      sets[1].texture(0, engine().scene().texture("teapot_texture"));
     }
 
     auto postDesc = FullscreenPassDesc::postProcess("postprocess",
@@ -62,13 +63,14 @@ private:
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/postprocess/postprocess.frag")));
 
-    auto &postProcessPass = graph().fullscreen("postprocess", postDesc);
-    graph().sample(postProcessPass, rasterPass, 1, 0);
+    auto &postProcessPass =
+        engine().graph().fullscreen("postprocess", postDesc);
+    engine().graph().sample(postProcessPass, rasterPass, 1, 0);
     present(postProcessPass);
   }
 
   void onDraw() override {
-    const uint32_t frameIndex = executor().frameSlot();
+    const uint32_t frameIndex = engine().executor().frameSlot();
     const auto &viewport = ui().viewport();
     camera().aspect(ui().layoutMode() == vulkgraph::ui::LayoutMode::Standard &&
                             viewport.height > 0.0f
@@ -81,7 +83,7 @@ private:
     ubo.view = camera().view();
     ubo.proj = camera().proj();
 
-    scene().uniformBuffer("default")[frameIndex].update(ubo);
+    engine().scene().uniformBuffer("default")[frameIndex].update(ubo);
   }
 
   void configure() override {

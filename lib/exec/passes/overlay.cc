@@ -30,7 +30,8 @@ void OverlayPass::update(const OverlayPassDesc &desc) {
   validate(desc);
   if (mesh_) {
     const auto &mesh = mesh_->get();
-    mesh.validate(desc.pipeline.vertexInput, instances_, mesh.indexBuffer());
+    mesh.validate(desc.pipeline.vertexInput, instances_, mesh.indexBuffer(),
+                  first_instance_);
   }
   const auto frames = executor_.framesInFlight();
   descriptor_sets_.clear();
@@ -74,7 +75,8 @@ void OverlayPass::create() {
   if (mesh_) {
     const auto &mesh = mesh_->get();
     const auto triangles = mesh.indexBuffer();
-    mesh.validate(desc_.pipeline.vertexInput, instances_, triangles);
+    mesh.validate(desc_.pipeline.vertexInput, instances_, triangles,
+                  first_instance_);
     line_indices_ = createIndices(triangles->get());
   }
 }
@@ -90,12 +92,12 @@ void OverlayPass::destroy() noexcept {
   descriptor_pool_.destroy();
 }
 
-auto OverlayPass::mesh(const scene::IMesh &mesh, uint32_t instances)
-    -> OverlayPass & {
+auto OverlayPass::mesh(const scene::IMesh &mesh, uint32_t instances,
+                       uint32_t firstInstance) -> OverlayPass & {
   const auto &input = pipeline_.valid() ? pipeline_.desc().vertexInput
                                         : desc_.pipeline.vertexInput;
   const auto triangles = mesh.indexBuffer();
-  mesh.validate(input, instances, triangles);
+  mesh.validate(input, instances, triangles, firstInstance);
   if (triangles->get().indices().size() % 3 != 0) {
     VULKGRAPH_EXEC_ERROR(
         "OverlayPass '{}' requires triangle-list source meshes", name());
@@ -109,6 +111,7 @@ auto OverlayPass::mesh(const scene::IMesh &mesh, uint32_t instances)
   }
   mesh_ = std::cref(mesh);
   instances_ = instances;
+  first_instance_ = firstInstance;
   return *this;
 }
 
@@ -164,12 +167,12 @@ void OverlayPass::record() {
   }
   const auto &input = pipelineDesc.vertexInput;
   const auto &mesh = mesh_->get();
-  mesh.validate(input, instances_, std::cref(*line_indices_));
+  mesh.validate(input, instances_, std::cref(*line_indices_), first_instance_);
   for (const auto &binding : input.bindings) {
     executor_.bindVertexBuffer(binding.binding,
                                mesh.stream(binding.binding)->get());
   }
-  executor_.drawIndexed(*line_indices_, instances_);
+  executor_.drawIndexed(*line_indices_, instances_, first_instance_);
   executor_.endRendering();
 }
 

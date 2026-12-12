@@ -1,61 +1,38 @@
 #include "vulkgraph/exec/apps/compute.hh"
-#include <vector>
+#include "vulkgraph/logger.hh"
 
 namespace vulkgraph::exec {
 
 void ComputeApplication::run() {
-  initVulkan();
-
+  initialize();
   try {
-    const auto report = execute(true);
-    if (ctx.profiler.logReport) {
+    auto report = engine_.execute();
+    if (ctx.engine.profiler.logReport) {
       report.log();
     }
     afterExecute(report);
   } catch (...) {
-    device_->waitIdle();
+    engine_.device().waitIdle();
     throw;
   }
 }
 
 void ComputeApplication::benchmark(uint32_t warmupRuns, uint32_t measuredRuns) {
-  if (measuredRuns == 0) {
-    VULKGRAPH_EXEC_ERROR(
-        "Compute benchmark requires at least one measured run");
-  }
-
-  initVulkan();
+  initialize();
   try {
-    for (uint32_t run = 0; run < warmupRuns; ++run) {
-      (void)execute(false);
-    }
-
-    std::vector<ProfileReport> captures{};
-    captures.reserve(measuredRuns);
-    for (uint32_t run = 0; run < measuredRuns; ++run) {
-      captures.push_back(execute(true));
-    }
-
-    const auto report = ProfileReport::aggregate(captures);
-    if (ctx.profiler.logReport) {
+    auto report = engine_.benchmark(warmupRuns, measuredRuns);
+    if (ctx.engine.profiler.logReport) {
       report.log();
     }
     afterExecute(report);
   } catch (...) {
-    device_->waitIdle();
+    engine_.device().waitIdle();
     throw;
   }
 }
 
-void ComputeApplication::initVulkan() {
-  if (instance_) {
-    VULKGRAPH_EXEC_ERROR("ComputeApplication has already been initialized");
-  }
-
+void ComputeApplication::initialize() {
   configure();
-  ctx.instance.presentation = false;
-  ctx.commandPool.queueRole = core::CommandQueueRole::Compute;
-
   if (!ctx.isValid()) {
     VULKGRAPH_EXEC_ERROR("invalid compute app config");
   }
@@ -63,77 +40,48 @@ void ComputeApplication::initVulkan() {
   asset_system_ = std::make_unique<util::AssetSystem>();
   asset_system_->update(ctx.asset);
   timer_ = std::make_unique<util::Timer>();
-
-  instance_ = std::make_unique<core::Instance>();
-  instance_->update(ctx.instance);
-  device_ = std::make_unique<core::Device>(*instance_);
-  device_->update(ctx.device);
-  if (!device_->supportsCompute()) {
-    VULKGRAPH_EXEC_ERROR("compute application requires compute queue support");
-  }
-
-  command_pool_ = std::make_unique<core::CommandPool>(*device_);
-  command_pool_->update(ctx.commandPool);
-  profiler_ =
-      std::make_unique<Profiler>(*device_, *command_pool_, ctx.profiler);
-  executor_ = std::make_unique<Executor>(*device_, *command_pool_);
-
+  engine_.update(ctx.engine);
   createResources();
-
-  graph_ = std::make_unique<Graph>(*executor_);
   buildGraph();
-  graph_->create();
+  engine_.create();
 }
 
-auto ComputeApplication::execute(bool capture) -> ProfileReport {
-  if (capture) {
-    executor_->setProfiler(*profiler_);
-  } else {
-    executor_->clearProfiler();
+auto ComputeApplication::assetSystem() -> util::AssetSystem & {
+  if (!asset_system_) {
+    VULKGRAPH_EXEC_ERROR(
+        "ComputeApplication::assetSystem() requested before initialization");
   }
+  return *asset_system_;
+}
 
-  executor_->beginRecording();
-  if (capture) {
-    timer_->reset();
-    profiler_->beginScope(executor_->commandBuffer(), "compute_graph");
+auto ComputeApplication::assetSystem() const -> const util::AssetSystem & {
+  if (!asset_system_) {
+    VULKGRAPH_EXEC_ERROR(
+        "ComputeApplication::assetSystem() requested before initialization");
   }
-  graph_->record();
+  return *asset_system_;
+}
 
-  double recordMs = 0.0;
-  if (capture) {
-    profiler_->endScope(executor_->commandBuffer());
-    timer_->update();
-    recordMs = timer_->elapsedMilliseconds();
-    timer_->reset();
+auto ComputeApplication::engine() -> ComputeEngine & { return engine_; }
+
+auto ComputeApplication::engine() const -> const ComputeEngine & {
+  return engine_;
+}
+
+auto ComputeApplication::timer() -> util::Timer & {
+  if (!timer_) {
+    VULKGRAPH_EXEC_ERROR(
+        "ComputeApplication::timer() requested before initialization");
   }
+  return *timer_;
+}
 
-  executor_->submitAndWait();
-  double submitWaitMs = 0.0;
-  if (capture) {
-    timer_->update();
-    submitWaitMs = timer_->elapsedMilliseconds();
+auto ComputeApplication::timer() const -> const util::Timer & {
+  if (!timer_) {
+    VULKGRAPH_EXEC_ERROR(
+        "ComputeApplication::timer() requested before initialization");
   }
-
-  if (!capture) {
-    return {};
-  }
-
-  auto report = profiler_->collect();
-  report.cpuSamples.push_back(ProfileSample{
-      .name = "compute_graph.record",
-      .milliseconds = recordMs,
-      .minMilliseconds = recordMs,
-      .medianMilliseconds = recordMs,
-      .maxMilliseconds = recordMs,
-  });
-  report.cpuSamples.push_back(ProfileSample{
-      .name = "compute_graph.submit_wait",
-      .milliseconds = submitWaitMs,
-      .minMilliseconds = submitWaitMs,
-      .medianMilliseconds = submitWaitMs,
-      .maxMilliseconds = submitWaitMs,
-  });
-  return report;
+  return *timer_;
 }
 
 } // namespace vulkgraph::exec

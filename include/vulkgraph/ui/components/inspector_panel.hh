@@ -7,10 +7,12 @@
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/ui/components/ui_component.hh"
 #include "vulkgraph/ui/selection.hh"
+#include "vulkgraph/util/asset.hh"
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace vulkgraph::ui {
@@ -20,8 +22,8 @@ class TexturePreview;
 class InspectorPanel final : public UiComponent {
 public:
   InspectorPanel(const core::Device &device, const scene::Scene &scene,
-                 const Selection &selection,
-                 std::function<void(Selection)> onSelect);
+                 const util::AssetSystem &assetSystem,
+                 const Selection &selection);
   ~InspectorPanel() override;
 
   void createPreview(VkFormat colorFormat, uint32_t framesInFlight);
@@ -34,11 +36,12 @@ private:
   void render() override;
   void renderResource();
   void renderSelectedPass();
+  [[nodiscard]] auto relativePath(std::string_view path) const -> std::string;
 
   const core::Device &device_;
   const scene::Scene &scene_;
+  const util::AssetSystem &asset_system_;
   const Selection &selection_;
-  std::function<void(Selection)> on_select_;
   std::unique_ptr<TexturePreview> texture_preview_;
   std::optional<std::reference_wrapper<const exec::Graph>> graph_{};
   std::string_view output_name_{};
