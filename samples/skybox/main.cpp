@@ -213,16 +213,10 @@ private:
     const auto &frameUniforms = engine().scene().uniformBuffer("frame");
     const auto &objectUniforms = engine().scene().uniformBuffer("exhibits");
     const auto &environment = engine().scene().cubemap("environment");
-    for (uint32_t frame = 0; frame < engine().executor().framesInFlight();
-         ++frame) {
-      shadow.descriptorSets(frame)[0]
-          .uniform(0, frameUniforms[frame])
-          .uniform(1, objectUniforms[frame]);
-      lighting.descriptorSets(frame)[0]
-          .uniform(0, frameUniforms[frame])
-          .uniform(1, objectUniforms[frame])
-          .texture(3, environment);
-    }
+    shadow.uniform(0, 0, frameUniforms).uniform(0, 1, objectUniforms);
+    lighting.uniform(0, 0, frameUniforms)
+        .uniform(0, 1, objectUniforms)
+        .texture(0, 3, environment);
 
     const auto fullscreenVertex = ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/composite/composite.vert"));
@@ -247,12 +241,7 @@ private:
     auto &selection =
         engine().graph().overlay(SelectionOverlay, lighting, selectionDesc);
     selection.dependsOn(extract);
-    for (uint32_t frame = 0; frame < engine().executor().framesInFlight();
-         ++frame) {
-      selection.descriptorSets(frame)[0]
-          .uniform(0, frameUniforms[frame])
-          .uniform(1, objectUniforms[frame]);
-    }
+    selection.uniform(0, 0, frameUniforms).uniform(0, 1, objectUniforms);
     highlighted_mesh_.clear();
 
     auto horizontalDesc = FullscreenPassDesc::postProcess(
@@ -280,12 +269,7 @@ private:
             resolve("shaders/composite/composite.frag")));
     auto &composite =
         engine().graph().fullscreen("Skybox and tone mapping", compositeDesc);
-    for (uint32_t frame = 0; frame < engine().executor().framesInFlight();
-         ++frame) {
-      composite.descriptorSets(frame)[0]
-          .texture(2, environment)
-          .uniform(3, frameUniforms[frame]);
-    }
+    composite.texture(0, 2, environment).uniform(0, 3, frameUniforms);
 
     engine()
         .graph()
@@ -295,7 +279,7 @@ private:
         .sample(vertical, horizontal, 0, 0)
         .sample(composite, selection, 0, 0)
         .sample(composite, vertical, 0, 1);
-    present(composite);
+    engine().output(composite);
   }
 
   void onDraw() override {

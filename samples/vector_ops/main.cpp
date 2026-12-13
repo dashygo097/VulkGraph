@@ -124,7 +124,7 @@ private:
         .dispatch1D(LocalSize, ElementCount);
 
     auto &pass = engine().graph().compute("vector_ops", passDesc);
-    auto &sets = pass.descriptorSets(0);
+    auto &sets = pass.descriptorSets();
     sets[0].storage(0, *input_a_).storage(1, *input_b_).storage(2, *output_c_);
     sets[1].uniform(0, *params_);
     pass.read(*input_a_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,

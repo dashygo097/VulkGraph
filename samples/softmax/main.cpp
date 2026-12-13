@@ -77,7 +77,7 @@ auto main(int, char **) -> int {
 
   Graph graph{executor};
   auto &pass = graph.compute("softmax", passDesc);
-  pass.descriptorSets(0).front().storage(0, inBuffer).storage(1, outBuffer);
+  pass.descriptorSets().front().storage(0, inBuffer).storage(1, outBuffer);
   pass.read(inBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_ACCESS_SHADER_READ_BIT)
       .write(outBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,

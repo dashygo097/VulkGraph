@@ -11,6 +11,7 @@
 #include "vulkgraph/pipeline/descriptors/set.hh"
 #include <algorithm>
 #include <queue>
+#include <unordered_map>
 
 namespace vulkgraph::exec {
 
@@ -24,24 +25,6 @@ void Graph::ensureBuilding() const {
     VULKGRAPH_EXEC_ERROR(
         "Graph configuration is frozen; destroy it before changing it");
   }
-}
-
-void Graph::addDependency(std::string producer, std::string consumer) {
-  ensureBuilding();
-
-  if (producer.empty()) {
-    VULKGRAPH_EXEC_ERROR("Graph dependency has an empty producer");
-  }
-
-  if (consumer.empty()) {
-    VULKGRAPH_EXEC_ERROR("Graph dependency has an empty consumer");
-  }
-
-  if (producer == consumer) {
-    VULKGRAPH_EXEC_ERROR("Graph pass '{}' cannot depend on itself", producer);
-  }
-
-  manual_dependencies_[std::move(producer)].push_back(std::move(consumer));
 }
 
 template <typename PassT, typename Desc, typename... Args>
@@ -203,23 +186,6 @@ void Graph::compile() {
     }
   };
 
-  for (const auto &[producerName, consumers] : manual_dependencies_) {
-    const auto producer = indices.find(producerName);
-    if (producer == indices.end()) {
-      VULKGRAPH_EXEC_ERROR("Graph dependency references unknown producer '{}'",
-                           producerName);
-    }
-
-    for (const auto &consumerName : consumers) {
-      const auto consumer = indices.find(consumerName);
-      if (consumer == indices.end()) {
-        VULKGRAPH_EXEC_ERROR(
-            "Graph dependency references unknown consumer '{}'", consumerName);
-      }
-      addDependency(producer->second, consumer->second);
-    }
-  }
-
   for (size_t consumer = 0; consumer < passCount; ++consumer) {
     for (const auto &dependency : passes_[consumer]->dependencies()) {
       const auto &source = dependency.get();
@@ -236,6 +202,44 @@ void Graph::compile() {
                              source.name());
       }
       addDependency(producer->second, consumer);
+    }
+  }
+
+  std::vector<std::vector<bool>> explicitOrder(passCount,
+                                               std::vector<bool>(passCount));
+  for (size_t producer = 0; producer < passCount; ++producer) {
+    for (const auto consumer : dependencies[producer]) {
+      explicitOrder[producer][consumer] = true;
+    }
+  }
+  for (size_t via = 0; via < passCount; ++via) {
+    for (size_t producer = 0; producer < passCount; ++producer) {
+      if (explicitOrder[producer][via]) {
+        for (size_t consumer = 0; consumer < passCount; ++consumer) {
+          explicitOrder[producer][consumer] =
+              explicitOrder[producer][consumer] || explicitOrder[via][consumer];
+        }
+      }
+    }
+  }
+
+  for (size_t first = 0; first < passCount; ++first) {
+    if (explicitOrder[first][first]) {
+      VULKGRAPH_EXEC_ERROR(
+          "Graph contains an explicit dependency cycle at '{}'",
+          passes_[first]->name());
+    }
+    for (size_t second = first + 1; second < passCount; ++second) {
+      if (explicitOrder[first][second] || explicitOrder[second][first]) {
+        continue;
+      }
+      passes_[first]->validateWriteOrder(*passes_[second]);
+      if (passes_[second]->readsFrom(*passes_[first])) {
+        addDependency(first, second);
+      }
+      if (passes_[first]->readsFrom(*passes_[second])) {
+        addDependency(second, first);
+      }
     }
   }
 
@@ -289,9 +293,6 @@ void Graph::compile() {
         continue;
       }
       mergeBarrier(barriers[consumer], dependency);
-      if (previous < current) {
-        addDependency(producer, consumer);
-      }
     }
   }
 
@@ -390,10 +391,7 @@ void Graph::resize(VkExtent2D framebuffer) {
   }
   try {
     for (const auto index : ordered_passes_) {
-      if (const auto target =
-              passes_[index]->capability<RenderTargetCapability>()) {
-        target->get().resize(framebuffer);
-      }
+      passes_[index]->resize(framebuffer);
     }
   } catch (...) {
     refresh();

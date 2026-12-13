@@ -81,6 +81,7 @@ void FullscreenPass::resize(VkExtent2D extent) {
                          name());
   }
   target_->resize(extent);
+  desc_.target = target_->desc();
 }
 
 void FullscreenPass::record() {

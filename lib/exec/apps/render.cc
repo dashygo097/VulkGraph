@@ -1,9 +1,5 @@
 #include "vulkgraph/exec/apps/render.hh"
-#include "vulkgraph/exec/capability.hh"
-#include "vulkgraph/exec/passes/present.hh"
-#include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/logger.hh"
-#include <chrono>
 
 namespace vulkgraph::exec {
 
@@ -164,8 +160,6 @@ void RenderApplication::initVulkan() {
   engine_ = std::make_unique<RenderEngine>(window_);
   engine_->update(ctx.engine);
 
-  submitted_timings_.resize(engine_->executor().framesInFlight());
-
   const auto extent = engine_->swapchain().extent2D();
 
   const float outputRatio = static_cast<float>(extent.width) / extent.height;
@@ -184,40 +178,8 @@ void RenderApplication::initVulkan() {
       ui_->restore(*saved->ui);
     }
   }
-  createGraph();
-}
-
-void RenderApplication::present(const Pass &source) {
-  if (presentation_source_) {
-    VULKGRAPH_EXEC_ERROR("A presentation source is already selected");
-  }
-  const auto producer = engine().graph().getPass<Pass>(source.name());
-  if (!producer || &producer->get() != &source ||
-      !source.capability<RenderTargetCapability>()) {
-    VULKGRAPH_EXEC_ERROR(
-        "Presentation source '{}' must be a render target in the graph",
-        source.name());
-  }
-  presentation_source_ = std::cref(source);
-}
-
-void RenderApplication::createGraph() {
-  presentation_source_.reset();
   buildGraph();
-  if (!presentation_source_) {
-    VULKGRAPH_EXEC_ERROR("RenderApplication requires a presentation source");
-  }
-  const auto &source = presentation_source_->get();
-
-  Pass &output = ui_ ? static_cast<Pass &>(engine().graph().ui(
-                           "ui", {}, engine_->presentation(), *ui_))
-                     : static_cast<Pass &>(engine().graph().present(
-                           "present", {}, engine_->presentation()));
-  engine().graph().sample(output, source, 0, 0);
-  engine_->create();
-  if (ui_) {
-    ui_->bindGraph(engine().graph(), source, output);
-  }
+  engine_->create(ui_ ? std::optional{std::ref(*ui_)} : std::nullopt);
 }
 
 void RenderApplication::mainLoop() {
@@ -232,104 +194,16 @@ void RenderApplication::mainLoop() {
     }
     input_tracer_->update();
 
-    if (window_.consumeFramebufferResized()) {
-      recreateSwapchain();
-      if (window_.shouldClose()) {
-        break;
-      }
-    }
-
     timer_->update();
-    drawFrame();
+    if (engine_->beginFrame(timer_->frameCount() + 1, std::ref(*camera_))) {
+      onDraw();
+      engine_->endFrame();
+    }
 
     timer_->endFrame();
   }
 
   engine_->waitIdle();
-}
-
-void RenderApplication::drawFrame() {
-  const auto acquired = engine_->acquire();
-  if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
-    handlePresentationResult(acquired);
-    return;
-  }
-
-  auto &[submittedFrame, recordMs] =
-      submitted_timings_[engine_->executor().frameSlot()];
-  if (submittedFrame != 0) {
-    const auto &completed = engine_->completedProfile();
-    if (ctx.engine.profiler.logReport) {
-      for (const auto &sample : completed.gpuSamples) {
-        VULKGRAPH_EXEC_TRACE("GPU {}: {:.6f} ms", sample.name,
-                             sample.milliseconds);
-      }
-    }
-    if (ui_) {
-      auto report = completed;
-      report.cpuSamples.push_back({.name = "Record", .milliseconds = recordMs});
-      ui_->profile(submittedFrame, std::move(report));
-    }
-  }
-
-  const auto cpuStart = std::chrono::steady_clock::now();
-  const auto extent = engine_->swapchain().extent2D();
-  const float outputRatio = static_cast<float>(extent.width) / extent.height;
-  const auto constraint = camera_->constrainedAspect(outputRatio);
-  float viewportRatio = outputRatio;
-  if (ui_) {
-    ui_->viewportAspect(constraint.value_or(0.0f));
-    engine().graph().getPass<UiPass>("ui")->get().prepare();
-    const auto &viewport = ui_->viewport();
-    viewportRatio =
-        viewport.height > 0.0f ? viewport.width / viewport.height : 0.0f;
-  }
-  if (const float ratio = constraint.value_or(viewportRatio); ratio > 0.0f) {
-    camera_->aspect(ratio);
-  }
-  if (!ui_ || ui_->viewportAcceptsInput()) {
-    camera_->track();
-  }
-  onDraw();
-  engine_->record();
-  const auto cpuEnd = std::chrono::steady_clock::now();
-
-  const auto presented = engine_->present();
-  submittedFrame = timer_->frameCount() + 1;
-  recordMs =
-      std::chrono::duration<double, std::milli>(cpuEnd - cpuStart).count();
-  handlePresentationResult(presented);
-}
-
-void RenderApplication::handlePresentationResult(VkResult result) {
-  switch (result) {
-  case VK_SUCCESS:
-  case VK_NOT_READY:
-  case VK_TIMEOUT:
-    break;
-  case VK_ERROR_OUT_OF_DATE_KHR:
-  case VK_SUBOPTIMAL_KHR:
-    recreateSwapchain();
-    break;
-  case VK_ERROR_SURFACE_LOST_KHR:
-    VULKGRAPH_EXEC_ERROR("The render window surface was lost");
-  default:
-    VULKGRAPH_EXEC_ERROR("Swapchain operation failed: {}",
-                         static_cast<int>(result));
-  }
-}
-
-void RenderApplication::recreateSwapchain() {
-  if (!engine_->resize()) {
-    return;
-  }
-
-  if (ui_) {
-    ui_->unbindGraph();
-  }
-  presentation_source_.reset();
-  engine_->rebuildGraph();
-  createGraph();
 }
 
 auto RenderApplication::snapshot() const -> RenderAppSnapshot {

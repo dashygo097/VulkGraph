@@ -20,6 +20,7 @@ public:
   virtual void create() = 0;
   virtual void destroy() noexcept = 0;
   virtual void record() = 0;
+  virtual void resize(VkExtent2D) {}
 
   [[nodiscard]] virtual auto requiredQueueFlags() const noexcept
       -> VkQueueFlags = 0;
@@ -72,6 +73,8 @@ public:
     configuration_locked_ = locked;
   }
   void validateResources() const;
+  [[nodiscard]] auto readsFrom(const Pass &producer) const noexcept -> bool;
+  void validateWriteOrder(const Pass &other) const;
   [[nodiscard]] auto memoryDependency(const Pass &source) const noexcept
       -> VkMemoryBarrier2;
   [[nodiscard]] auto

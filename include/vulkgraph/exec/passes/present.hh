@@ -26,11 +26,6 @@ public:
 
   void update(const PresentPassDesc &desc);
 
-  [[nodiscard]] auto descriptorSets(uint32_t frame)
-      -> std::vector<pipe::DescriptorSet> & override {
-    return descriptor_sets_.at(frame);
-  }
-
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
       -> VkQueueFlags override {
@@ -40,6 +35,7 @@ private:
   void create() override;
   void destroy() noexcept override;
   void record() override;
+  void resize(VkExtent2D framebuffer) override;
 
   // dependencies
   Executor &executor_;
@@ -48,7 +44,6 @@ private:
   // components
   pipe::SwapchainTarget target_;
   pipe::DescriptorPool descriptor_pool_;
-  std::vector<std::vector<pipe::DescriptorSet>> descriptor_sets_{};
   pipe::GraphicsPipeline pipeline_;
   PresentPassDesc desc_{};
 };

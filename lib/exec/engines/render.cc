@@ -1,5 +1,7 @@
 #include "vulkgraph/exec/engines/render.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/scene/camera.hh"
+#include "vulkgraph/ui/ui.hh"
 
 namespace vulkgraph::exec {
 
@@ -56,71 +58,185 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
   scene_ = std::make_unique<scene::Scene>(*device_, *command_pool_,
                                           executor_->framesInFlight());
   graph_ = std::make_unique<Graph>(*executor_, swapchain_->extent2D());
+  submitted_timings_.resize(desc.framesInFlight);
 }
 
-void RenderEngine::rebuildGraph() {
-  if (!executor_ || !swapchain_) {
+void RenderEngine::output(const Pass &source) {
+  if (created_ || output_source_) {
+    VULKGRAPH_EXEC_ERROR("Set the render engine output once, before create");
+  }
+  const auto producer = graph().getPass<Pass>(source.name());
+  if (!producer || &producer->get() != &source ||
+      !source.capability<RenderTargetCapability>()) {
     VULKGRAPH_EXEC_ERROR(
-        "RenderEngine must be updated before rebuilding graph");
+        "Presentation source '{}' must be a render target in the graph",
+        source.name());
   }
-  graph_ = std::make_unique<Graph>(*executor_, swapchain_->extent2D());
+  output_source_ = source;
 }
 
-void RenderEngine::create() {
-  if (!graph_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine must be updated before create");
+void RenderEngine::create(
+    std::optional<std::reference_wrapper<ui::UI>> editor) {
+  auto &renderGraph = graph();
+  if (created_) {
+    VULKGRAPH_EXEC_ERROR("RenderEngine is already created");
   }
-  graph_->create();
+  if (!output_source_) {
+    VULKGRAPH_EXEC_ERROR("Select a render engine output before create");
+  }
+  if (output_pass_) {
+    if (editor.has_value() != editor_.has_value() ||
+        (editor && &editor->get() != &editor_->get())) {
+      VULKGRAPH_EXEC_ERROR("The render engine output is already configured");
+    }
+  } else {
+    editor_ = editor;
+    Pass &output = editor_ ? static_cast<Pass &>(renderGraph.ui(
+                                 "ui", {}, *presentation_, editor_->get()))
+                           : renderGraph.present("present", {}, *presentation_);
+    renderGraph.sample(output, output_source_->get(), 0, 0);
+    output_pass_ = output;
+  }
+
+  renderGraph.create();
+  try {
+    if (editor_) {
+      editor_->get().bindGraph(renderGraph, output_source_->get(),
+                               output_pass_->get());
+    }
+  } catch (...) {
+    renderGraph.destroy();
+    throw;
+  }
+  created_ = true;
 }
 
-void RenderEngine::record() {
-  if (!graph_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine must be updated before record");
+auto RenderEngine::beginFrame(
+    uint64_t frame, std::optional<std::reference_wrapper<scene::Camera>> camera)
+    -> bool {
+  if (!created_ || frame_start_) {
+    VULKGRAPH_EXEC_ERROR(
+        "Begin a frame on a created render engine with no active frame");
   }
-  profiler().beginScope(executor_->commandBuffer(), "render_graph");
-  graph_->record();
-  profiler().endScope(executor_->commandBuffer());
-}
-
-auto RenderEngine::acquire() -> VkResult {
-  if (!presentation_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine must be updated before acquire");
+  if (window_.consumeFramebufferResized()) {
+    resize();
   }
-  profiler_slot_ = executor_->frameSlot();
-  executor_->waitForFrame();
-  completed_profile_ = profiler().collect();
-  executor_->setProfiler(profiler());
-  return presentation_->acquire();
-}
-
-auto RenderEngine::present() -> VkResult {
-  if (!presentation_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine must be updated before present");
-  }
-  return presentation_->present();
-}
-
-auto RenderEngine::resize() -> bool {
-  if (!swapchain_ || !presentation_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine must be updated before resize");
-  }
-  device_->waitIdle();
-  window_.waitUntilDrawable();
-  (void)window_.consumeFramebufferResized();
   if (window_.shouldClose()) {
     return false;
   }
 
-  const auto previousFormat = swapchain_->format();
-  swapchain_->recreate({window_.width(), window_.height()});
-  presentation_->update();
-  if (swapchain_->format() == previousFormat) {
-    if (graph_) {
-      graph_->resize(swapchain_->extent2D());
-    }
+  profiler_slot_ = executor_->frameSlot();
+  executor_->waitForFrame();
+  completed_profile_ = profiler().collect();
+  executor_->setProfiler(profiler());
+  const auto result = presentation_->acquire();
+  switch (result) {
+  case VK_SUCCESS:
+  case VK_SUBOPTIMAL_KHR:
+    break;
+  case VK_NOT_READY:
+  case VK_TIMEOUT:
     return false;
+  case VK_ERROR_OUT_OF_DATE_KHR:
+    resize();
+    return false;
+  case VK_ERROR_SURFACE_LOST_KHR:
+    VULKGRAPH_EXEC_ERROR("The render window surface was lost");
+  default:
+    VULKGRAPH_EXEC_ERROR("Swapchain acquire failed: {}",
+                         static_cast<int>(result));
+  }
+
+  acquired_suboptimal_ = result == VK_SUBOPTIMAL_KHR;
+  frame_number_ = frame ? frame : frame_number_ + 1;
+  const auto [submittedFrame, recordMs] = submitted_timings_[profiler_slot_];
+  if (submittedFrame) {
+    completed_profile_.cpuSamples.push_back(
+        {.name = "Record", .milliseconds = recordMs});
+    if (profiler().desc().logReport) {
+      for (const auto &sample : completed_profile_.gpuSamples) {
+        VULKGRAPH_EXEC_TRACE("GPU {}: {:.6f} ms", sample.name,
+                             sample.milliseconds);
+      }
+    }
+    if (editor_) {
+      editor_->get().profile(submittedFrame, completed_profile_);
+    }
+  }
+
+  frame_start_ = std::chrono::steady_clock::now();
+  const auto extent = swapchain_->extent2D();
+  const float outputRatio = static_cast<float>(extent.width) / extent.height;
+  const auto constraint =
+      camera ? camera->get().constrainedAspect(outputRatio) : std::nullopt;
+  float viewportRatio = outputRatio;
+  if (editor_) {
+    auto &editor = editor_->get();
+    editor.viewportAspect(constraint.value_or(0.0f));
+    static_cast<UiPass &>(output_pass_->get()).prepare();
+    const auto &viewport = editor.viewport();
+    viewportRatio =
+        viewport.height > 0.0f ? viewport.width / viewport.height : 0.0f;
+  }
+  if (camera) {
+    if (const float ratio = constraint.value_or(viewportRatio); ratio > 0.0f) {
+      camera->get().aspect(ratio);
+    }
+    if (!editor_ || editor_->get().viewportAcceptsInput()) {
+      camera->get().track();
+    }
   }
   return true;
+}
+
+void RenderEngine::endFrame() {
+  if (!frame_start_) {
+    VULKGRAPH_EXEC_ERROR("Begin a render engine frame before ending it");
+  }
+  profiler().beginScope(executor_->commandBuffer(), "render_graph");
+  graph_->record();
+  profiler().endScope(executor_->commandBuffer());
+  const double milliseconds =
+      std::chrono::duration<double, std::milli>(
+          std::chrono::steady_clock::now() - *frame_start_)
+          .count();
+
+  const auto result = presentation_->present();
+  submitted_timings_[profiler_slot_] = {frame_number_, milliseconds};
+  frame_start_.reset();
+
+  switch (result) {
+  case VK_SUCCESS:
+    if (acquired_suboptimal_) {
+      resize();
+    }
+    return;
+  case VK_NOT_READY:
+  case VK_TIMEOUT:
+    return;
+  case VK_ERROR_OUT_OF_DATE_KHR:
+  case VK_SUBOPTIMAL_KHR:
+    resize();
+    return;
+  case VK_ERROR_SURFACE_LOST_KHR:
+    VULKGRAPH_EXEC_ERROR("The render window surface was lost");
+  default:
+    VULKGRAPH_EXEC_ERROR("Swapchain presentation failed: {}",
+                         static_cast<int>(result));
+  }
+}
+
+void RenderEngine::resize() {
+  window_.waitUntilDrawable();
+  (void)window_.consumeFramebufferResized();
+  if (window_.shouldClose()) {
+    return;
+  }
+
+  device_->waitIdle();
+  swapchain_->recreate({window_.width(), window_.height()});
+  presentation_->update();
+  graph_->resize(swapchain_->extent2D());
 }
 
 void RenderEngine::waitIdle() const {

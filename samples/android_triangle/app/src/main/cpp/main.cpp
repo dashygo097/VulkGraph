@@ -71,7 +71,7 @@ private:
 
     auto &triangle = engine().graph().raster("triangle", std::move(desc));
     triangle.mesh(engine().scene().mesh("triangle"));
-    present(triangle);
+    engine().output(triangle);
   }
 
   [[nodiscard]] auto shouldClose() const -> bool override {

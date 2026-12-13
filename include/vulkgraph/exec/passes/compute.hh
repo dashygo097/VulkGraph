@@ -107,11 +107,6 @@ public:
 
   void update(const ComputePassDesc &desc);
 
-  [[nodiscard]] auto descriptorSets(uint32_t frame)
-      -> std::vector<pipe::DescriptorSet> & override {
-    return descriptor_sets_.at(frame);
-  }
-
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
       -> VkQueueFlags override {
@@ -127,7 +122,6 @@ private:
 
   // components
   pipe::DescriptorPool descriptor_pool_;
-  std::vector<std::vector<pipe::DescriptorSet>> descriptor_sets_{};
   ComputePassDesc desc_{};
   pipe::ComputePipeline pipeline_;
 

@@ -16,7 +16,6 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -39,8 +38,6 @@ public:
     passes_.push_back(std::move(pass));
     return result;
   }
-
-  void addDependency(std::string producer, std::string consumer);
 
   auto compute(std::string name, const ComputePassDesc &desc) -> ComputePass &;
   auto raster(std::string name, const RasterPassDesc &desc) -> RasterPass &;
@@ -107,8 +104,6 @@ private:
   std::vector<res::BufferSlice> readbacks_{};
   std::vector<VkMemoryBarrier2> barriers_{};
   std::vector<std::unique_ptr<Pass>> passes_{};
-  std::unordered_map<std::string, std::vector<std::string>>
-      manual_dependencies_{};
   std::map<std::tuple<size_t, uint32_t, uint32_t>,
            std::pair<size_t, VkImageAspectFlagBits>>
       sampled_targets_{};

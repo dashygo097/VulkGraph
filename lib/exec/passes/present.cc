@@ -66,7 +66,9 @@ void PresentPass::create() {
           shaders::present_vert, "present.vert"))
       .fragmentShader(res::ShaderModuleDesc::fragmentGlslSource(
           shaders::present_frag, "present.frag"));
-  pipeline_.update(pipeline);
+  if (!pipeline_.update(pipeline)) {
+    VULKGRAPH_EXEC_ERROR("Failed to build presentation pipeline '{}'", name());
+  }
 }
 
 void PresentPass::destroy() noexcept {
@@ -78,6 +80,12 @@ void PresentPass::destroy() noexcept {
   }
   descriptor_pool_.destroy();
   target_.destroy();
+}
+
+void PresentPass::resize(VkExtent2D) {
+  if (pipeline_.desc().colorFormats.front() != target_.format()) {
+    create();
+  }
 }
 
 void PresentPass::record() {

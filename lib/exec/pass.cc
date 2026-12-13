@@ -4,6 +4,15 @@
 #include <algorithm>
 
 namespace vulkgraph::exec {
+namespace {
+
+auto overlaps(const res::BufferSlice &a, const res::BufferSlice &b) noexcept
+    -> bool {
+  return a.buffer() == b.buffer() && a.offset() < b.offset() + b.size() &&
+         b.offset() < a.offset() + a.size();
+}
+
+} // namespace
 
 void Pass::dependsOn(const Pass &source) {
   ensureConfigurable();
@@ -101,6 +110,53 @@ void Pass::validateResources() const {
   }
 }
 
+auto Pass::readsFrom(const Pass &producer) const noexcept -> bool {
+  for (const auto &[slice, read] : buffers_) {
+    for (const auto &[output, write] : producer.buffers_) {
+      if (read.dstStageMask && write.srcStageMask && overlaps(slice, output)) {
+        return true;
+      }
+    }
+  }
+  for (const auto &[texture, read] : textures_) {
+    for (const auto &[output, write] : producer.textures_) {
+      if (read.dstStageMask && write.srcStageMask &&
+          texture.get().image() == output.get().image()) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void Pass::validateWriteOrder(const Pass &other) const {
+  for (const auto &[slice, write] : buffers_) {
+    for (const auto &[output, otherWrite] : other.buffers_) {
+      if (write.srcStageMask && otherWrite.srcStageMask &&
+          overlaps(slice, output)) {
+        VULKGRAPH_EXEC_ERROR(
+            "Passes '{}' and '{}' both write buffer {} at overlapping ranges "
+            "[{}, {}) and [{}, {}); declare their order with dependsOn()",
+            name_, other.name_, reinterpret_cast<const void *>(slice.buffer()),
+            slice.offset(), slice.offset() + slice.size(), output.offset(),
+            output.offset() + output.size());
+      }
+    }
+  }
+  for (const auto &[texture, write] : textures_) {
+    for (const auto &[output, otherWrite] : other.textures_) {
+      if (write.srcStageMask && otherWrite.srcStageMask &&
+          texture.get().image() == output.get().image()) {
+        VULKGRAPH_EXEC_ERROR(
+            "Passes '{}' and '{}' both write image {}; declare their order "
+            "with dependsOn()",
+            name_, other.name_,
+            reinterpret_cast<const void *>(texture.get().image()));
+      }
+    }
+  }
+}
+
 void Pass::mergeDependency(VkMemoryBarrier2 &barrier,
                            const VkMemoryBarrier2 &source,
                            const VkMemoryBarrier2 &destination) noexcept {
@@ -119,9 +175,7 @@ auto Pass::bufferDependency(const res::BufferSlice &slice,
     -> VkMemoryBarrier2 {
   VkMemoryBarrier2 barrier{};
   for (const auto &[previous, access] : buffers_) {
-    if (previous.buffer() == slice.buffer() &&
-        previous.offset() < slice.offset() + slice.size() &&
-        slice.offset() < previous.offset() + previous.size()) {
+    if (overlaps(previous, slice)) {
       mergeDependency(barrier, access, scope);
     }
   }

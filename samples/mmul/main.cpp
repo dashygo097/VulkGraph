@@ -115,7 +115,7 @@ class MMulApplication final : public ComputeApplication {
         .dispatch2D(LocalSize, M, LocalSize, N);
 
     auto &pass = engine().graph().compute("mmul", passDesc);
-    auto &sets = pass.descriptorSets(0);
+    auto &sets = pass.descriptorSets();
     sets[0].storage(0, *input_A_).storage(1, *input_B_).storage(2, *output_C_);
     sets[1].uniform(0, *params_);
     pass.read(*input_A_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,

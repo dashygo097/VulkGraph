@@ -121,10 +121,7 @@ auto main(int, char **) -> int {
 
   auto &raster = graph.raster("cube", cubeDesc);
   raster.mesh(cube);
-  for (uint32_t frame = 0; frame < executor.framesInFlight(); ++frame) {
-    raster.descriptorSets(frame).front().uniform(uniformBinding,
-                                                 uniforms[frame]);
-  }
+  raster.uniform(0, uniformBinding, uniforms);
 
   auto &output = graph.present("present", {}, presentation);
   graph.sample(output, raster, 0, 0);

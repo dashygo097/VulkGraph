@@ -99,7 +99,6 @@ protected:
   virtual void onDraw() {}
   virtual void createResources() {}
   virtual void buildGraph() = 0;
-  void present(const Pass &source);
   [[nodiscard]] virtual auto shouldClose() const -> bool { return false; }
 
   [[nodiscard]] virtual auto snapshotPath() const -> std::filesystem::path {
@@ -115,18 +114,10 @@ private:
   std::unique_ptr<util::Timer> timer_{};
   std::unique_ptr<scene::Camera> camera_{};
   std::unique_ptr<ui::UI> ui_{};
-  std::optional<std::reference_wrapper<const Pass>> presentation_source_{};
-
-  std::vector<std::pair<uint64_t, double>> submitted_timings_{};
 
   // helpers
   void initVulkan();
-
   void mainLoop();
-  void drawFrame();
-  void createGraph();
-  void recreateSwapchain();
-  void handlePresentationResult(VkResult result);
 
   [[nodiscard]] auto loadSnapshot() const -> std::optional<RenderAppSnapshot>;
 };

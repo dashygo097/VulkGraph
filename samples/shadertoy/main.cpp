@@ -146,13 +146,10 @@ private:
     for (auto entry : {std::ref(bufferA), std::ref(bufferB), std::ref(bufferC),
                        std::ref(bufferD), std::ref(imagePass)}) {
       auto &pass = entry.get();
-      for (uint32_t frame = 0; frame < engine().executor().framesInFlight();
-           ++frame) {
-        pass.descriptorSets(frame).front().uniform(0, uniforms[frame]);
-      }
+      pass.uniform(0, 0, uniforms);
       shader_pipelines_.emplace_back(pass);
     }
-    present(imagePass);
+    engine().output(imagePass);
   }
 
   void onDraw() override {

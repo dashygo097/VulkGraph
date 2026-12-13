@@ -43,16 +43,12 @@ private:
             resolve("shaders/teapot/teapot.frag")))
         .noCull();
 
-    auto &rasterPass = engine().graph().raster("raster", desc);
-    rasterPass.mesh(engine().scene().mesh("teapot"));
-
-    const auto &rasterUniforms = engine().scene().uniformBuffer("default");
-    for (uint32_t frame = 0; frame < engine().executor().framesInFlight();
-         ++frame) {
-      auto &sets = rasterPass.descriptorSets(frame);
-      sets[0].uniform(0, rasterUniforms[frame]);
-      sets[1].texture(0, engine().scene().texture("teapot_texture"));
-    }
+    auto &scene = engine().scene();
+    auto &graph = engine().graph();
+    auto &raster = graph.raster("raster", desc);
+    raster.mesh(scene.mesh("teapot"));
+    raster.uniform(0, 0, scene.uniformBuffer("default"))
+        .texture(1, 0, scene.texture("teapot_texture"));
 
     auto postDesc = FullscreenPassDesc::postProcess("postprocess",
                                                     VK_FORMAT_R8G8B8A8_UNORM);
@@ -63,10 +59,9 @@ private:
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/postprocess/postprocess.frag")));
 
-    auto &postProcessPass =
-        engine().graph().fullscreen("postprocess", postDesc);
-    engine().graph().sample(postProcessPass, rasterPass, 1, 0);
-    present(postProcessPass);
+    auto &post = graph.fullscreen("postprocess", postDesc);
+    graph.sample(post, raster, 1, 0);
+    engine().output(post);
   }
 
   void onDraw() override {

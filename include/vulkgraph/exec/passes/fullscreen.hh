@@ -147,11 +147,6 @@ public:
   [[nodiscard]] auto target(uint32_t frameIndex) const
       -> const pipe::OffscreenTarget & override;
 
-  [[nodiscard]] auto descriptorSets(uint32_t frame)
-      -> std::vector<pipe::DescriptorSet> & override {
-    return descriptor_sets_.at(frame);
-  }
-
   [[nodiscard]] auto pipeline() noexcept
       -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> override;
   [[nodiscard]] auto pipeline() const noexcept -> std::optional<
@@ -174,7 +169,6 @@ private:
 
   // components
   pipe::DescriptorPool descriptor_pool_;
-  std::vector<std::vector<pipe::DescriptorSet>> descriptor_sets_{};
   pipe::GraphicsPipeline pipeline_;
   FullscreenPassDesc desc_{};
   std::unique_ptr<pipe::OffscreenTarget> target_{};

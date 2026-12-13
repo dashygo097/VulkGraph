@@ -67,6 +67,10 @@ void UiPass::destroy() noexcept {
   target_.destroy();
 }
 
+void UiPass::resize(VkExtent2D) {
+  ui_.configureRenderer(target_.format(), executor_.framesInFlight());
+}
+
 void UiPass::prepare() {
   if (!created_) {
     VULKGRAPH_EXEC_ERROR("UiPass '{}' recorded before create", name());

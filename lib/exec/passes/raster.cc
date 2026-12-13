@@ -92,6 +92,7 @@ void RasterPass::resize(VkExtent2D extent) {
                          name());
   }
   target_->resize(extent);
+  desc_.target = target_->desc();
 }
 
 auto RasterPass::mesh(const scene::IMesh &mesh, uint32_t instanceCount,

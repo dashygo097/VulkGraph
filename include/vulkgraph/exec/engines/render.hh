@@ -11,9 +11,17 @@
 #include "vulkgraph/exec/presentation.hh"
 #include "vulkgraph/exec/profiler.hh"
 #include "vulkgraph/scene/scene.hh"
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
+
+namespace vulkgraph::scene {
+class Camera;
+}
 
 namespace vulkgraph::exec {
 
@@ -40,12 +48,13 @@ public:
   auto operator=(const RenderEngine &) -> RenderEngine & = delete;
 
   void update(const RenderEngineDesc &desc);
-  void rebuildGraph();
-  void create();
-  void record();
-  [[nodiscard]] auto acquire() -> VkResult;
-  [[nodiscard]] auto present() -> VkResult;
-  [[nodiscard]] auto resize() -> bool;
+  void output(const Pass &source);
+  void create(std::optional<std::reference_wrapper<ui::UI>> editor = {});
+  [[nodiscard]] auto
+  beginFrame(uint64_t frame = 0,
+             std::optional<std::reference_wrapper<scene::Camera>> camera = {})
+      -> bool;
+  void endFrame();
   void waitIdle() const;
 
   [[nodiscard]] auto completedProfile() const noexcept
@@ -76,6 +85,8 @@ public:
   [[nodiscard]] auto graph() const -> const Graph &;
 
 private:
+  void resize();
+
   // dependencies
   core::Window &window_;
 
@@ -92,6 +103,15 @@ private:
   std::unique_ptr<Executor> executor_{};
   std::unique_ptr<Presentation> presentation_{};
   std::unique_ptr<Graph> graph_{};
+
+  std::optional<std::reference_wrapper<const Pass>> output_source_{};
+  std::optional<std::reference_wrapper<Pass>> output_pass_{};
+  std::optional<std::reference_wrapper<ui::UI>> editor_{};
+  std::vector<std::pair<uint64_t, double>> submitted_timings_{};
+  std::optional<std::chrono::steady_clock::time_point> frame_start_{};
+  uint64_t frame_number_{0};
+  bool acquired_suboptimal_{false};
+  bool created_{false};
 };
 
 } // namespace vulkgraph::exec
