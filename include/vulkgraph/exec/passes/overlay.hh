@@ -77,6 +77,9 @@ public:
             uint32_t firstInstance = 0) -> OverlayPass &;
   void clearMesh();
 
+  void visible(bool value) noexcept { visible_ = value; }
+  [[nodiscard]] auto visible() const noexcept -> bool { return visible_; }
+
   [[nodiscard]] auto target(uint32_t frameIndex) const
       -> const pipe::OffscreenTarget & override;
 
@@ -115,6 +118,7 @@ private:
   std::unique_ptr<scene::IndexBuffer> line_indices_;
   uint32_t instances_{1};
   uint32_t first_instance_{0};
+  bool visible_{true};
 
   void validate(const OverlayPassDesc &desc) const;
   [[nodiscard]] auto validateTargets() const -> VkFormat;

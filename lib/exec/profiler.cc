@@ -208,6 +208,7 @@ void Profiler::beginScope(VkCommandBuffer commandBuffer, std::string_view name,
     VULKGRAPH_EXEC_WARN(
         "Device profiler scope limit reached, skipping scope '{}'",
         std::string(name));
+    scope_stack_.push_back(scopes_.size());
     return;
   }
 
@@ -246,6 +247,9 @@ void Profiler::endScope(VkCommandBuffer commandBuffer,
 
   const size_t scopeIndex = scope_stack_.back();
   scope_stack_.pop_back();
+  if (scopeIndex == scopes_.size()) {
+    return;
+  }
 
   vkCmdWriteTimestamp(commandBuffer, stage, query_pool_,
                       scopes_[scopeIndex].endQuery);

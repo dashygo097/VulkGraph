@@ -1,4 +1,5 @@
 #include "vulkgraph/ui/ui.hh"
+#include "components/texture_preview.hh"
 #include "shaders/ui.frag.hh"
 #include "shaders/ui.vert.hh"
 #include "vulkgraph/exec/graph.hh"
@@ -134,7 +135,7 @@ void UI::create() {
     };
 
     inspector_panel_ = std::make_unique<InspectorPanel>(
-        device_, scene_, asset_system_, selection_);
+        device_, scene_, asset_system_, selection_, *viewport_panel_);
     graph_panel_ = std::make_unique<ExecGraphPanel>(selection_, onSelect);
     assets_panel_ = std::make_unique<AssetsPanel>(asset_system_);
     camera_panel_ = std::make_unique<CameraPanel>(
@@ -263,7 +264,9 @@ void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
     color_format_ = colorFormat;
     frames_in_flight_ = framesInFlight;
     theme_dirty_ = true;
-    inspector_panel_->createPreview(colorFormat, framesInFlight);
+    preview_ = std::make_unique<TexturePreview>(
+        device_, colorFormat, framesInFlight, scene_, selection_);
+    inspector_panel_->preview(*preview_);
   } catch (...) {
     shutdownRenderer();
     throw;
@@ -280,7 +283,9 @@ void UI::shutdownRenderer() noexcept {
     if (frame_started_) {
       ImGui::EndFrame();
     }
-    inspector_panel_->destroyPreview();
+    inspector_panel_->clearPreview();
+    viewport_panel_->clearPreview();
+    preview_.reset();
     // Renderer shutdown also clears the platform handles used for input.
     ImGui_ImplVulkan_Shutdown();
     color_format_ = VK_FORMAT_UNDEFINED;
@@ -304,6 +309,7 @@ void UI::bindGraph(exec::Graph &graph, const exec::Pass &source,
                    const exec::Pass &output) {
   try {
     output_name_ = source.name();
+    viewport_panel_->bindGraph(graph, output);
     graph_panel_->attachGraph(graph, output);
     shader_editor_->attachGraph(graph);
     inspector_panel_->bindGraph(graph, output);
@@ -314,6 +320,9 @@ void UI::bindGraph(exec::Graph &graph, const exec::Pass &source,
 }
 
 void UI::unbindGraph() noexcept {
+  if (viewport_panel_) {
+    viewport_panel_->unbindGraph();
+  }
   if (inspector_panel_) {
     inspector_panel_->unbindGraph();
   }
@@ -347,7 +356,7 @@ void UI::destroy() noexcept {
   frame_started_ = false;
   selection_ = {};
   viewport_ = {};
-  camera_input_blocked_ = false;
+  viewport_input_blocked_ = false;
   viewport_focused_ = false;
   viewport_hovered_ = false;
   viewport_focus_requested_ = false;
@@ -388,7 +397,12 @@ void UI::prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer,
   beginFrame();
   fps_panel_->sampleFrame();
   shader_editor_->update();
-  inspector_panel_->prepare(frameIndex, commandBuffer);
+  preview_->prepare(frameIndex, commandBuffer);
+  inspector_panel_->frame(frameIndex);
+  viewport_panel_->prepare(frameIndex, viewportTexture, *preview_);
+  viewport_ = {};
+  viewport_focused_ = false;
+  viewport_hovered_ = false;
 
   switch (layout_mode_) {
   case LayoutMode::FullScreen:
@@ -396,13 +410,23 @@ void UI::prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer,
       ImGui::DockSpace(dockspace_id_, ImVec2(0.0f, 0.0f),
                        ImGuiDockNodeFlags_KeepAliveOnly);
     }
-    renderFullScreen(viewportTexture);
+    renderFullScreen();
     break;
   case LayoutMode::Standard:
     renderStatusBar();
     renderDockspace();
-    renderWorkspacePanels(viewportTexture);
+    renderWorkspacePanels();
     break;
+  }
+}
+
+void UI::profile(uint64_t frame, exec::ProfileReport report) {
+  fps_panel_->report(frame, std::move(report));
+}
+
+void UI::viewportAspect(float ratio) noexcept {
+  if (viewport_panel_) {
+    viewport_panel_->aspect(ratio);
   }
 }
 
@@ -429,24 +453,25 @@ void UI::beginFrame() {
   ImGui::NewFrame();
   frame_started_ = true;
 
-  if (ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
+  if (viewport_panel_->fullscreenRequested() ||
+      ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
     switchLayoutMode();
   }
 
   renderMainMenu();
-  camera_input_blocked_ = hadPopup || layout_mode_ != previousLayout;
+  viewport_input_blocked_ = hadPopup || layout_mode_ != previousLayout;
 }
 
-void UI::trackCamera() {
-  if (!frame_started_ || camera_input_blocked_) {
-    return;
+auto UI::viewportAcceptsInput() const -> bool {
+  if (!frame_started_ || viewport_input_blocked_) {
+    return false;
   }
   ImGui::SetCurrentContext(context_.get());
   const auto &imgui = *context_;
   const auto &io = imgui.IO;
   if (io.AppFocusLost || io.WantTextInput || imgui.NavWindowingTarget ||
       ImGui::IsPopupOpen(nullptr, anyPopup)) {
-    return;
+    return false;
   }
 
   const auto inputId = viewport_panel_->inputItemId();
@@ -455,13 +480,13 @@ void UI::trackCamera() {
                                              : viewport_panel_->name().c_str());
   if (!window || !window->Active || inputId == 0 || viewport_.width <= 0.0f ||
       viewport_.height <= 0.0f) {
-    return;
+    return false;
   }
 
   const bool viewportOwnsDrag =
       imgui.ActiveId == inputId && imgui.ActiveIdWindow == window;
   if (imgui.ActiveId != 0 && !viewportOwnsDrag) {
-    return;
+    return false;
   }
   ImRect image(
       ImVec2{viewport_.x, viewport_.y},
@@ -479,17 +504,17 @@ void UI::trackCamera() {
       !input_.isMouseButtonDown(util::mouseButton::left) &&
       input_.scrollOffset().y == 0.0;
   if (!hovered && !keyboardOnly) {
-    return;
+    return false;
   }
   if (io.MouseDown[ImGuiMouseButton_Left] && !viewportOwnsDrag &&
       !(hovered && io.MouseClicked[ImGuiMouseButton_Left])) {
-    return;
+    return false;
   }
   if (imgui.NavCursorVisible && imgui.NavWindow && !focused &&
       !io.MouseClicked[ImGuiMouseButton_Left]) {
-    return;
+    return false;
   }
-  camera_.track();
+  return true;
 }
 
 void UI::render(VkCommandBuffer commandBuffer) {
@@ -500,7 +525,7 @@ void UI::render(VkCommandBuffer commandBuffer) {
   ImGui_ImplVulkan_RenderDrawData(drawData, commandBuffer);
 }
 
-void UI::renderFullScreen(VkDescriptorSet viewportTexture) {
+void UI::renderFullScreen() {
   const auto workRect =
       ImGui::GetCurrentContext()->Viewports[0]->GetBuildWorkRect();
   ImGui::SetNextWindowPos(workRect.Min);
@@ -517,7 +542,7 @@ void UI::renderFullScreen(VkDescriptorSet viewportTexture) {
 
   if (ImGui::Begin(fullscreenViewportName, nullptr, flags)) {
     if (viewport_panel_) {
-      viewport_panel_->renderFullscreen(viewportTexture);
+      viewport_panel_->renderFullscreen();
     }
   }
 
@@ -738,35 +763,55 @@ void UI::renderStatusBar() {
                                   ImGuiDir_Down, ImGui::GetFrameHeight(),
                                   flags)) {
     if (ImGui::BeginMenuBar()) {
-      std::array<char, 96> timing{};
-      const float fps = timer_.fps();
-      if (fps > 0.0f) {
-        std::snprintf(timing.data(), timing.size(), "%.1f FPS   %.2f ms", fps,
-                      1000.0f / fps);
+      const auto &profile = fps_panel_->latest();
+      std::array<char, 48> cpu{};
+      std::array<char, 48> gpu{};
+      std::array<char, 48> warnings{};
+      if (profile.cpuSamples.empty()) {
+        std::snprintf(cpu.data(), cpu.size(), "CPU -- ms###cpu");
       } else {
-        std::snprintf(timing.data(), timing.size(), "-- FPS   -- ms");
+        std::snprintf(cpu.data(), cpu.size(), "CPU %.2f ms###cpu",
+                      profile.cpuSamples.front().milliseconds);
       }
-      const float timingWidth = ImGui::CalcTextSize(timing.data()).x;
-      const float right = ImGui::GetWindowWidth() - timingWidth -
-                          ImGui::GetStyle().WindowPadding.x;
-      if (right > ImGui::GetFontSize() * 24.0f) {
-        const auto position = ImGui::GetCursorScreenPos();
-        const auto windowPosition = ImGui::GetWindowPos();
-        ImGui::PushClipRect(
-            position,
-            ImVec2(windowPosition.x + right - ImGui::GetFontSize(),
-                   position.y + ImGui::GetFrameHeight()),
-            true);
-        ImGui::TextDisabled("Output: %s", output_name_.c_str());
-        if (ImGui::GetCursorPosX() + ImGui::GetFontSize() * 12.0f < right) {
-          ImGui::TextDisabled("%.0f x %.0f", viewport_.width, viewport_.height);
+      if (profile.gpuSamples.empty()) {
+        const char *state = profile.empty() || profile.gpuTimestampsEnabled
+                                ? "GPU pending"
+                                : "GPU timing off";
+        std::snprintf(gpu.data(), gpu.size(), "%s###gpu", state);
+      } else {
+        std::snprintf(gpu.data(), gpu.size(), "GPU %.2f ms###gpu",
+                      profile.gpuSamples.front().milliseconds);
+      }
+      std::snprintf(warnings.data(), warnings.size(), "Warnings %zu###warnings",
+                    Logger::getUiSink()->count(spdlog::level::warn));
+      const auto &style = ImGui::GetStyle();
+      const char *labels[] = {cpu.data(), gpu.data(), warnings.data()};
+      const char *hints[] = {
+          "Average CPU time preparing and recording a frame (1 s refresh)",
+          "Average GPU time for the render graph (1 s refresh)",
+          "Warnings and errors in the log"};
+      UiComponent &performance = *fps_panel_;
+      UiComponent &logging = *logging_panel_;
+      const std::reference_wrapper<UiComponent> panels[] = {
+          performance, performance, logging};
+      for (size_t index = 0; index < std::size(labels); ++index) {
+        const float width =
+            ImGui::CalcTextSize(labels[index], nullptr, true).x +
+            2.0f * style.FramePadding.x;
+        if (ImGui::GetContentRegionAvail().x < width) {
+          break;
         }
-        ImGui::PopClipRect();
+        if (ImGui::Button(labels[index])) {
+          auto &panel = panels[index].get();
+          panel.openRef() = true;
+          ImGui::SetWindowFocus(panel.name().c_str());
+        }
+        ImGui::SetItemTooltip("%s", hints[index]);
+        ImGui::SameLine();
       }
-      if (right > 0.0f) {
-        ImGui::SetCursorPosX(right);
+      if (ImGui::GetContentRegionAvail().x > ImGui::GetFontSize() * 16.0f) {
+        ImGui::TextDisabled("%s", output_name_.c_str());
       }
-      ImGui::TextDisabled("%s", timing.data());
       ImGui::EndMenuBar();
     }
   }
@@ -793,14 +838,7 @@ void UI::select(Selection selection) {
   }
 }
 
-void UI::renderWorkspacePanels(VkDescriptorSet viewportTexture) {
-  viewport_ = {};
-  viewport_focused_ = false;
-  viewport_hovered_ = false;
-  if (viewport_panel_) {
-    viewport_panel_->setTexture(viewportTexture);
-  }
-
+void UI::renderWorkspacePanels() {
   for (auto component : dock_components_) {
     auto &panel = component.get();
     if (panel.open()) {

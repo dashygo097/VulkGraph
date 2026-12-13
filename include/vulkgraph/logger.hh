@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
@@ -27,6 +28,15 @@ public:
   auto getMessages() -> std::vector<LogMessage> {
     std::scoped_lock<std::mutex> lock(this->mutex_);
     return messages_;
+  }
+
+  auto count(spdlog::level::level_enum minimum) -> size_t {
+    std::scoped_lock<std::mutex> lock(this->mutex_);
+    return static_cast<size_t>(
+        std::count_if(messages_.begin(), messages_.end(),
+                      [minimum](const LogMessage &message) {
+                        return message.level >= minimum;
+                      }));
   }
 
   void clear() {

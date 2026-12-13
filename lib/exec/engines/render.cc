@@ -45,12 +45,14 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
   command_pool_ = std::make_unique<core::CommandPool>(*device_);
   command_pool_->update(commandPoolDesc);
 
-  profiler_ =
-      std::make_unique<Profiler>(*device_, *command_pool_, desc.profiler);
+  for (uint32_t slot = 0; slot < desc.framesInFlight; ++slot) {
+    profilers_.push_back(
+        std::make_unique<Profiler>(*device_, *command_pool_, desc.profiler));
+  }
   executor_ =
       std::make_unique<Executor>(*device_, *command_pool_, desc.framesInFlight);
   presentation_ = std::make_unique<Presentation>(*executor_, *swapchain_);
-  executor_->setProfiler(*profiler_);
+  executor_->setProfiler(profiler());
   scene_ = std::make_unique<scene::Scene>(*device_, *command_pool_,
                                           executor_->framesInFlight());
   graph_ = std::make_unique<Graph>(*executor_, swapchain_->extent2D());
@@ -75,15 +77,19 @@ void RenderEngine::record() {
   if (!graph_) {
     VULKGRAPH_EXEC_ERROR("RenderEngine must be updated before record");
   }
-  profiler_->beginScope(executor_->commandBuffer(), "render_graph");
+  profiler().beginScope(executor_->commandBuffer(), "render_graph");
   graph_->record();
-  profiler_->endScope(executor_->commandBuffer());
+  profiler().endScope(executor_->commandBuffer());
 }
 
 auto RenderEngine::acquire() -> VkResult {
   if (!presentation_) {
     VULKGRAPH_EXEC_ERROR("RenderEngine must be updated before acquire");
   }
+  profiler_slot_ = executor_->frameSlot();
+  executor_->waitForFrame();
+  completed_profile_ = profiler().collect();
+  executor_->setProfiler(profiler());
   return presentation_->acquire();
 }
 
@@ -181,10 +187,10 @@ auto RenderEngine::presentation() -> Presentation & {
 }
 
 auto RenderEngine::profiler() -> Profiler & {
-  if (!profiler_) {
+  if (profilers_.empty()) {
     VULKGRAPH_EXEC_ERROR("RenderEngine::profiler() requested before update");
   }
-  return *profiler_;
+  return *profilers_[profiler_slot_];
 }
 
 auto RenderEngine::graph() -> Graph & {
@@ -252,10 +258,10 @@ auto RenderEngine::presentation() const -> const Presentation & {
 }
 
 auto RenderEngine::profiler() const -> const Profiler & {
-  if (!profiler_) {
+  if (profilers_.empty()) {
     VULKGRAPH_EXEC_ERROR("RenderEngine::profiler() requested before update");
   }
-  return *profiler_;
+  return *profilers_[profiler_slot_];
 }
 
 auto RenderEngine::graph() const -> const Graph & {

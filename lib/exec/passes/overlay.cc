@@ -137,7 +137,7 @@ void OverlayPass::record() {
   if (!pipeline_.valid()) {
     VULKGRAPH_EXEC_ERROR("OverlayPass '{}' recorded before create", name());
   }
-  if (!mesh_) {
+  if (!visible_ || !mesh_) {
     return;
   }
 

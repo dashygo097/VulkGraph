@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <imgui.h>
 #include <numeric>
+#include <utility>
 
 namespace vulkgraph::ui {
 namespace {
@@ -33,9 +34,58 @@ FPSPanel::FPSPanel(util::Timer &timer)
 }
 
 void FPSPanel::clear() {
+  selected_sample_.reset();
+  displayed_profile_ = {};
+  displayed_frame_ = 0;
+  next_refresh_ = {};
+  frame_numbers_.fill(0);
   next_sample_ = 0;
   sample_count_ = 0;
   last_sampled_frame_ = timer_.frameCount();
+}
+
+void FPSPanel::report(uint64_t frame, exec::ProfileReport report) {
+  sampleFrame();
+  const auto found =
+      std::find(frame_numbers_.begin(), frame_numbers_.end(), frame);
+  if (frame != 0 && found != frame_numbers_.end()) {
+    profiles_[found - frame_numbers_.begin()] = std::move(report);
+    if (paused_) {
+      return;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now < next_refresh_) {
+      return;
+    }
+
+    std::vector<exec::ProfileReport> reports;
+    for (size_t i = 0; i < profiles_.size(); ++i) {
+      if (frame_numbers_[i] > displayed_frame_ && frame_numbers_[i] <= frame &&
+          !profiles_[i].empty()) {
+        reports.push_back(profiles_[i]);
+      }
+    }
+    const auto average = exec::ProfileReport::aggregate(reports);
+    displayed_profile_ = profiles_[found - frame_numbers_.begin()];
+    const auto apply = [](auto &samples, const auto &averages) {
+      for (auto &sample : samples) {
+        const auto match = std::find_if(
+            averages.begin(), averages.end(),
+            [&](const auto &value) { return value.name == sample.name; });
+        if (match != averages.end()) {
+          sample = *match;
+        }
+      }
+    };
+    apply(displayed_profile_.cpuSamples, average.cpuSamples);
+    apply(displayed_profile_.gpuSamples, average.gpuSamples);
+    displayed_frame_ = frame;
+    next_refresh_ = now + std::chrono::seconds{1};
+  }
+}
+
+auto FPSPanel::latest() const noexcept -> const exec::ProfileReport & {
+  return displayed_profile_;
 }
 
 void FPSPanel::sampleFrame() {
@@ -53,6 +103,11 @@ void FPSPanel::sampleFrame() {
 
   const float milliseconds = timer_.lastFrameDuration() * 1000.0f;
   if (std::isfinite(milliseconds) && milliseconds > 0.0f) {
+    if (selected_sample_ == next_sample_) {
+      selected_sample_.reset();
+    }
+    frame_numbers_[next_sample_] = frame;
+    profiles_[next_sample_] = {};
     frame_times_[next_sample_] = milliseconds;
     next_sample_ = (next_sample_ + 1) % FPS_PANEL_HISTORY_SIZE;
     sample_count_ = std::min(sample_count_ + 1, FPS_PANEL_HISTORY_SIZE);
@@ -143,6 +198,7 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
   const auto visible = std::min(slots, sample_count_);
   const float spacing = plotWidth / static_cast<float>(slots);
   float hoveredTime = 0.0f;
+  const bool clicked = ImGui::IsItemClicked();
   const ImVec2 mouse = ImGui::GetIO().MousePos;
   const bool hovering =
       ImGui::IsItemHovered() && mouse.y >= plotMin.y && mouse.y <= plotMax.y;
@@ -161,6 +217,13 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
       draw->AddRectFilled({left, plotMin.y}, {right, plotMax.y}, grid);
     }
     const float top = plotMax.y - barHeight;
+    if (hovering && mouse.x >= left && mouse.x < right && clicked) {
+      selected_sample_ = sample;
+    }
+    if (selected_sample_ == sample) {
+      draw->AddRectFilled({left, plotMin.y}, {right, plotMax.y},
+                          ImGui::GetColorU32(ImGuiCol_Header));
+    }
     draw->AddRectFilled({left, top}, {barRight, plotMax.y}, frameColor);
     if (slow && top < budgetY) {
       draw->AddRectFilled({left, top}, {barRight, budgetY}, slowColor);
@@ -246,6 +309,8 @@ void FPSPanel::render() {
   }
   if (ImGui::SmallButton(actionLabel)) {
     paused_ = !paused_;
+    displayed_frame_ = timer_.frameCount();
+    next_refresh_ = {};
   }
   ImGui::SetItemTooltip("Hold the history while you inspect slow frames.");
   ImGui::SameLine();
@@ -274,6 +339,33 @@ void FPSPanel::render() {
                       budget, targetFps);
   renderHistory(budget, ceiling);
 
+  if (selected_sample_) {
+    ImGui::SeparatorText("Selected frame");
+    ImGui::Text("%.2f ms", frame_times_[*selected_sample_]);
+  }
+  if (selected_sample_ || ImGui::CollapsingHeader("GPU pass times")) {
+    const auto &profile =
+        selected_sample_ ? profiles_[*selected_sample_] : latest();
+    if (profile.gpuSamples.empty()) {
+      ImGui::TextDisabled(profile.empty() || profile.gpuTimestampsEnabled
+                              ? "Waiting for GPU timings"
+                              : "GPU timestamps are disabled or unavailable");
+    } else if (ImGui::BeginTable("##pass_times", 2, ImGuiTableFlags_RowBg)) {
+      ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
+      ImGui::TableSetupColumn(selected_sample_ ? "GPU ms" : "Avg GPU ms",
+                              ImGuiTableColumnFlags_WidthFixed);
+      ImGui::TableHeadersRow();
+      for (size_t i = 1; i < profile.gpuSamples.size(); ++i) {
+        const auto &pass = profile.gpuSamples[i];
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextUnformatted(pass.name.c_str());
+        ImGui::TableSetColumnIndex(1);
+        ImGui::Text("%.2f", pass.milliseconds);
+      }
+      ImGui::EndTable();
+    }
+  }
   if (!ImGui::CollapsingHeader("Frame statistics")) {
     return;
   }

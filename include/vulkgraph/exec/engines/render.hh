@@ -13,6 +13,7 @@
 #include "vulkgraph/scene/scene.hh"
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace vulkgraph::exec {
 
@@ -21,7 +22,7 @@ struct RenderEngineDesc {
   core::DeviceDesc device{};
   core::SwapchainDesc swapchain{};
   core::CommandPoolDesc commandPool{};
-  ProfilerDesc profiler{};
+  ProfilerDesc profiler{.enableGpuTimestamps = true};
   uint32_t framesInFlight{2};
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
@@ -46,6 +47,11 @@ public:
   [[nodiscard]] auto present() -> VkResult;
   [[nodiscard]] auto resize() -> bool;
   void waitIdle() const;
+
+  [[nodiscard]] auto completedProfile() const noexcept
+      -> const ProfileReport & {
+    return completed_profile_;
+  }
 
   [[nodiscard]] auto instance() -> core::Instance &;
   [[nodiscard]] auto surface() -> core::Surface &;
@@ -80,7 +86,9 @@ private:
   std::unique_ptr<core::Swapchain> swapchain_{};
   std::unique_ptr<core::CommandPool> command_pool_{};
   std::unique_ptr<scene::Scene> scene_{};
-  std::unique_ptr<Profiler> profiler_{};
+  std::vector<std::unique_ptr<Profiler>> profilers_{};
+  uint32_t profiler_slot_{0};
+  ProfileReport completed_profile_{};
   std::unique_ptr<Executor> executor_{};
   std::unique_ptr<Presentation> presentation_{};
   std::unique_ptr<Graph> graph_{};

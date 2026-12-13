@@ -299,9 +299,6 @@ private:
   }
 
   void onDraw() override {
-    const auto &viewport = ui().viewport();
-    camera().aspect(viewport.height > 0.0f ? viewport.width / viewport.height
-                                           : window().ratio());
     const auto frame = engine().executor().frameSlot();
     const auto view = camera().view();
     const auto projection = camera().proj();

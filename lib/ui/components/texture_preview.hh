@@ -35,8 +35,17 @@ public:
   // Called after the frame slot's fence has completed, outside rendering.
   void prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer);
   void render();
+  void draw(const pipe::Attachment &attachment, ImVec2 position, ImVec2 size,
+            bool flip = false, ImVec2 depthRange = {0.0f, 1.0f});
+
+  [[nodiscard]] static auto canPreview(const pipe::Attachment &attachment)
+      -> bool;
 
 private:
+  static constexpr uint32_t assetSlots = 2;
+  static constexpr uint32_t attachmentSlots = 3;
+  static constexpr uint32_t slotsPerFrame = assetSlots + attachmentSlots;
+
   struct Image {
     res::ImageDesc image{};
     res::ImageViewDesc view{};
@@ -69,8 +78,9 @@ private:
     explicit Frame(const core::Device &device);
 
     // Thumbnail and popup never overwrite one another's device state.
-    std::array<res::ImageView, 2> views;
-    std::array<res::UniformBuffer, 2> parameters;
+    std::array<res::ImageView, assetSlots> views;
+    std::array<res::UniformBuffer, assetSlots> parameters;
+    std::array<res::UniformBuffer, attachmentSlots> attachments;
     res::Buffer readback;
     std::optional<Probe> probe{};
     bool stale{true};
@@ -100,6 +110,7 @@ private:
   Selection inspected_{};
   VkImageView inspected_view_{VK_NULL_HANDLE};
   uint32_t frame_index_{0};
+  uint32_t next_attachment_{0};
   int mip_{0};
   int layer_{0};
   int channel_{0};

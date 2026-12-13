@@ -3,6 +3,7 @@
 #include "vulkgraph/exec/passes/present.hh"
 #include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/logger.hh"
+#include <chrono>
 
 namespace vulkgraph::exec {
 
@@ -152,11 +153,7 @@ void RenderApplication::initVulkan() {
   // timer and camera
   timer_ = std::make_unique<util::Timer>();
   camera_ = std::make_unique<scene::Camera>(*timer_, *input_tracer_);
-  auto cameraDesc = ctx.camera;
-  if (cameraDesc.aspectRatio == 0.0f) {
-    cameraDesc.aspectRatio = window_.ratio();
-  }
-  camera_->update(cameraDesc);
+  camera_->update(ctx.camera);
 
   const auto saved = loadSnapshot();
   if (saved) {
@@ -166,6 +163,14 @@ void RenderApplication::initVulkan() {
 
   engine_ = std::make_unique<RenderEngine>(window_);
   engine_->update(ctx.engine);
+
+  submitted_timings_.resize(engine_->executor().framesInFlight());
+
+  const auto extent = engine_->swapchain().extent2D();
+
+  const float outputRatio = static_cast<float>(extent.width) / extent.height;
+  camera_->aspect(
+      camera_->constrainedAspect(outputRatio).value_or(outputRatio));
 
   // user resources
   createResources();
@@ -250,24 +255,49 @@ void RenderApplication::drawFrame() {
     return;
   }
 
+  auto &[submittedFrame, recordMs] =
+      submitted_timings_[engine_->executor().frameSlot()];
+  if (submittedFrame != 0) {
+    const auto &completed = engine_->completedProfile();
+    if (ctx.engine.profiler.logReport) {
+      for (const auto &sample : completed.gpuSamples) {
+        VULKGRAPH_EXEC_TRACE("GPU {}: {:.6f} ms", sample.name,
+                             sample.milliseconds);
+      }
+    }
+    if (ui_) {
+      auto report = completed;
+      report.cpuSamples.push_back({.name = "Record", .milliseconds = recordMs});
+      ui_->profile(submittedFrame, std::move(report));
+    }
+  }
+
+  const auto cpuStart = std::chrono::steady_clock::now();
+  const auto extent = engine_->swapchain().extent2D();
+  const float outputRatio = static_cast<float>(extent.width) / extent.height;
+  const auto constraint = camera_->constrainedAspect(outputRatio);
+  float viewportRatio = outputRatio;
   if (ui_) {
+    ui_->viewportAspect(constraint.value_or(0.0f));
     engine().graph().getPass<UiPass>("ui")->get().prepare();
-    ui().trackCamera();
-  } else {
+    const auto &viewport = ui_->viewport();
+    viewportRatio =
+        viewport.height > 0.0f ? viewport.width / viewport.height : 0.0f;
+  }
+  if (const float ratio = constraint.value_or(viewportRatio); ratio > 0.0f) {
+    camera_->aspect(ratio);
+  }
+  if (!ui_ || ui_->viewportAcceptsInput()) {
     camera_->track();
   }
   onDraw();
   engine_->record();
+  const auto cpuEnd = std::chrono::steady_clock::now();
 
   const auto presented = engine_->present();
-  const auto report = engine().profiler().collect();
-  if (ctx.engine.profiler.logReport && !report.gpuSamples.empty()) {
-    VULKGRAPH_EXEC_TRACE("Device profile report:");
-    for (const auto &sample : report.gpuSamples) {
-      VULKGRAPH_EXEC_TRACE("  {}: {:.6f} ms", sample.name, sample.milliseconds);
-    }
-  }
-
+  submittedFrame = timer_->frameCount() + 1;
+  recordMs =
+      std::chrono::duration<double, std::milli>(cpuEnd - cpuStart).count();
   handlePresentationResult(presented);
 }
 

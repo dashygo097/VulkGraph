@@ -11,6 +11,7 @@
 #include "vulkgraph/util/input_tracer.hh"
 #include "vulkgraph/util/snapshot.hh"
 #include "vulkgraph/util/timer.hh"
+#include "vulkgraph/util/toml.hh"
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -18,7 +19,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace vulkgraph::exec {
 
@@ -115,6 +117,8 @@ private:
   std::unique_ptr<ui::UI> ui_{};
   std::optional<std::reference_wrapper<const Pass>> presentation_source_{};
 
+  std::vector<std::pair<uint64_t, double>> submitted_timings_{};
+
   // helpers
   void initVulkan();
 
@@ -129,70 +133,18 @@ private:
 
 inline auto RenderAppSnapshot::fromToml(const toml::table &data) -> bool {
   auto next = *this;
-  const auto readValue = [](toml::node_view<const toml::node> node,
-                            auto &field) -> bool {
-    if (!node) {
-      return true;
-    }
-    using Value = std::remove_reference_t<decltype(field)>;
-    if constexpr (std::is_same_v<Value, bool>) {
-      if (!node.is_boolean()) {
-        return false;
-      }
-    } else if constexpr (std::is_integral_v<Value>) {
-      if (!node.is_integer()) {
-        return false;
-      }
-    }
-    const auto value = node.value<Value>();
-    if (!value) {
-      return false;
-    }
-    field = *value;
-    return true;
-  };
-  const auto readVector = [](toml::node_view<const toml::node> node,
-                             glm::vec3 &field) -> bool {
-    if (!node) {
-      return true;
-    }
-    const auto *array = node.as_array();
-    if (!array || array->size() != 3) {
-      return false;
-    }
-    const auto x = (*array)[0].value<float>();
-    const auto y = (*array)[1].value<float>();
-    const auto z = (*array)[2].value<float>();
-    if (!x || !y || !z) {
-      return false;
-    }
-    field = glm::vec3{*x, *y, *z};
-    return true;
-  };
-
   const auto windowData = data["window"];
   const auto cameraData = data["camera"];
   if ((windowData && !windowData.is_table()) ||
       (cameraData && !cameraData.is_table())) {
     return false;
   }
-  if (!readValue(windowData["width"], next.window.width) ||
-      !readValue(windowData["height"], next.window.height)) {
+  if (!util::readToml(windowData["width"], next.window.width) ||
+      !util::readToml(windowData["height"], next.window.height)) {
     return false;
   }
 
-  auto &pose = next.camera;
-  if (!readValue(cameraData["locked"], pose.locked) ||
-      !readValue(cameraData["movementSpeed"], pose.movementSpeed) ||
-      !readValue(cameraData["mouseSensitivity"], pose.mouseSensitivity) ||
-      !readValue(cameraData["fov"], pose.fov) ||
-      !readValue(cameraData["aspectRatio"], pose.aspectRatio) ||
-      !readValue(cameraData["nearPlane"], pose.nearPlane) ||
-      !readValue(cameraData["farPlane"], pose.farPlane) ||
-      !readVector(cameraData["pos"], pose.pos) ||
-      !readVector(cameraData["worldUp"], pose.worldUp) ||
-      !readValue(cameraData["yaw"], pose.yaw) ||
-      !readValue(cameraData["pitch"], pose.pitch)) {
+  if (cameraData && !next.camera.fromToml(*cameraData.as_table())) {
     return false;
   }
 
@@ -204,10 +156,10 @@ inline auto RenderAppSnapshot::fromToml(const toml::table &data) -> bool {
 
     auto state = next.ui.value_or(ui::UiSnapshot{});
     auto mode = static_cast<int64_t>(state.layoutMode);
-    if (!readValue(uiData["layoutMode"], mode) ||
+    if (!util::readToml(uiData["layoutMode"], mode) ||
         (mode != ui::LayoutMode::Standard &&
          mode != ui::LayoutMode::FullScreen) ||
-        !readValue(uiData["viewportFlipY"], state.viewportFlipY)) {
+        !util::readToml(uiData["viewportFlipY"], state.viewportFlipY)) {
       return false;
     }
     state.layoutMode = static_cast<ui::LayoutMode>(mode);
@@ -215,14 +167,14 @@ inline auto RenderAppSnapshot::fromToml(const toml::table &data) -> bool {
     auto &theme = state.theme;
     auto accent = static_cast<uint8_t>(theme.accent);
     auto density = static_cast<uint8_t>(theme.density);
-    if (!readValue(themeData["accent"], accent) ||
-        !readValue(themeData["rounding"], theme.rounding) ||
-        !readValue(themeData["alpha"], theme.alpha) ||
-        !readValue(themeData["dark"], theme.dark) ||
-        !readValue(themeData["density"], density) ||
-        !readValue(themeData["scale"], theme.scale) ||
-        !readValue(themeData["textScale"], theme.textScale) ||
-        !readValue(themeData["controlBorders"], theme.controlBorders)) {
+    if (!util::readToml(themeData["accent"], accent) ||
+        !util::readToml(themeData["rounding"], theme.rounding) ||
+        !util::readToml(themeData["alpha"], theme.alpha) ||
+        !util::readToml(themeData["dark"], theme.dark) ||
+        !util::readToml(themeData["density"], density) ||
+        !util::readToml(themeData["scale"], theme.scale) ||
+        !util::readToml(themeData["textScale"], theme.textScale) ||
+        !util::readToml(themeData["controlBorders"], theme.controlBorders)) {
       return false;
     }
     theme.accent = static_cast<ui::ThemeAccent>(accent);
@@ -230,7 +182,7 @@ inline auto RenderAppSnapshot::fromToml(const toml::table &data) -> bool {
     next.ui = state;
   }
 
-  if (!next.window.isValid() || !pose.isValid() ||
+  if (!next.window.isValid() || !next.camera.isValid() ||
       (next.ui && !next.ui->isValid())) {
     return false;
   }
@@ -239,26 +191,10 @@ inline auto RenderAppSnapshot::fromToml(const toml::table &data) -> bool {
 }
 
 inline auto RenderAppSnapshot::toToml() const -> toml::table {
-  const auto vector = [](const glm::vec3 &value) -> toml::array {
-    return toml::array{value.x, value.y, value.z};
-  };
   toml::table data{
       {"window",
        toml::table{{"width", window.width}, {"height", window.height}}},
-      {"camera",
-       toml::table{
-           {"locked", camera.locked},
-           {"movementSpeed", camera.movementSpeed},
-           {"mouseSensitivity", camera.mouseSensitivity},
-           {"fov", camera.fov},
-           {"aspectRatio", camera.aspectRatio},
-           {"nearPlane", camera.nearPlane},
-           {"farPlane", camera.farPlane},
-           {"pos", vector(camera.pos)},
-           {"worldUp", vector(camera.worldUp)},
-           {"yaw", camera.yaw},
-           {"pitch", camera.pitch},
-       }},
+      {"camera", camera.toToml()},
   };
 
   if (ui) {

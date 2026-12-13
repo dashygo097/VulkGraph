@@ -57,7 +57,21 @@ void CameraPanel::render() {
 
   ImGui::SeparatorText("Lens");
   if (beginPropertyTable("##camera_lens")) {
-    changed |= angleField("FOV", camera.fov, 1.0f, 120.0f);
+    propertyRow("Projection");
+    int projection = static_cast<int>(camera.projection);
+    if (ImGui::Combo("##projection", &projection,
+                     "Perspective\0Orthographic\0")) {
+      camera.projection = static_cast<scene::CameraProjection>(projection);
+      changed = true;
+    }
+    if (camera.projection == scene::CameraProjection::Orthographic) {
+      propertyRow("View height");
+      changed |= ImGui::DragFloat("##view_height", &camera.orthographicHeight,
+                                  0.05f, 0.01f, 10000.0f, "%.2f",
+                                  ImGuiSliderFlags_AlwaysClamp);
+    } else {
+      changed |= angleField("FOV", camera.fov, 1.0f, 120.0f);
+    }
     propertyRow("Near plane");
     changed |= ImGui::DragFloat("##near_plane", &camera.nearPlane, 0.01f,
                                 0.001f, camera.farPlane - 0.001f, "%.3f");
@@ -79,7 +93,7 @@ void CameraPanel::render() {
     ImGui::SetItemTooltip(
         "With the camera unlocked, focus or hover the viewport to move.\n"
         "W/A/S/D move horizontally. Space and Left Shift move vertically.\n"
-        "Left-drag to look and scroll to zoom.");
+        "Left-drag to look around. Scroll to zoom.");
     propertyRow("Move speed");
     changed |= ImGui::DragFloat("##move_speed", &camera.movementSpeed, 0.05f,
                                 0.0f, 100.0f, "%.2f");
@@ -91,13 +105,9 @@ void CameraPanel::render() {
 
   ImGui::Spacing();
   if (ImGui::Button("Reset Camera")) {
-    camera.pos = glm::vec3{0.0f, 0.0f, 0.0f};
-    camera.yaw = -90.0f;
-    camera.pitch = 0.0f;
-    camera.fov = 45.0f;
-    camera.nearPlane = 0.1f;
-    camera.farPlane = 1000.0f;
-    changed = true;
+    camera_.reset();
+    camera = camera_.snapshot();
+    changed = false;
   }
 
   ImGui::Spacing();

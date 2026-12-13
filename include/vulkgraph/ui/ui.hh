@@ -91,6 +91,7 @@ public:
   }
 
   void viewport(const VkViewport &viewport) noexcept { viewport_ = viewport; }
+  void viewportAspect(float ratio) noexcept;
 
   void requestViewportFocus() noexcept { viewport_focus_requested_ = true; }
 
@@ -120,7 +121,8 @@ public:
                  const exec::Pass &output);
   void unbindGraph() noexcept;
   void addPanel(std::unique_ptr<UiComponent> panel);
-  void trackCamera();
+  [[nodiscard]] auto viewportAcceptsInput() const -> bool;
+  void profile(uint64_t frame, exec::ProfileReport report);
   void prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer,
                VkDescriptorSet viewportTexture);
   void render(VkCommandBuffer commandBuffer);
@@ -144,6 +146,7 @@ private:
       nullptr, &ImGui::DestroyContext};
   std::vector<uint32_t> vertex_spirv_;
   std::vector<uint32_t> fragment_spirv_;
+  std::unique_ptr<TexturePreview> preview_;
   std::unique_ptr<ViewportPanel> viewport_panel_;
   std::unique_ptr<ResourceTree> resource_tree_;
   std::unique_ptr<ExecGraphPanel> graph_panel_;
@@ -164,7 +167,7 @@ private:
   bool viewport_flip_y_{false};
   Selection selection_{};
   VkViewport viewport_{};
-  bool camera_input_blocked_{false};
+  bool viewport_input_blocked_{false};
   bool viewport_focused_{false};
   bool viewport_hovered_{false};
   bool viewport_focus_requested_{false};
@@ -186,13 +189,13 @@ private:
   void beginFrame();
   void updateTheme();
   void select(Selection selection);
-  void renderFullScreen(VkDescriptorSet viewportTexture);
+  void renderFullScreen();
   void renderDockspace();
   void setupDockingLayout();
   void resetDockingLayout() noexcept;
   void renderMainMenu();
   void renderStatusBar();
-  void renderWorkspacePanels(VkDescriptorSet viewportTexture);
+  void renderWorkspacePanels();
   void renderThemeControls();
 };
 

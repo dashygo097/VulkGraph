@@ -18,19 +18,20 @@
 namespace vulkgraph::ui {
 
 class TexturePreview;
+class ViewportPanel;
 
 class InspectorPanel final : public UiComponent {
 public:
   InspectorPanel(const core::Device &device, const scene::Scene &scene,
                  const util::AssetSystem &assetSystem,
-                 const Selection &selection);
+                 const Selection &selection, ViewportPanel &viewport);
   ~InspectorPanel() override;
 
-  void createPreview(VkFormat colorFormat, uint32_t framesInFlight);
-  void destroyPreview() noexcept;
+  void preview(TexturePreview &preview) noexcept { texture_preview_ = preview; }
+  void clearPreview() noexcept { texture_preview_.reset(); }
   void bindGraph(const exec::Graph &graph, const exec::Pass &output);
   void unbindGraph() noexcept;
-  void prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer);
+  void frame(uint32_t index) noexcept { frame_index_ = index; }
 
 private:
   void render() override;
@@ -42,7 +43,9 @@ private:
   const scene::Scene &scene_;
   const util::AssetSystem &asset_system_;
   const Selection &selection_;
-  std::unique_ptr<TexturePreview> texture_preview_;
+  std::optional<std::reference_wrapper<TexturePreview>> texture_preview_{};
+  ViewportPanel &viewport_;
+  uint32_t frame_index_{0};
   std::optional<std::reference_wrapper<const exec::Graph>> graph_{};
   std::string_view output_name_{};
 
@@ -55,6 +58,7 @@ private:
     std::optional<std::reference_wrapper<const exec::RenderTargetCapability>>
         target;
     bool presents{false};
+    bool previewable{false};
     std::vector<std::reference_wrapper<const exec::Pass>> dependencies;
   };
   std::optional<PassEntry> inspected_pass_{};

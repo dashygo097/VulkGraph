@@ -44,6 +44,7 @@ struct Palette {
   ImVec4 panel;
   ImVec4 inset;
   ImVec4 chrome;
+  ImVec4 popup;
   ImVec4 control;
   ImVec4 hover;
   ImVec4 pressed;
@@ -56,6 +57,7 @@ constexpr Palette darkPalette{
     /*panel=*/rgb(0x212731),
     /*inset=*/rgb(0x171c24),
     /*chrome=*/rgb(0x191f28),
+    /*popup=*/rgb(0x27303c),
     /*control=*/rgb(0x2e3846),
     /*hover=*/rgb(0x3d4a5c),
     /*pressed=*/rgb(0x46586e),
@@ -68,6 +70,7 @@ constexpr Palette lightPalette{
     /*panel=*/rgb(0xbec7d3),
     /*inset=*/rgb(0xafbbca),
     /*chrome=*/rgb(0x9eacbe),
+    /*popup=*/rgb(0xc9d3df),
     /*control=*/rgb(0xa0afc1),
     /*hover=*/rgb(0x91a2b8),
     /*pressed=*/rgb(0x8296af),
@@ -81,7 +84,7 @@ void applyPalette(ImGuiStyle &style, const Palette &palette, bool dark) {
 
   colors[ImGuiCol_WindowBg] = palette.panel;
   colors[ImGuiCol_ChildBg] = palette.inset;
-  colors[ImGuiCol_PopupBg] = palette.panel;
+  colors[ImGuiCol_PopupBg] = palette.popup;
   colors[ImGuiCol_MenuBarBg] = palette.chrome;
   colors[ImGuiCol_TitleBg] = palette.chrome;
   colors[ImGuiCol_TitleBgActive] = palette.control;

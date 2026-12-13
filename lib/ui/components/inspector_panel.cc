@@ -3,6 +3,7 @@
 #include "texture_preview.hh"
 #include "vulkgraph/pipeline/graphics_pipeline.hh"
 #include "vulkgraph/pipeline/targets/offscreen.hh"
+#include "vulkgraph/ui/components/viewport_panel.hh"
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -16,19 +17,13 @@ namespace vulkgraph::ui {
 InspectorPanel::InspectorPanel(const core::Device &device,
                                const scene::Scene &scene,
                                const util::AssetSystem &assetSystem,
-                               const Selection &selection)
+                               const Selection &selection,
+                               ViewportPanel &viewport)
     : UiComponent("Inspector", true, PanelRegion::Inspector), device_(device),
-      scene_(scene), asset_system_(assetSystem), selection_(selection) {}
+      scene_(scene), asset_system_(assetSystem), selection_(selection),
+      viewport_(viewport) {}
 
 InspectorPanel::~InspectorPanel() = default;
-
-void InspectorPanel::createPreview(VkFormat colorFormat,
-                                   uint32_t framesInFlight) {
-  texture_preview_ = std::make_unique<TexturePreview>(
-      device_, colorFormat, framesInFlight, scene_, selection_);
-}
-
-void InspectorPanel::destroyPreview() noexcept { texture_preview_.reset(); }
 
 void InspectorPanel::bindGraph(const exec::Graph &graph,
                                const exec::Pass &output) {
@@ -63,13 +58,6 @@ auto InspectorPanel::relativePath(std::string_view path) const -> std::string {
       source.lexically_relative(std::filesystem::current_path());
   return workingPath.empty() ? source.generic_string()
                              : workingPath.generic_string();
-}
-
-void InspectorPanel::prepare(uint32_t frameIndex,
-                             VkCommandBuffer commandBuffer) {
-  if (texture_preview_) {
-    texture_preview_->prepare(frameIndex, commandBuffer);
-  }
 }
 
 void InspectorPanel::render() {
@@ -207,7 +195,9 @@ void InspectorPanel::renderResource() {
       ImGui::EndTable();
     }
     if (ImGui::CollapsingHeader("Preview", ImGuiTreeNodeFlags_DefaultOpen)) {
-      texture_preview_->render();
+      if (texture_preview_) {
+        texture_preview_->get().render();
+      }
     }
     if (ImGui::CollapsingHeader("Advanced") &&
         beginPropertyTable("##texture_advanced")) {
@@ -239,7 +229,9 @@ void InspectorPanel::renderResource() {
       ImGui::EndTable();
     }
     if (ImGui::CollapsingHeader("Preview", ImGuiTreeNodeFlags_DefaultOpen)) {
-      texture_preview_->render();
+      if (texture_preview_) {
+        texture_preview_->get().render();
+      }
     }
     if (ImGui::CollapsingHeader("Source files") &&
         beginPropertyTable("##cubemap_sources")) {
@@ -269,11 +261,22 @@ void InspectorPanel::renderSelectedPass() {
       ImGui::TextDisabled("State: unavailable");
       return;
     }
+    bool previewable = false;
+    for (const exec::Pass &candidate : graph_->get().executionOrder()) {
+      if (candidate.name() == output_name_) {
+        break;
+      }
+      if (&candidate == &pass->get()) {
+        previewable = true;
+        break;
+      }
+    }
     inspected_pass_ = PassEntry{
         *pass,
         pass->get().capability<exec::GraphicsPipelineCapability>(),
         pass->get().capability<exec::RenderTargetCapability>(),
         pass->get().name() == output_name_,
+        previewable,
         graph_->get().dependencies(pass->get()),
     };
   }
@@ -294,8 +297,9 @@ void InspectorPanel::renderSelectedPass() {
   }
 
   const auto target =
-      entry.target ? std::optional{std::cref(entry.target->get().target(0))}
-                   : std::nullopt;
+      entry.target
+          ? std::optional{std::cref(entry.target->get().target(frame_index_))}
+          : std::nullopt;
   if (target) {
     const auto &attachments = target->get();
     const auto extent = attachments.extent();
@@ -314,7 +318,55 @@ void InspectorPanel::renderSelectedPass() {
                       : "None");
       ImGui::EndTable();
     }
-    panelText("Attachment configuration, frame 0", ImGuiCol_TextDisabled);
+    if (entry.previewable && texture_preview_ &&
+        ImGui::BeginTabBar("##attachments",
+                           ImGuiTabBarFlags_DrawSelectedOverline)) {
+      for (const auto aspect :
+           {VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_ASPECT_DEPTH_BIT}) {
+        const bool depth = aspect == VK_IMAGE_ASPECT_DEPTH_BIT;
+        if (depth ? !attachments.hasDepthStencil() : !attachments.hasColor()) {
+          continue;
+        }
+        const auto &attachment =
+            depth ? attachments.depthStencil() : attachments.color();
+        if (!TexturePreview::canPreview(attachment) ||
+            !ImGui::BeginTabItem(depth ? "Depth" : "Color")) {
+          continue;
+        }
+        const float displayAspect = viewport_.displayAspect();
+        const float ratio =
+            displayAspect > 0.0f
+                ? displayAspect
+                : static_cast<float>(extent.width) / extent.height;
+        const float width = ImGui::GetContentRegionAvail().x;
+        const float height =
+            std::min(width / ratio, ImGui::GetFontSize() * 11.0f);
+        if (width >= 1.0f && height >= 1.0f) {
+          const ImVec2 size{height * ratio, height};
+          const auto left = ImGui::GetCursorPosX();
+          ImGui::SetCursorPosX(left + (width - size.x) * 0.5f);
+          const auto position = ImGui::GetCursorScreenPos();
+          if (ImGui::InvisibleButton("##attachment", size,
+                                     ImGuiButtonFlags_EnableNav)) {
+            viewport_.show(pass.name(), aspect);
+            viewport_.openRef() = true;
+            if (!viewport_.inputItemId()) {
+              ImGui::SetWindowFocus(viewport_.name().c_str());
+            }
+          }
+          texture_preview_->get().draw(attachment, position, size,
+                                       viewport_.flipY());
+          if (ImGui::IsItemHovered() || ImGui::IsItemFocused()) {
+            ImGui::GetWindowDrawList()->AddRect(
+                position, ImGui::GetItemRectMax(),
+                ImGui::GetColorU32(ImGuiCol_NavCursor));
+          }
+          ImGui::SetItemTooltip("Open in viewport");
+        }
+        ImGui::EndTabItem();
+      }
+      ImGui::EndTabBar();
+    }
   }
 
   if (ImGui::CollapsingHeader("Dependencies")) {

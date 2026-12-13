@@ -87,6 +87,9 @@ TexturePreview::Frame::Frame(const core::Device &device)
     : views{res::ImageView{device}, res::ImageView{device}},
       parameters{res::UniformBuffer{device, sizeof(Parameters)},
                  res::UniformBuffer{device, sizeof(Parameters)}},
+      attachments{res::UniformBuffer{device, sizeof(Parameters)},
+                  res::UniformBuffer{device, sizeof(Parameters)},
+                  res::UniformBuffer{device, sizeof(Parameters)}},
       readback(device) {}
 
 TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
@@ -103,19 +106,23 @@ TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
   pipe::DescriptorSetDesc parameterLayoutDesc{};
   parameterLayoutDesc.uniform(0, VK_SHADER_STAGE_FRAGMENT_BIT);
   descriptor_pool_.update(pipe::DescriptorPoolDesc::sets(
-      {imageLayoutDesc, parameterLayoutDesc}, framesInFlight * 2U));
-  image_sets_ = descriptor_pool_.allocate(imageLayoutDesc, framesInFlight * 2U);
-  parameter_sets_ =
-      descriptor_pool_.allocate(parameterLayoutDesc, framesInFlight * 2U);
+      {imageLayoutDesc, parameterLayoutDesc}, framesInFlight * slotsPerFrame));
+  image_sets_ = descriptor_pool_.allocate(imageLayoutDesc,
+                                          framesInFlight * slotsPerFrame);
+  parameter_sets_ = descriptor_pool_.allocate(parameterLayoutDesc,
+                                              framesInFlight * slotsPerFrame);
   nearest_sampler_.update(res::SamplerDesc::nearestClampToEdge());
   linear_sampler_.update(res::SamplerDesc::linearClampToEdge());
-  draws_.reserve(framesInFlight * 2U);
+  draws_.reserve(framesInFlight * slotsPerFrame);
   for (uint32_t frame = 0; frame < framesInFlight; ++frame) {
     frames_.push_back(std::make_unique<Frame>(device));
-    for (uint32_t slot = 0; slot < 2; ++slot) {
-      const auto index = frame * 2U + slot;
+    for (uint32_t slot = 0; slot < slotsPerFrame; ++slot) {
+      const auto index = frame * slotsPerFrame + slot;
       auto &parameters = parameter_sets_[index];
-      parameters.uniform(0, frames_.back()->parameters[slot]);
+      auto &uniform = slot < assetSlots
+                          ? frames_.back()->parameters[slot]
+                          : frames_.back()->attachments[slot - assetSlots];
+      parameters.uniform(0, uniform);
       draws_.push_back({pipeline_, image_sets_[index], parameters});
     }
   }
@@ -281,6 +288,7 @@ void TexturePreview::createPipeline() {
 void TexturePreview::prepare(uint32_t frameIndex,
                              VkCommandBuffer commandBuffer) {
   frame_index_ = frameIndex;
+  next_attachment_ = 0;
   auto &frame = *frames_.at(frameIndex);
   // The executor has already waited for this slot's fence. Coherent mapped
   // memory is read only here, never by waiting for a probe in the UI thread.
@@ -518,7 +526,7 @@ void TexturePreview::draw(const Image &value, ImVec2 available,
                   VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
           ? linear_sampler_
           : nearest_sampler_;
-  const auto index = frame_index_ * 2 + slot;
+  const auto index = frame_index_ * slotsPerFrame + slot;
   auto &imageSet = image_sets_.at(index);
   const VkDescriptorImageInfo imageInfo{sampler.sampler(),
                                         imageView.imageView(), value.layout};
@@ -594,6 +602,61 @@ void TexturePreview::draw(const Image &value, ImVec2 available,
   if (!interactive && clicked) {
     ImGui::OpenPopup("Resource preview");
   }
+}
+
+auto TexturePreview::canPreview(const pipe::Attachment &attachment) -> bool {
+  const auto info = attachment.descriptorInfo();
+  if (!info.sampler || !info.imageView ||
+      (info.imageLayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+       info.imageLayout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)) {
+    return false;
+  }
+  const auto format = static_cast<vk::Format>(attachment.desc().format);
+  const std::string_view type = vk::componentNumericFormat(format, 0);
+  return type == "UNORM" || type == "SNORM" || type == "SRGB" ||
+         type == "SFLOAT" || type == "UFLOAT";
+}
+
+void TexturePreview::draw(const pipe::Attachment &attachment, ImVec2 position,
+                          ImVec2 size, bool flip, ImVec2 depthRange) {
+  if (size.x < 1.0f || size.y < 1.0f || !canPreview(attachment) ||
+      next_attachment_ >= attachmentSlots) {
+    return;
+  }
+  if (!pipeline_.valid()) {
+    createPipeline();
+  }
+
+  const auto slot = next_attachment_++;
+  const auto index = frame_index_ * slotsPerFrame + assetSlots + slot;
+  auto &imageSet = image_sets_[index];
+  imageSet.texture(0, attachment);
+  imageSet.flush();
+
+  const auto format = static_cast<vk::Format>(attachment.desc().format);
+  const std::string_view type = vk::componentNumericFormat(format, 0);
+  Parameters parameters{};
+  parameters.channel = 1;
+  parameters.depth = (attachment.aspects() & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
+  parameters.depthMin = depthRange.x;
+  parameters.depthMax = depthRange.y;
+  parameters.toneMap =
+      !parameters.depth && (type == "SFLOAT" || type == "UFLOAT");
+  parameters.encodeSrgb =
+      std::string_view(vk::componentNumericFormat(
+          static_cast<vk::Format>(color_format_), 0)) == "SRGB"
+          ? 0
+          : 1;
+  auto &uniform = frames_[frame_index_]->attachments[slot];
+  uniform.update(parameters);
+  parameter_sets_[index].flush();
+
+  auto &draw = *ImGui::GetWindowDrawList();
+  draw.AddCallback(bind, &draws_[index]);
+  draw.AddImage(reinterpret_cast<ImTextureID>(imageSet.set()), position,
+                {position.x + size.x, position.y + size.y},
+                {0.0f, flip ? 1.0f : 0.0f}, {1.0f, flip ? 0.0f : 1.0f});
+  draw.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
 }
 
 void TexturePreview::render() {
