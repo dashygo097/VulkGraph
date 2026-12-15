@@ -6,7 +6,8 @@
 #include <optional>
 #include <string>
 
-#if (defined(VULKGRAPH_WINDOW_BACKEND_GLFW) + defined(VULKGRAPH_WINDOW_BACKEND_SDL3) +     \
+#if (defined(VULKGRAPH_WINDOW_BACKEND_GLFW) +                                  \
+     defined(VULKGRAPH_WINDOW_BACKEND_SDL3) +                                  \
      defined(VULKGRAPH_WINDOW_BACKEND_ANDROID)) != 1
 #error "Select exactly one VulkGraph window backend"
 #endif
@@ -120,7 +121,8 @@ private:
   uint32_t height_{0};
   bool owns_window_{false};
   bool framebuffer_resized_{false};
-#if defined(VULKGRAPH_WINDOW_BACKEND_SDL3) || defined(VULKGRAPH_WINDOW_BACKEND_ANDROID)
+#if defined(VULKGRAPH_WINDOW_BACKEND_SDL3) ||                                  \
+    defined(VULKGRAPH_WINDOW_BACKEND_ANDROID)
   bool close_requested_{false};
 #endif
 
