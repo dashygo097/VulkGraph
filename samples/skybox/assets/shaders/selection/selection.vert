@@ -13,18 +13,18 @@ struct Exhibit {
     Material material;
 };
 
-layout(set = 0, binding = 0, std140) uniform Frame {
+layout(set = 0, binding = 0, std140) uniform FrameUBO {
     mat4 viewProjection;
 } frame;
 
-layout(set = 0, binding = 1, std140) uniform Exhibits {
+layout(set = 0, binding = 1, std140) uniform ExhibitsUBO {
     Exhibit values[8];
 } exhibits;
 
 layout(location = 0) in vec3 position;
 
 void main() {
-    vec4 world = exhibits.values[gl_InstanceIndex].model * vec4(position, 1.0);
-    gl_Position = frame.viewProjection * world;
+    vec4 local = exhibits.values[gl_InstanceIndex].model * vec4(position, 1.0);
+    gl_Position = frame.viewProjection * local;
     gl_Position.z -= 0.00001 * gl_Position.w;
 }

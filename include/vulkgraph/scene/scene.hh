@@ -8,7 +8,6 @@
 #include "vulkgraph/resource/textures/texture2d.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/geometry/vertex_import.hh"
-#include "vulkgraph/scene/transform.hh"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -34,21 +33,16 @@ public:
   Scene(const Scene &) = delete;
   auto operator=(const Scene &) -> Scene & = delete;
 
-  [[nodiscard]] auto world() noexcept -> Transform & { return world_; }
-  [[nodiscard]] auto world() const noexcept -> const Transform & {
-    return world_;
-  }
-
   // Uniform buffer management
-  template <typename UniformType>
-  auto createUniformBuffer(std::string name, const UniformType &initial)
+  template <typename UBOType>
+  auto createUniformBuffer(std::string name, const UBOType &initial)
       -> std::vector<res::UniformBuffer> & {
     validateNewResource(uniform_buffers_, name, "uniform buffer");
 
     std::vector<res::UniformBuffer> buffers;
     buffers.reserve(frames_in_flight_);
     for (uint32_t frame = 0; frame < frames_in_flight_; ++frame) {
-      buffers.emplace_back(device_, sizeof(UniformType));
+      buffers.emplace_back(device_, sizeof(UBOType));
       buffers.back().update(initial);
     }
 
@@ -72,12 +66,12 @@ public:
   void destroyUniformBuffer(std::string_view name);
 
   // Mesh management
-  template <typename VertexType>
-  auto createMesh(std::string name, const std::vector<VertexType> &vertices,
-                  const std::vector<uint16_t> &indices) -> Mesh<VertexType> & {
+  template <typename VBOType>
+  auto createMesh(std::string name, const std::vector<VBOType> &vertices,
+                  const std::vector<uint16_t> &indices) -> Mesh<VBOType> & {
     validateNewResource(meshes_, name, "mesh");
 
-    auto mesh = std::make_unique<Mesh<VertexType>>(device_, command_pool_);
+    auto mesh = std::make_unique<Mesh<VBOType>>(device_, command_pool_);
     mesh->load(vertices, indices);
 
     auto &result = *mesh;
@@ -85,13 +79,13 @@ public:
     return result;
   }
 
-  template <typename VertexType>
+  template <typename VBOType>
   auto loadMesh(std::string name, const std::filesystem::path &path,
-                const VertexImportDesc &desc = VertexType::vertexImportDesc())
-      -> Mesh<VertexType> & {
+                const VertexImportDesc &desc = VBOType::vertexImportDesc())
+      -> Mesh<VBOType> & {
     validateNewResource(meshes_, name, "mesh");
 
-    auto mesh = std::make_unique<Mesh<VertexType>>(device_, command_pool_);
+    auto mesh = std::make_unique<Mesh<VBOType>>(device_, command_pool_);
     mesh->load(path, desc);
 
     auto &result = *mesh;
@@ -99,20 +93,20 @@ public:
     return result;
   }
 
-  template <typename VertexType>
-  [[nodiscard]] auto mesh(std::string_view name) -> Mesh<VertexType> & {
+  template <typename VBOType>
+  [[nodiscard]] auto mesh(std::string_view name) -> Mesh<VBOType> & {
     try {
-      return dynamic_cast<Mesh<VertexType> &>(mesh(name));
+      return dynamic_cast<Mesh<VBOType> &>(mesh(name));
     } catch (const std::bad_cast &) {
       VULKGRAPH_SCENE_ERROR("Mesh '{}' has a different vertex type", name);
     }
   }
 
-  template <typename VertexType>
+  template <typename VBOType>
   [[nodiscard]] auto mesh(std::string_view name) const
-      -> const Mesh<VertexType> & {
+      -> const Mesh<VBOType> & {
     try {
-      return dynamic_cast<const Mesh<VertexType> &>(mesh(name));
+      return dynamic_cast<const Mesh<VBOType> &>(mesh(name));
     } catch (const std::bad_cast &) {
       VULKGRAPH_SCENE_ERROR("Mesh '{}' has a different vertex type", name);
     }
@@ -258,7 +252,6 @@ private:
 
   // components
   const uint32_t frames_in_flight_;
-  Transform world_{};
   std::unordered_map<std::string, std::vector<res::UniformBuffer>>
       uniform_buffers_{};
   ResourceMap<res::Texture2D> textures_{};

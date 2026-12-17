@@ -7,92 +7,142 @@
 
 namespace vulkgraph::scene {
 
-struct Vertex2D {
-  glm::vec2 pos{};
-  glm::vec3 color{};
-
-  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
-    desc.binding<Vertex2D>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex2D, pos),
-                   binding);
-    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex2D, color),
-                   binding);
-    return desc;
-  }
-
-  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
-    return {vertexInputDesc(),
-            {{0, VertexSemantic::Position}, {1, VertexSemantic::Color}}};
-  }
-};
-
-struct Vertex3D {
-  glm::vec3 pos{};
-  glm::vec3 color{};
-
-  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
-    desc.binding<Vertex3D>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex3D, pos),
-                   binding);
-    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex3D, color),
-                   binding);
-    return desc;
-  }
-
-  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
-    return {vertexInputDesc(),
-            {{0, VertexSemantic::Position}, {1, VertexSemantic::Color}}};
-  }
-};
-
-struct VertexNormalTexture3D {
-  glm::vec3 pos{};
-  glm::vec3 color{};
-  glm::vec3 normal{};
-  glm::vec2 texCoord{};
-
-  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
-    desc.binding<VertexNormalTexture3D>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT,
-                   offsetof(VertexNormalTexture3D, pos), binding);
-    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT,
-                   offsetof(VertexNormalTexture3D, color), binding);
-    desc.attribute(2, VK_FORMAT_R32G32B32_SFLOAT,
-                   offsetof(VertexNormalTexture3D, normal), binding);
-    desc.attribute(3, VK_FORMAT_R32G32_SFLOAT,
-                   offsetof(VertexNormalTexture3D, texCoord), binding);
-    return desc;
-  }
-
-  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
-    return {vertexInputDesc(),
-            {{0, VertexSemantic::Position},
-             {1, VertexSemantic::Color},
-             {2, VertexSemantic::Normal},
-             {3, VertexSemantic::TexCoord}}};
-  }
-};
-
-struct VertexSkybox3D {
+struct GeometryVBO {
   glm::vec3 pos{};
 
   [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
       -> pipe::VertexInputDesc {
     pipe::VertexInputDesc desc{};
-    desc.binding<VertexSkybox3D>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(VertexSkybox3D, pos),
+    desc.binding<GeometryVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(GeometryVBO, pos),
                    binding);
     return desc;
   }
 
   [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
     return {vertexInputDesc(), {{0, VertexSemantic::Position}}};
+  }
+};
+
+struct Shaped2DVBO {
+  glm::vec2 pos{};
+  glm::vec3 color{};
+
+  [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    pipe::VertexInputDesc desc{};
+    desc.binding<Shaped2DVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped2DVBO, pos),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    pipe::VertexInputDesc desc{};
+    desc.binding<Shaped2DVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32_SFLOAT, offsetof(Shaped2DVBO, pos),
+                   binding);
+    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped2DVBO, color),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
+    return {vertexInputDesc(),
+            {{0, VertexSemantic::Position}, {1, VertexSemantic::Color}}};
+  }
+};
+
+struct Shaped3DVBO {
+  glm::vec3 pos{};
+  glm::vec3 color{};
+
+  [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    pipe::VertexInputDesc desc{};
+    desc.binding<Shaped3DVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, pos),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    pipe::VertexInputDesc desc{};
+    desc.binding<Shaped3DVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, pos),
+                   binding);
+    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, color),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
+    return {vertexInputDesc(),
+            {{0, VertexSemantic::Position}, {1, VertexSemantic::Color}}};
+  }
+};
+
+struct SurfaceVBO {
+  glm::vec3 pos{};
+  glm::vec3 normal{};
+
+  [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    pipe::VertexInputDesc desc{};
+    desc.binding<SurfaceVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SurfaceVBO, pos),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    auto desc = positionInputDesc(binding);
+    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SurfaceVBO, normal),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
+    return {vertexInputDesc(),
+            {{0, VertexSemantic::Position}, {1, VertexSemantic::Normal}}};
+  }
+};
+
+struct TexturedSurfaceVBO {
+  glm::vec3 pos{};
+  glm::vec3 normal{};
+  glm::vec2 texCoord{};
+
+  [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    pipe::VertexInputDesc desc{};
+    desc.binding<TexturedSurfaceVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT,
+                   offsetof(TexturedSurfaceVBO, pos), binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
+      -> pipe::VertexInputDesc {
+    pipe::VertexInputDesc desc{};
+    desc.binding<TexturedSurfaceVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT,
+                   offsetof(TexturedSurfaceVBO, pos), binding);
+    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT,
+                   offsetof(TexturedSurfaceVBO, normal), binding);
+    desc.attribute(2, VK_FORMAT_R32G32_SFLOAT,
+                   offsetof(TexturedSurfaceVBO, texCoord), binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
+    return {vertexInputDesc(),
+            {{0, VertexSemantic::Position},
+             {1, VertexSemantic::Normal},
+             {2, VertexSemantic::TexCoord}}};
   }
 };
 

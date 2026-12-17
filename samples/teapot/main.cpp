@@ -10,8 +10,7 @@ using namespace vulkgraph::scene;
 
 namespace {
 
-struct Uniform3DObject {
-  alignas(16) glm::mat4 model;
+struct CameraUBO {
   alignas(16) glm::mat4 view;
   alignas(16) glm::mat4 proj;
 };
@@ -21,18 +20,23 @@ struct Uniform3DObject {
 class TeapotApp : public RenderApplication {
 private:
   void createResources() override {
-    engine().scene().loadMesh<VertexNormalTexture3D>(
+    auto &scene = engine().scene();
+    auto &teapot = scene.loadMesh<TexturedSurfaceVBO>(
         "teapot", resolve("objects/teapot/teapot.obj"));
-    engine().scene().loadTexture("teapot_texture",
-                                 resolve("objects/teapot/default.png"));
-    engine().scene().createUniformBuffer<Uniform3DObject>("default", {});
+    const auto placement =
+        glm::translate(glm::mat4{1.0f}, {0.0f, -1.4f, -7.0f});
+    teapot.transform().matrix(glm::scale(placement, glm::vec3{0.04f}));
+    scene.loadTexture("teapot_texture", resolve("objects/teapot/default.png"));
+    scene.createUniformBuffer("scene", CameraUBO{});
+    scene.createUniformBuffer("teapot_model", teapot.transform().matrix());
   }
 
   void buildGraph() override {
     auto desc = RasterPassDesc::offscreen(
         "teapot-local", VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT,
-        VertexNormalTexture3D::vertexInputDesc());
+        TexturedSurfaceVBO::vertexInputDesc());
     desc.uniform(0, 0, VK_SHADER_STAGE_VERTEX_BIT)
+        .uniform(0, 1, VK_SHADER_STAGE_VERTEX_BIT)
         .texture(1, 0, VK_SHADER_STAGE_FRAGMENT_BIT)
         .clearColor(0.0f, 0.0f, 0.0f, 1.0f)
         .clearDepth();
@@ -47,7 +51,8 @@ private:
     auto &graph = engine().graph();
     auto &raster = graph.raster("raster", desc);
     raster.mesh(scene.mesh("teapot"));
-    raster.uniform(0, 0, scene.uniformBuffer("default"))
+    raster.uniform(0, 0, scene.uniformBuffer("scene"))
+        .uniform(0, 1, scene.uniformBuffer("teapot_model"))
         .texture(1, 0, scene.texture("teapot_texture"));
 
     auto postDesc = FullscreenPassDesc::postProcess("postprocess",
@@ -67,13 +72,11 @@ private:
   void onDraw() override {
     const uint32_t frameIndex = engine().executor().frameSlot();
 
-    Uniform3DObject ubo{};
-    ubo.model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -1.4f, -7.0f));
-    ubo.model = glm::scale(ubo.model, glm::vec3(0.04f));
-    ubo.view = camera().view();
-    ubo.proj = camera().proj();
-
-    engine().scene().uniformBuffer("default")[frameIndex].update(ubo);
+    auto &scene = engine().scene();
+    const CameraUBO uniform{camera().view(), camera().proj()};
+    scene.uniformBuffer("scene")[frameIndex].update(uniform);
+    scene.uniformBuffer("teapot_model")[frameIndex].update(
+        scene.mesh("teapot").transform().matrix());
   }
 
   void configure() override {

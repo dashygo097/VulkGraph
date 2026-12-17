@@ -13,15 +13,15 @@ struct Exhibit {
     Material material;
 };
 
-layout(set = 0, binding = 0, std140) uniform Frame {
+layout(set = 0, binding = 0, std140) uniform FrameUBO {
     mat4 viewProjection;
     mat4 skyFromClip;
     mat4 lightViewProjection;
-    vec4 eye;
+    vec4 eyeInScene;
     vec4 lightPosition;
 } frame;
 
-layout(set = 0, binding = 1, std140) uniform Exhibits {
+layout(set = 0, binding = 1, std140) uniform ExhibitsUBO {
     Exhibit values[8];
 } exhibits;
 

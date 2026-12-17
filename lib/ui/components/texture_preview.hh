@@ -55,7 +55,7 @@ private:
   };
 
   // Matches the fragment shader's std140 block.
-  struct alignas(16) Parameters {
+  struct alignas(16) DisplayUBO {
     int32_t channel{0};
     int32_t depth{0};
     int32_t toneMap{0};

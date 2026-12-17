@@ -31,19 +31,21 @@ class VertexImporter {
 public:
   void update(const VertexImportDesc &desc);
 
-  template <typename VertexType>
-  [[nodiscard]] auto pack(const std::vector<util::ObjVertex> &source) const
-      -> std::vector<VertexType> {
-    static_assert(std::is_standard_layout_v<VertexType>,
+  template <typename VBOType>
+  [[nodiscard]] auto pack(const std::vector<util::ObjVBO> &source) const
+      -> std::vector<VBOType> {
+    static_assert(std::is_standard_layout_v<VBOType>,
                   "Imported vertex data must have a standard layout");
-    static_assert(std::is_trivially_copyable_v<VertexType>,
+    static_assert(std::is_trivially_copyable_v<VBOType>,
                   "Imported vertex data must be trivially copyable");
-    static_assert(std::is_default_constructible_v<VertexType>,
+    static_assert(std::is_default_constructible_v<VBOType>,
                   "Imported vertices must support value initialization");
 
-    std::vector<VertexType> vertices(source.size());
+    std::vector<VBOType> vertices(source.size());
+
     pack(source, reinterpret_cast<std::byte *>(vertices.data()),
-         sizeof(VertexType));
+         sizeof(VBOType));
+
     return vertices;
   }
 
@@ -53,7 +55,7 @@ private:
   size_t stride_{0};
 
   // helpers
-  void pack(const std::vector<util::ObjVertex> &source, std::byte *destination,
+  void pack(const std::vector<util::ObjVBO> &source, std::byte *destination,
             size_t stride) const;
 };
 

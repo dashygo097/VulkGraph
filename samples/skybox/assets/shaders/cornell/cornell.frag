@@ -13,23 +13,23 @@ struct Exhibit {
     Material material;
 };
 
-layout(set = 0, binding = 0, std140) uniform Frame {
+layout(set = 0, binding = 0, std140) uniform FrameUBO {
     mat4 viewProjection;
     mat4 skyFromClip;
     mat4 lightViewProjection;
-    vec4 eye;
+    vec4 eyeInScene;
     vec4 lightPosition;
 } frame;
 
-layout(set = 0, binding = 1, std140) uniform Exhibits {
+layout(set = 0, binding = 1, std140) uniform ExhibitsUBO {
     Exhibit values[8];
 } exhibits;
 
 layout(set = 0, binding = 2) uniform sampler2D shadowDepth;
 layout(set = 0, binding = 3) uniform samplerCube environmentMap;
 
-layout(location = 0) in vec3 worldPosition;
-layout(location = 1) in vec3 worldNormal;
+layout(location = 0) in vec3 scenePosition;
+layout(location = 1) in vec3 sceneNormal;
 layout(location = 2) flat in int exhibitIndex;
 layout(location = 0) out vec4 color;
 
@@ -65,7 +65,7 @@ vec3 directLight(vec3 normal, vec3 view, vec3 light, vec3 albedo,
 
 float shadowVisibility(vec3 normal) {
     vec4 clip = frame.lightViewProjection *
-            vec4(worldPosition + normal * 0.014, 1.0);
+            vec4(scenePosition + normal * 0.014, 1.0);
     if (clip.w <= 0.0) {
         return 1.0;
     }
@@ -105,8 +105,8 @@ vec3 reflectedLight(vec3 direction, float roughness) {
     reflection += entrance * vec3(0.36, 0.43, 0.56);
 
     if (direction.y > 0.001) {
-        float distance = (5.487 - worldPosition.y) / direction.y;
-        vec2 hit = worldPosition.xz + distance * direction.xz;
+        float distance = (5.487 - scenePosition.y) / direction.y;
+        vec2 hit = scenePosition.xz + distance * direction.xz;
         vec2 edge = abs(hit - vec2(2.78, 2.795)) - vec2(0.65, 0.525);
         float highlight =
             1.0 - smoothstep(0.0, 0.12 + roughness * 0.7, max(edge.x, edge.y));
@@ -117,16 +117,16 @@ vec3 reflectedLight(vec3 direction, float roughness) {
 
 void main() {
     Material material = exhibits.values[exhibitIndex].material;
-    vec3 view = normalize(frame.eye.xyz - worldPosition);
-    vec3 flatNormal = cross(dFdx(worldPosition), dFdy(worldPosition));
-    vec3 normal = dot(worldNormal, worldNormal) > 0.01 ? worldNormal : flatNormal;
+    vec3 view = normalize(frame.eyeInScene.xyz - scenePosition);
+    vec3 flatNormal = cross(dFdx(scenePosition), dFdy(scenePosition));
+    vec3 normal = dot(sceneNormal, sceneNormal) > 0.01 ? sceneNormal : flatNormal;
     normal *= inversesqrt(max(dot(normal, normal), 1e-20));
     normal = faceforward(normal, -view, normal);
 
     vec3 albedo = material.baseColor.rgb;
     float roughness = material.roughness;
     if (material.tileScale > 0.0) {
-        vec2 plane = abs(normal.y) > 0.8 ? worldPosition.xz : worldPosition.xy;
+        vec2 plane = abs(normal.y) > 0.8 ? scenePosition.xz : scenePosition.xy;
         vec2 tiled = plane * material.tileScale;
         vec2 grid = abs(fract(tiled + 0.5) - 0.5);
         vec2 width = max(fwidth(tiled), vec2(0.001));
@@ -137,7 +137,7 @@ void main() {
         roughness = mix(roughness, 0.87, grout);
     }
 
-    vec3 toKey = frame.lightPosition.xyz - worldPosition;
+    vec3 toKey = frame.lightPosition.xyz - scenePosition;
     vec3 keyDirection = normalize(toKey);
     float spot = smoothstep(0.54, 0.73, keyDirection.y);
     vec3 radiance = vec3(49.0, 39.0, 28.0) / (1.0 + dot(toKey, toKey));
@@ -145,13 +145,13 @@ void main() {
             material.metallic) *
             radiance * spot * shadowVisibility(normal);
 
-    vec3 toFill = vec3(1.5, 3.4, -1.6) - worldPosition;
+    vec3 toFill = vec3(1.5, 3.4, -1.6) - scenePosition;
     vec3 fill = vec3(8.0, 12.0, 20.0) / (1.0 + dot(toFill, toFill));
     lighting += directLight(normal, view, normalize(toFill), albedo, roughness,
             material.metallic) * fill;
 
     vec3 bounce = mix(vec3(0.085, 0.15, 0.135), vec3(0.19, 0.093, 0.075),
-            clamp(worldPosition.x / 5.56, 0.0, 1.0));
+            clamp(scenePosition.x / 5.56, 0.0, 1.0));
     lighting += bounce * albedo * (1.0 - material.metallic);
 
     vec3 f0 = mix(vec3(0.04), albedo, material.metallic);

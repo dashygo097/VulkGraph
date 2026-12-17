@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <glm/gtc/matrix_transform.hpp>
 #include <utility>
-#include <vector>
 #include <vulkgraph.hh>
 
 using namespace vulkgraph::util;
@@ -13,13 +12,12 @@ using namespace vulkgraph::res;
 using namespace vulkgraph::pipe;
 using namespace vulkgraph::scene;
 
-struct Uniform3DObject {
-  alignas(16) glm::mat4 model;
+struct CameraUBO {
   alignas(16) glm::mat4 view;
   alignas(16) glm::mat4 proj;
 };
 
-struct CubeVertex {
+struct CubeVBO {
   glm::vec3 pos{};
   std::array<uint8_t, 4> color{};
 };
@@ -69,17 +67,18 @@ auto main(int, char **) -> int {
   commandPool.update(commandPoolDesc);
 
   // cube geometry
-  Mesh<CubeVertex> cube{device, commandPool};
-  cube.load(
+  Scene scene{device, commandPool, MAX_FRAMES_IN_FLIGHT};
+  auto &cube = scene.createMesh<CubeVBO>(
+      "cube",
       {
-          CubeVertex{{-0.5f, -0.5f, -0.5f}, {255, 51, 51, 255}},
-          CubeVertex{{0.5f, -0.5f, -0.5f}, {51, 255, 51, 255}},
-          CubeVertex{{0.5f, 0.5f, -0.5f}, {51, 51, 255, 255}},
-          CubeVertex{{-0.5f, 0.5f, -0.5f}, {255, 255, 51, 255}},
-          CubeVertex{{-0.5f, -0.5f, 0.5f}, {255, 51, 255, 255}},
-          CubeVertex{{0.5f, -0.5f, 0.5f}, {51, 255, 255, 255}},
-          CubeVertex{{0.5f, 0.5f, 0.5f}, {255, 255, 255, 255}},
-          CubeVertex{{-0.5f, 0.5f, 0.5f}, {128, 77, 255, 255}},
+          CubeVBO{{-0.5f, -0.5f, -0.5f}, {255, 51, 51, 255}},
+          CubeVBO{{0.5f, -0.5f, -0.5f}, {51, 255, 51, 255}},
+          CubeVBO{{0.5f, 0.5f, -0.5f}, {51, 51, 255, 255}},
+          CubeVBO{{-0.5f, 0.5f, -0.5f}, {255, 255, 51, 255}},
+          CubeVBO{{-0.5f, -0.5f, 0.5f}, {255, 51, 255, 255}},
+          CubeVBO{{0.5f, -0.5f, 0.5f}, {51, 255, 255, 255}},
+          CubeVBO{{0.5f, 0.5f, 0.5f}, {255, 255, 255, 255}},
+          CubeVBO{{-0.5f, 0.5f, 0.5f}, {128, 77, 255, 255}},
       },
       {
           0, 2, 1, 0, 3, 2, // back
@@ -90,30 +89,27 @@ auto main(int, char **) -> int {
           3, 7, 6, 3, 6, 2, // top
       });
 
-  std::vector<UniformBuffer> uniforms;
-  uniforms.reserve(MAX_FRAMES_IN_FLIGHT);
-  for (uint32_t frame = 0; frame < MAX_FRAMES_IN_FLIGHT; ++frame) {
-    uniforms.emplace_back(device, sizeof(Uniform3DObject));
-  }
+  auto &sceneUniforms = scene.createUniformBuffer("scene", CameraUBO{});
+  auto &modelUniforms =
+      scene.createUniformBuffer("cube_model", cube.transform().matrix());
 
   // render graph
   Executor executor{device, commandPool, MAX_FRAMES_IN_FLIGHT};
   Presentation presentation{executor, swapchain};
   Graph graph{executor};
 
-  constexpr uint32_t uniformBinding = 0;
   const auto shaders = executableDir() / "assets" / "shaders";
   constexpr uint32_t vertexBinding = 0;
   VertexInputDesc vertexInput{};
-  vertexInput.binding<CubeVertex>(vertexBinding)
-      .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(CubeVertex, pos),
+  vertexInput.binding<CubeVBO>(vertexBinding)
+      .attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(CubeVBO, pos),
                  vertexBinding)
-      .attribute(1, VK_FORMAT_R8G8B8A8_UNORM, offsetof(CubeVertex, color),
+      .attribute(1, VK_FORMAT_R8G8B8A8_UNORM, offsetof(CubeVBO, color),
                  vertexBinding);
   auto cubeDesc = RasterPassDesc::offscreen(
       "cube", swapchain.extent2D(), VK_FORMAT_R8G8B8A8_UNORM,
       VK_FORMAT_D32_SFLOAT, std::move(vertexInput));
-  cubeDesc.uniform(0, uniformBinding);
+  cubeDesc.uniform(0, 0).uniform(0, 1);
   cubeDesc.pipeline
       .vertexShader(ShaderModuleDesc::vertexGlslFile(shaders / "cube.vert"))
       .fragmentShader(ShaderModuleDesc::fragmentGlslFile(shaders / "cube.frag"))
@@ -121,7 +117,7 @@ auto main(int, char **) -> int {
 
   auto &raster = graph.raster("cube", cubeDesc);
   raster.mesh(cube);
-  raster.uniform(0, uniformBinding, uniforms);
+  raster.uniform(0, 0, sceneUniforms).uniform(0, 1, modelUniforms);
 
   auto &output = graph.present("present", {}, presentation);
   graph.sample(output, raster, 0, 0);
@@ -160,13 +156,13 @@ auto main(int, char **) -> int {
     }
     const auto frameSlot = executor.frameSlot();
 
-    Uniform3DObject ubo{};
-    ubo.model = glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
-    ubo.model = glm::rotate(ubo.model, timer.elapsedTime(),
-                            glm::vec3{0.0f, 1.0f, 0.0f});
-    ubo.view = camera.view();
-    ubo.proj = camera.proj();
-    uniforms[frameSlot].update(ubo);
+    const auto placement = glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
+    cube.transform().matrix(
+        glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f}));
+
+    const CameraUBO uniform{camera.view(), camera.proj()};
+    sceneUniforms[frameSlot].update(uniform);
+    modelUniforms[frameSlot].update(cube.transform().matrix());
 
     graph.record();
 

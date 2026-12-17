@@ -56,7 +56,7 @@ auto loadObj(const std::filesystem::path &path) -> ObjMesh {
                              path.string());
       }
 
-      ObjVertex vertex;
+      ObjVBO vertex;
       const auto position = static_cast<size_t>(index.vertex_index) * 3;
       vertex.pos = {attrib.vertices[position], attrib.vertices[position + 1],
                     attrib.vertices[position + 2]};

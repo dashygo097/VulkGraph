@@ -22,17 +22,17 @@ struct VertexInputDesc {
     return *this;
   }
 
-  template <typename VertexType>
+  template <typename VBOType>
   auto binding(uint32_t index,
                VkVertexInputRate rate = VK_VERTEX_INPUT_RATE_VERTEX)
       -> VertexInputDesc & {
-    static_assert(std::is_standard_layout_v<VertexType>,
+    static_assert(std::is_standard_layout_v<VBOType>,
                   "Vertex data must have a standard layout");
-    static_assert(std::is_trivially_copyable_v<VertexType>,
+    static_assert(std::is_trivially_copyable_v<VBOType>,
                   "Vertex data must be trivially copyable");
-    static_assert(sizeof(VertexType) <= std::numeric_limits<uint32_t>::max(),
+    static_assert(sizeof(VBOType) <= std::numeric_limits<uint32_t>::max(),
                   "Vertex stride exceeds the Vulkan representation");
-    return binding(index, static_cast<uint32_t>(sizeof(VertexType)), rate);
+    return binding(index, static_cast<uint32_t>(sizeof(VBOType)), rate);
   }
 
   auto attribute(uint32_t location, VkFormat format, size_t offset,

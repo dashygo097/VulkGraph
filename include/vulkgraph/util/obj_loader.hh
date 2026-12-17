@@ -7,7 +7,7 @@
 
 namespace vulkgraph::util {
 
-struct ObjVertex {
+struct ObjVBO {
   glm::vec3 pos{};
   glm::vec3 color{1.0f};
   glm::vec3 normal{};
@@ -15,7 +15,7 @@ struct ObjVertex {
 };
 
 struct ObjMesh {
-  std::vector<ObjVertex> vertices{};
+  std::vector<ObjVBO> vertices{};
   std::vector<uint16_t> indices{};
 };
 

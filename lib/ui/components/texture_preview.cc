@@ -85,11 +85,11 @@ auto readTexel(VkFormat format, const res::Buffer &buffer)
 
 TexturePreview::Frame::Frame(const core::Device &device)
     : views{res::ImageView{device}, res::ImageView{device}},
-      parameters{res::UniformBuffer{device, sizeof(Parameters)},
-                 res::UniformBuffer{device, sizeof(Parameters)}},
-      attachments{res::UniformBuffer{device, sizeof(Parameters)},
-                  res::UniformBuffer{device, sizeof(Parameters)},
-                  res::UniformBuffer{device, sizeof(Parameters)}},
+      parameters{res::UniformBuffer{device, sizeof(DisplayUBO)},
+                 res::UniformBuffer{device, sizeof(DisplayUBO)}},
+      attachments{res::UniformBuffer{device, sizeof(DisplayUBO)},
+                  res::UniformBuffer{device, sizeof(DisplayUBO)},
+                  res::UniformBuffer{device, sizeof(DisplayUBO)}},
       readback(device) {}
 
 TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
@@ -99,8 +99,8 @@ TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
     : device_(device), color_format_(colorFormat), scene_(scene),
       selection_(selection), descriptor_pool_(device), nearest_sampler_(device),
       linear_sampler_(device), pipeline_(device) {
-  static_assert(sizeof(Parameters) == 32);
-  static_assert(offsetof(Parameters, exposure) == 16);
+  static_assert(sizeof(DisplayUBO) == 32);
+  static_assert(offsetof(DisplayUBO, exposure) == 16);
   pipe::DescriptorSetDesc imageLayoutDesc{};
   imageLayoutDesc.texture(0, VK_SHADER_STAGE_FRAGMENT_BIT);
   pipe::DescriptorSetDesc parameterLayoutDesc{};
@@ -539,7 +539,7 @@ void TexturePreview::draw(const Image &value, ImVec2 available,
   write.pImageInfo = &imageInfo;
   vkUpdateDescriptorSets(device_.device(), 1, &write, 0, nullptr);
   parameter_sets_.at(index).flush();
-  Parameters parameters{};
+  DisplayUBO parameters{};
   parameters.channel = channel_;
   parameters.exposure = exposure_;
   parameters.depth = view.aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -635,7 +635,7 @@ void TexturePreview::draw(const pipe::Attachment &attachment, ImVec2 position,
 
   const auto format = static_cast<vk::Format>(attachment.desc().format);
   const std::string_view type = vk::componentNumericFormat(format, 0);
-  Parameters parameters{};
+  DisplayUBO parameters{};
   parameters.channel = 1;
   parameters.depth = (attachment.aspects() & VK_IMAGE_ASPECT_DEPTH_BIT) != 0;
   parameters.depthMin = depthRange.x;

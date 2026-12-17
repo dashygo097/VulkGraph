@@ -8,7 +8,7 @@ layout(location = 1) in vec4 tint;
 layout(location = 0) out vec4 outColor;
 
 #if defined(VULKGRAPH_UI_PREVIEW)
-layout(set = 1, binding = 0, std140) uniform Display {
+layout(set = 1, binding = 0, std140) uniform DisplayUBO {
   int channel;
   int depth;
   int toneMap;

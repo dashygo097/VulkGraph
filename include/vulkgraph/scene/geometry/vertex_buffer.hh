@@ -23,38 +23,38 @@ public:
   [[nodiscard]] virtual auto stride() const noexcept -> uint32_t = 0;
 };
 
-template <typename VertexType> class VertexBuffer : public IVertexBuffer {
-  static_assert(std::is_standard_layout_v<VertexType>,
+template <typename VBOType> class VertexBuffer : public IVertexBuffer {
+  static_assert(std::is_standard_layout_v<VBOType>,
                 "Vertex data must have a standard layout");
-  static_assert(std::is_trivially_copyable_v<VertexType>,
+  static_assert(std::is_trivially_copyable_v<VBOType>,
                 "Vertex data must be trivially copyable");
-  static_assert(sizeof(VertexType) <= std::numeric_limits<uint32_t>::max(),
+  static_assert(sizeof(VBOType) <= std::numeric_limits<uint32_t>::max(),
                 "Vertex stride exceeds the Vulkan representation");
 
 public:
   explicit VertexBuffer(const core::Device &device,
                         const core::CommandPool &commandPool)
-      : device_(device), command_pool_(commandPool),
-        target_(device) {}
+      : device_(device), command_pool_(commandPool), target_(device) {}
 
   ~VertexBuffer() override = default;
 
   VertexBuffer(const VertexBuffer &) = delete;
   auto operator=(const VertexBuffer &) -> VertexBuffer & = delete;
 
-  void update(const std::vector<VertexType> &vertices) {
+  void update(const std::vector<VBOType> &vertices) {
     if (vertices.empty()) {
       VULKGRAPH_SCENE_ERROR("Cannot update vertex buffer with no vertices!");
     }
     if (vertices.size() >
-        std::numeric_limits<VkDeviceSize>::max() / sizeof(VertexType)) {
-      VULKGRAPH_SCENE_ERROR("Vertex buffer size exceeds the Vulkan representation");
+        std::numeric_limits<VkDeviceSize>::max() / sizeof(VBOType)) {
+      VULKGRAPH_SCENE_ERROR(
+          "Vertex buffer size exceeds the Vulkan representation");
     }
 
     const auto newBufferSize =
-        static_cast<VkDeviceSize>(sizeof(VertexType) * vertices.size());
+        static_cast<VkDeviceSize>(sizeof(VBOType) * vertices.size());
     const auto oldBufferSize =
-        static_cast<VkDeviceSize>(sizeof(VertexType) * vertices_.size());
+        static_cast<VkDeviceSize>(sizeof(VBOType) * vertices_.size());
 
     vertices_ = vertices;
 
@@ -80,11 +80,10 @@ public:
   }
 
   [[nodiscard]] auto stride() const noexcept -> uint32_t override {
-    return static_cast<uint32_t>(sizeof(VertexType));
+    return static_cast<uint32_t>(sizeof(VBOType));
   }
 
-  [[nodiscard]] auto vertices() const noexcept
-      -> const std::vector<VertexType> & {
+  [[nodiscard]] auto vertices() const noexcept -> const std::vector<VBOType> & {
     return vertices_;
   }
 
@@ -95,19 +94,19 @@ protected:
     }
 
     const auto bufferSize =
-        static_cast<VkDeviceSize>(sizeof(VertexType) * vertices_.size());
+        static_cast<VkDeviceSize>(sizeof(VBOType) * vertices_.size());
 
     target_.update(bufferSize,
-                    VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+                   VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                       VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
     upload(vertices_.data(), bufferSize);
   }
 
   void destroy() { target_.destroy(); }
 
-  void upload(const VertexType *vertices, VkDeviceSize bufferSize) {
+  void upload(const VBOType *vertices, VkDeviceSize bufferSize) {
     if (vertices == nullptr || bufferSize == 0) {
       VULKGRAPH_SCENE_ERROR("Cannot upload empty vertex buffer data!");
     }
@@ -150,7 +149,7 @@ protected:
   const core::CommandPool &command_pool_;
 
   // components
-  std::vector<VertexType> vertices_{};
+  std::vector<VBOType> vertices_{};
   res::Buffer target_;
 };
 

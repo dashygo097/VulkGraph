@@ -14,7 +14,7 @@ using namespace vulkgraph::scene;
 
 namespace {
 
-struct UniformBufferShaderToyObject {
+struct ShaderToyUBO {
   alignas(16) glm::vec3 iResolution;
   alignas(4) float iTime;
   alignas(4) float iTimeDelta;
@@ -110,7 +110,7 @@ private:
   }
 
   void createResources() override {
-    engine().scene().createUniformBuffer<UniformBufferShaderToyObject>(
+    engine().scene().createUniformBuffer<ShaderToyUBO>(
         std::string(kShaderToyUniformName), {});
   }
 
@@ -173,7 +173,7 @@ private:
     const auto extent = engine().swapchain().extent2D();
     const auto width = static_cast<float>(extent.width);
     const auto height = static_cast<float>(extent.height);
-    UniformBufferShaderToyObject ubo{};
+    ShaderToyUBO ubo{};
     ubo.iResolution = glm::vec3(width, height, width / height);
     ubo.iTime = shadertoyTime;
     ubo.iTimeDelta = timer().deltaTime();

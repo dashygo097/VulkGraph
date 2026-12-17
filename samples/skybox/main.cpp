@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -18,27 +17,11 @@ using namespace vulkgraph::scene;
 
 namespace {
 
-struct ExhibitVertex {
-  glm::vec3 position;
-  glm::vec3 normal;
-
-  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
-    auto input = vulkgraph::pipe::VertexInputDesc{};
-    input.binding<ExhibitVertex>(0)
-        .attribute(0, VK_FORMAT_R32G32B32_SFLOAT,
-                   offsetof(ExhibitVertex, position))
-        .attribute(1, VK_FORMAT_R32G32B32_SFLOAT,
-                   offsetof(ExhibitVertex, normal));
-    return {input,
-            {{0, VertexSemantic::Position}, {1, VertexSemantic::Normal}}};
-  }
-};
-
-struct alignas(16) FrameUniform {
+struct alignas(16) FrameUBO {
   glm::mat4 viewProjection;
   glm::mat4 skyFromClip;
   glm::mat4 lightViewProjection;
-  glm::vec4 eye;
+  glm::vec4 eyeInScene;
   glm::vec4 lightPosition;
 };
 
@@ -80,7 +63,7 @@ const glm::vec3 KeyLight{2.78f, 5.37f, 2.80f};
 const glm::vec3 CopperCenter{1.86f, 2.31f, 1.68f};
 const glm::vec3 SteelCenter{3.69f, 3.92f, 3.51f};
 
-static_assert(sizeof(FrameUniform) == 224);
+static_assert(sizeof(FrameUBO) == 224);
 static_assert(sizeof(Material) == 48 && sizeof(Exhibit) == 112);
 
 } // namespace
@@ -100,7 +83,7 @@ private:
 
     for (const auto part : CornellParts) {
       const std::string name{part};
-      engine().scene().loadMesh<ExhibitVertex>(
+      engine().scene().loadMesh<SurfaceVBO>(
           name, resolve("objects/cornellbox/" + name + ".obj"));
     }
     createSphere();
@@ -129,7 +112,7 @@ private:
          {{0.70f, 0.84f, 0.95f, 1.0f}, {}, 0.14f, 1.0f, 0.0f}},
     }};
 
-    engine().scene().createUniformBuffer("frame", FrameUniform{});
+    engine().scene().createUniformBuffer("frame", FrameUBO{});
     engine().scene().createUniformBuffer("exhibits", exhibits);
 
     auto lightProjection =
@@ -144,7 +127,7 @@ private:
     constexpr uint16_t Segments = 48;
     constexpr uint16_t Bands = 24;
 
-    std::vector<ExhibitVertex> vertices;
+    std::vector<SurfaceVBO> vertices;
     std::vector<uint16_t> indices;
     vertices.reserve((Bands + 1) * (Segments + 1));
     indices.reserve(Bands * Segments * 6);
@@ -167,16 +150,14 @@ private:
         }
       }
     }
-    engine().scene().createMesh<ExhibitVertex>("sphere", vertices, indices);
+    engine().scene().createMesh<SurfaceVBO>("sphere", vertices, indices);
   }
 
   void buildGraph() override {
-    vulkgraph::pipe::VertexInputDesc shadowInput{};
-    shadowInput.binding<ExhibitVertex>(0).attribute(
-        0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(ExhibitVertex, position));
-    auto shadowDesc =
-        RasterPassDesc::shadowMap("Shadow depth", ShadowExtent, DepthFormat,
-                                  shadowInput, 1.2f, 1.75f, VK_CULL_MODE_NONE);
+    const auto positionInput = SurfaceVBO::positionInputDesc();
+    auto shadowDesc = RasterPassDesc::shadowMap("Shadow depth", ShadowExtent,
+                                                DepthFormat, positionInput,
+                                                1.2f, 1.75f, VK_CULL_MODE_NONE);
     shadowDesc.uniform(0, 0).uniform(0, 1);
     shadowDesc.pipeline.vertexShader(ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/shadow/shadow.vert")));
@@ -188,7 +169,7 @@ private:
 
     auto sceneDesc =
         RasterPassDesc::offscreen("Cornell lighting", HdrFormat, DepthFormat,
-                                  ExhibitVertex::vertexImportDesc().input);
+                                  SurfaceVBO::vertexInputDesc());
     sceneDesc.target.depthStencil->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     sceneDesc
         .uniform(0, 0,
@@ -231,7 +212,7 @@ private:
 
     auto selectionDesc =
         OverlayPassDesc::wireframe(vulkgraph::pipe::GraphicsPipelineDesc::mesh(
-            SelectionOverlay, shadowInput));
+            SelectionOverlay, positionInput));
     selectionDesc.uniform(0, 0).uniform(0, 1);
     selectionDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
@@ -283,17 +264,17 @@ private:
   }
 
   void onDraw() override {
+    auto &scene = engine().scene();
     const auto frame = engine().executor().frameSlot();
     const auto view = camera().view();
     const auto projection = camera().proj();
-    const FrameUniform cameraUniform{
+    const FrameUBO uniform{
         projection * view,
         glm::inverse(projection * glm::mat4{glm::mat3{view}}),
         light_view_projection_, glm::vec4{camera().pos(), 1.0f},
         glm::vec4{KeyLight, 1.0f}};
-    engine().scene().uniformBuffer("frame")[frame].update(cameraUniform);
+    scene.uniformBuffer("frame")[frame].update(uniform);
 
-    const auto &scene = engine().scene();
     const auto &selected = scene.selectedMeshName();
     if (selected != highlighted_mesh_) {
       auto &overlay =

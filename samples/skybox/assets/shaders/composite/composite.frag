@@ -4,11 +4,11 @@ layout(set = 0, binding = 0) uniform sampler2D sceneColor;
 layout(set = 0, binding = 1) uniform sampler2D bloom;
 layout(set = 0, binding = 2) uniform samplerCube environmentMap;
 
-layout(set = 0, binding = 3, std140) uniform Frame {
+layout(set = 0, binding = 3, std140) uniform FrameUBO {
     mat4 viewProjection;
     mat4 skyFromClip;
     mat4 lightViewProjection;
-    vec4 eye;
+    vec4 eyeInScene;
     vec4 lightPosition;
 } frame;
 
