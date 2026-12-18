@@ -34,7 +34,6 @@
 #include "vulkgraph/pipeline/compute_pipeline.hh"
 #include "vulkgraph/pipeline/targets/offscreen.hh"
 #include "vulkgraph/pipeline/targets/swapchain.hh"
-#include "vulkgraph/pipeline/vertex_input.hh"
 #include "vulkgraph/resource/buffer.hh"
 #include "vulkgraph/resource/buffers/storage_buffer.hh"
 #include "vulkgraph/resource/buffers/uniform_buffer.hh"
@@ -47,10 +46,12 @@
 #include "vulkgraph/scene/geometry/vbos.hh"
 #include "vulkgraph/scene/geometry/vertex_buffer.hh"
 #include "vulkgraph/scene/geometry/vertex_import.hh"
+#include "vulkgraph/scene/geometry/vertex_input.hh"
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/scene/transform.hh"
-#include "vulkgraph/util/obj_loader.hh"
-#include "vulkgraph/util/runtime_path.hh"
+#include "vulkgraph/util/import/obj_loader.hh"
+#include "vulkgraph/util/input/key.hh"
+#include "vulkgraph/util/io/runtime_path.hh"
 #include <exception>
 #include <iostream>
 

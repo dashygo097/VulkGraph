@@ -17,7 +17,6 @@ void StorageImage::update(const StorageImageDesc &desc) {
   if (desc.layout != VK_IMAGE_LAYOUT_UNDEFINED) {
     transition(image, desc.layout);
   }
-  desc_ = desc;
 }
 
 void StorageImage::transition(Image &image, VkImageLayout target) {
@@ -53,7 +52,7 @@ void StorageImage::transition(Image &image, VkImageLayout target) {
     VULKGRAPH_RES_ERROR("Unsupported StorageImage layout: {}",
                         static_cast<int>(target));
   }
-  if ((image.desc().usage & usage) == 0) {
+  if ((image.usage() & usage) == 0) {
     VULKGRAPH_RES_ERROR("StorageImage usage does not support layout {}",
                         static_cast<int>(target));
   }

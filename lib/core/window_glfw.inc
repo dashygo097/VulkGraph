@@ -69,8 +69,8 @@ auto Window::snapshot() const -> WindowSnapshot {
   int width = 0;
   int height = 0;
   glfwGetWindowSize(&nativeWindow(), &width, &height);
-  return {static_cast<uint32_t>(std::max(width, 0)),
-          static_cast<uint32_t>(std::max(height, 0))};
+  return {.width = static_cast<uint32_t>(std::max(width, 0)),
+          .height = static_cast<uint32_t>(std::max(height, 0))};
 }
 
 auto Window::shouldClose() const -> bool {

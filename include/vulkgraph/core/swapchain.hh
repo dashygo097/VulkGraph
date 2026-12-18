@@ -35,9 +35,8 @@ public:
   Swapchain(const Swapchain &) = delete;
   auto operator=(const Swapchain &) -> Swapchain & = delete;
 
-  [[nodiscard]] auto desc() const noexcept -> const SwapchainDesc & {
-    return desc_;
-  }
+  void update(const SwapchainDesc &desc);
+  void recreate(VkExtent2D extent);
 
   [[nodiscard]] auto swapchain() const noexcept -> VkSwapchainKHR {
     return vk_swapchain_;
@@ -50,21 +49,17 @@ public:
   [[nodiscard]] auto width() const noexcept -> uint32_t {
     return extent_.width;
   }
-
   [[nodiscard]] auto height() const noexcept -> uint32_t {
     return extent_.height;
   }
-
   [[nodiscard]] auto extent2D() const noexcept -> VkExtent2D { return extent_; }
 
   [[nodiscard]] auto images() const noexcept -> const std::vector<VkImage> & {
     return images_;
   }
-
   [[nodiscard]] auto imageCount() const noexcept -> size_t {
     return images_.size();
   }
-
   [[nodiscard]] auto imageView(size_t index) const -> VkImageView {
     return views_.at(index);
   }
@@ -72,9 +67,6 @@ public:
   [[nodiscard]] auto presentMode() const noexcept -> VkPresentModeKHR {
     return present_mode_;
   }
-
-  void update(const SwapchainDesc &desc);
-  void recreate(VkExtent2D extent);
 
 private:
   // dependencies

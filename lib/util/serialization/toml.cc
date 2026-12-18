@@ -1,14 +1,15 @@
-#include "vulkgraph/util/toml.hh"
+#include "vulkgraph/util/serialization/toml.hh"
 #include "vulkgraph/logger.hh"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <fstream>
+#include <glm/vec3.hpp>
 #include <string>
 
 namespace vulkgraph::util {
 
-auto loadTomlFile(const std::filesystem::path &path)
+auto Toml::load(const std::filesystem::path &path)
     -> std::optional<toml::table> {
   try {
     return toml::parse_file(path.string());
@@ -19,7 +20,7 @@ auto loadTomlFile(const std::filesystem::path &path)
   }
 }
 
-auto saveTomlFile(const std::filesystem::path &path, const toml::table &data)
+auto Toml::save(const std::filesystem::path &path, const toml::table &data)
     -> bool {
   static std::atomic<uint64_t> sequence{0};
   auto staging = path;
@@ -39,7 +40,9 @@ auto saveTomlFile(const std::filesystem::path &path, const toml::table &data)
 
   const auto temporary = staging / path.filename();
   std::ofstream file(temporary);
-  file << data;
+  constexpr auto flags =
+      toml::toml_formatter::default_flags & ~toml::format_flags::indentation;
+  file << toml::toml_formatter{data, flags};
   file.close();
   bool saved = false;
   if (file) {
@@ -56,6 +59,30 @@ auto saveTomlFile(const std::filesystem::path &path, const toml::table &data)
   std::filesystem::remove(temporary, cleanupError);
   std::filesystem::remove(staging, cleanupError);
   return saved;
+}
+
+void Toml::write(toml::table &data, std::string_view key,
+                 const glm::vec3 &field) {
+  data.insert(key, toml::array{field.x, field.y, field.z});
+}
+
+auto Toml::read(toml::node_view<const toml::node> node, glm::vec3 &field)
+    -> bool {
+  if (!node) {
+    return true;
+  }
+  const auto *array = node.as_array();
+  if (!array || array->size() != 3) {
+    return false;
+  }
+  const auto x = (*array)[0].value<float>();
+  const auto y = (*array)[1].value<float>();
+  const auto z = (*array)[2].value<float>();
+  if (!x || !y || !z) {
+    return false;
+  }
+  field = glm::vec3{*x, *y, *z};
+  return true;
 }
 
 } // namespace vulkgraph::util

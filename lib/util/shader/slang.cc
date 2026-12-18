@@ -1,12 +1,13 @@
+#include "vulkgraph/util/shader/slang.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/compiler.hh"
-#include "vulkgraph/util/io.hh"
+#include "vulkgraph/util/io/io.hh"
 
 #ifdef VULKGRAPH_HAS_SLANG
 #include <slang/slang-com-ptr.h>
 #include <slang/slang.h>
 #endif
 
+#include <array>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -14,14 +15,6 @@
 namespace vulkgraph::util {
 
 namespace {
-
-auto loadSlangSource(const SlangCompileDesc &desc) -> std::string {
-  if (!desc.source.empty()) {
-    return desc.source;
-  }
-
-  return fread_string(desc.path);
-}
 
 #ifdef VULKGRAPH_HAS_SLANG
 
@@ -52,7 +45,7 @@ auto toSlangStage(SlangShaderStage stage) -> SlangStage {
 
 } // namespace
 
-auto ShaderCompiler::compileSlang(const SlangCompileDesc &desc)
+auto SlangCompiler::compile(const SlangCompileDesc &desc)
     -> ShaderCompileResult {
   ShaderCompileResult result{};
 
@@ -61,7 +54,8 @@ auto ShaderCompiler::compileSlang(const SlangCompileDesc &desc)
     return result;
   }
 
-  const std::string source = loadSlangSource(desc);
+  const auto source = desc.source.empty() ? fread_string(desc.path)
+                                          : desc.source;
   if (source.empty()) {
     result.error = "Slang shader source is empty: " + desc.label;
     return result;

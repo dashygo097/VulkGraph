@@ -70,8 +70,8 @@ public:
   [[nodiscard]] auto allocate(const DescriptorSetDesc &desc, uint32_t count)
       -> std::vector<DescriptorSet>;
 
-  [[nodiscard]] auto desc() const noexcept -> const DescriptorPoolDesc & {
-    return desc_;
+  [[nodiscard]] auto flags() const noexcept -> VkDescriptorPoolCreateFlags {
+    return desc_.flags;
   }
 
   [[nodiscard]] auto pool() const noexcept -> VkDescriptorPool { return pool_; }

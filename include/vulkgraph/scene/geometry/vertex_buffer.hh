@@ -17,9 +17,7 @@ public:
 
   [[nodiscard]] virtual auto buffer() const -> const VkBuffer & = 0;
   [[nodiscard]] virtual auto memory() const -> const VkDeviceMemory & = 0;
-
   [[nodiscard]] virtual auto vertexCount() const noexcept -> size_t = 0;
-
   [[nodiscard]] virtual auto stride() const noexcept -> uint32_t = 0;
 };
 

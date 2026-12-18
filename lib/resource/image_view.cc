@@ -36,11 +36,7 @@ void ImageView::create() {
   viewInfo.viewType = desc_.viewType;
   viewInfo.format = desc_.format;
   viewInfo.components = desc_.components;
-  viewInfo.subresourceRange.aspectMask = desc_.aspectMask;
-  viewInfo.subresourceRange.baseMipLevel = desc_.baseMipLevel;
-  viewInfo.subresourceRange.levelCount = desc_.levelCount;
-  viewInfo.subresourceRange.baseArrayLayer = desc_.baseArrayLayer;
-  viewInfo.subresourceRange.layerCount = desc_.layerCount;
+  viewInfo.subresourceRange = range();
 
   if (vkCreateImageView(device_.device(), &viewInfo, nullptr, &vk_imageview_) !=
       VK_SUCCESS) {
@@ -56,7 +52,20 @@ void ImageView::destroy() {
 }
 
 void ImageView::update(const ImageViewDesc &desc) {
-  destroy();
+  if (vk_imageview_ != VK_NULL_HANDLE && desc.image == desc_.image &&
+      desc.format == desc_.format && desc.viewType == desc_.viewType &&
+      desc.aspectMask == desc_.aspectMask &&
+      desc.baseMipLevel == desc_.baseMipLevel &&
+      desc.levelCount == desc_.levelCount &&
+      desc.baseArrayLayer == desc_.baseArrayLayer &&
+      desc.layerCount == desc_.layerCount &&
+      desc.components.r == desc_.components.r &&
+      desc.components.g == desc_.components.g &&
+      desc.components.b == desc_.components.b &&
+      desc.components.a == desc_.components.a) {
+    return;
+  }
+
   desc_ = desc;
   create();
 }

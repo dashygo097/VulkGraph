@@ -1,7 +1,7 @@
 #include "vulkgraph/resource/textures/cubemap.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/resource/buffer.hh"
-#include "vulkgraph/util/image_loader.hh"
+#include "vulkgraph/util/import/image_loader.hh"
 #include <limits>
 
 namespace vulkgraph::res {
@@ -86,7 +86,6 @@ void Cubemap::create() {
 
 void Cubemap::upload(Image &image, const Buffer &staging,
                      VkImageLayout target) {
-  const auto &desc = image.desc();
   auto commands = command_pool_.allocate();
   commands.begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
 
@@ -99,14 +98,14 @@ void Cubemap::upload(Image &image, const Buffer &staging,
   barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.image = image.image();
   barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0,
-                              desc.arrayLayers};
+                              image.arrayLayers()};
   vkCmdPipelineBarrier(commands.buffer(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
                        nullptr, 1, &barrier);
 
   VkBufferImageCopy copy{};
-  copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, desc.arrayLayers};
-  copy.imageExtent = {desc.width, desc.height, 1};
+  copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, image.arrayLayers()};
+  copy.imageExtent = {image.width(), image.height(), 1};
   vkCmdCopyBufferToImage(commands.buffer(), staging.buffer(), image.image(),
                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
 

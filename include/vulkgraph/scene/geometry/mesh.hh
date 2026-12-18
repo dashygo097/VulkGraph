@@ -3,12 +3,11 @@
 #include "vulkgraph/core/command/pool.hh"
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/pipeline/vertex_input.hh"
 #include "vulkgraph/scene/geometry/index_buffer.hh"
 #include "vulkgraph/scene/geometry/vertex_buffer.hh"
 #include "vulkgraph/scene/geometry/vertex_import.hh"
 #include "vulkgraph/scene/transform.hh"
-#include "vulkgraph/util/obj_loader.hh"
+#include "vulkgraph/util/import/obj_loader.hh"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -47,7 +46,8 @@ public:
   }
 
   void
-  validate(const pipe::VertexInputDesc &input, uint32_t instances,
+  validate(const std::vector<VkVertexInputBindingDescription> &bindings,
+           uint32_t instances,
            std::optional<std::reference_wrapper<const IndexBuffer>> indices,
            uint32_t firstInstance = 0) const {
     if (!indices || indices->get().buffer() == VK_NULL_HANDLE ||
@@ -55,7 +55,7 @@ public:
       VULKGRAPH_SCENE_ERROR(
           "Mesh draw requires initialized indices and at least one instance");
     }
-    for (const auto &binding : input.bindings) {
+    for (const auto &binding : bindings) {
       const auto vertexStream = stream(binding.binding);
       const uint64_t count =
           binding.inputRate == VK_VERTEX_INPUT_RATE_INSTANCE

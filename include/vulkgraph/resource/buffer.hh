@@ -23,6 +23,21 @@ public:
               VkMemoryPropertyFlags properties, bool mapOnCreate = false);
   void destroy() noexcept;
 
+  [[nodiscard]] auto map(VkDeviceSize size = VK_WHOLE_SIZE,
+                         VkDeviceSize offset = 0) -> void *;
+  void unmap() noexcept;
+
+  void write(const void *data, VkDeviceSize size, VkDeviceSize offset = 0);
+  void read(void *data, VkDeviceSize size, VkDeviceSize offset = 0);
+
+  void flush(VkDeviceSize size = VK_WHOLE_SIZE, VkDeviceSize offset = 0);
+  void invalidate(VkDeviceSize size = VK_WHOLE_SIZE, VkDeviceSize offset = 0);
+
+  [[nodiscard]] auto slice(VkDeviceSize offset,
+                           VkDeviceSize size) const & -> BufferSlice;
+  [[nodiscard]] auto slice(VkDeviceSize,
+                           VkDeviceSize) const && -> BufferSlice = delete;
+
   [[nodiscard]] auto buffer() const noexcept -> const VkBuffer & {
     return vk_buffer_;
   }
@@ -47,19 +62,6 @@ public:
   [[nodiscard]] auto hostVisible() const noexcept -> bool {
     return (memory_properties_ & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
   }
-
-  [[nodiscard]] auto map(VkDeviceSize size = VK_WHOLE_SIZE,
-                         VkDeviceSize offset = 0) -> void *;
-  void unmap() noexcept;
-  void write(const void *data, VkDeviceSize size, VkDeviceSize offset = 0);
-  void read(void *data, VkDeviceSize size, VkDeviceSize offset = 0);
-  void flush(VkDeviceSize size = VK_WHOLE_SIZE, VkDeviceSize offset = 0);
-  void invalidate(VkDeviceSize size = VK_WHOLE_SIZE, VkDeviceSize offset = 0);
-
-  [[nodiscard]] auto slice(VkDeviceSize offset,
-                           VkDeviceSize size) const & -> BufferSlice;
-  [[nodiscard]] auto slice(VkDeviceSize,
-                           VkDeviceSize) const && -> BufferSlice = delete;
 
 private:
   // dependencies

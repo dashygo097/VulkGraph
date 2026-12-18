@@ -1,7 +1,7 @@
 #pragma once
 
-#include "vulkgraph/pipeline/vertex_input.hh"
-#include "vulkgraph/util/obj_loader.hh"
+#include "vulkgraph/scene/geometry/vertex_input.hh"
+#include "vulkgraph/util/import/obj_loader.hh"
 #include <cstddef>
 #include <map>
 #include <type_traits>
@@ -17,7 +17,7 @@ enum class VertexSemantic {
 };
 
 struct VertexImportDesc {
-  pipe::VertexInputDesc input{};
+  VertexInputDesc input{};
   std::map<uint32_t, VertexSemantic> attributes{};
 
   auto attribute(VertexSemantic semantic, uint32_t location)

@@ -155,7 +155,7 @@ private:
     for (uint32_t i = 0; i < MeasuredRuns; ++i) {
       timer().reset();
       runCpuVectorOps();
-      timer().update();
+      timer().sample();
       cpuSamples.push_back(timer().elapsedMilliseconds());
     }
 

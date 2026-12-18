@@ -100,13 +100,15 @@ private:
       -> const ShaderEditorFileState &;
   void setStatus(std::string msg, bool isError = false);
 
-  // shader desc helpers
-  [[nodiscard]] static auto findShader(pipe::GraphicsPipelineDesc &desc,
-                                       VkShaderStageFlagBits stage)
+  // shader helpers
+  [[nodiscard]] static auto
+  findShader(std::vector<pipe::GraphicsShaderStageDesc> &shaders,
+             VkShaderStageFlagBits stage)
       -> std::optional<std::reference_wrapper<pipe::GraphicsShaderStageDesc>>;
 
-  [[nodiscard]] static auto findShader(const pipe::GraphicsPipelineDesc &desc,
-                                       VkShaderStageFlagBits stage)
+  [[nodiscard]] static auto
+  findShader(const std::vector<pipe::GraphicsShaderStageDesc> &shaders,
+             VkShaderStageFlagBits stage)
       -> std::optional<
           std::reference_wrapper<const pipe::GraphicsShaderStageDesc>>;
 

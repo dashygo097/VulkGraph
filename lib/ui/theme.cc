@@ -175,8 +175,14 @@ void Theme::restore(const ThemeSnapshot &snapshot) {
 }
 
 auto Theme::snapshot() const noexcept -> ThemeSnapshot {
-  return {accent_,  rounding_, alpha_,      dark_,
-          density_, scale_,    text_scale_, control_borders_};
+  return {.accent = accent_,
+          .rounding = rounding_,
+          .alpha = alpha_,
+          .dark = dark_,
+          .density = density_,
+          .scale = scale_,
+          .textScale = text_scale_,
+          .controlBorders = control_borders_};
 }
 
 auto Theme::color(ThemeColor role, ThemeColorSpace target) const -> ImVec4 {

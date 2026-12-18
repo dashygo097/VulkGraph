@@ -8,8 +8,8 @@
 #include "vulkgraph/pipeline/descriptors/set.hh"
 #include "vulkgraph/pipeline/graphics_pipeline.hh"
 #include "vulkgraph/pipeline/targets/offscreen.hh"
-#include "vulkgraph/pipeline/vertex_input.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"
+#include "vulkgraph/scene/geometry/vertex_input.hh"
 #include <functional>
 #include <memory>
 #include <string>
@@ -58,13 +58,14 @@ struct RasterPassDesc {
 
   [[nodiscard]] static auto offscreen(std::string pipelineName,
                                       VkExtent2D extent, VkFormat colorFormat,
-                                      pipe::VertexInputDesc vertexInput)
+                                      scene::VertexInputDesc vertexInput)
       -> RasterPassDesc {
     RasterPassDesc desc{};
     desc.target =
         pipe::OffscreenTargetDesc::sampledColorOnly(extent, colorFormat);
-    desc.pipeline = pipe::GraphicsPipelineDesc::mesh(std::move(pipelineName),
-                                                     std::move(vertexInput));
+    desc.pipeline = pipe::GraphicsPipelineDesc::mesh(
+        std::move(pipelineName), std::move(vertexInput.bindings),
+        std::move(vertexInput.attributes));
     desc.pipeline.disableDepth();
     return desc;
   }
@@ -72,28 +73,29 @@ struct RasterPassDesc {
   [[nodiscard]] static auto offscreen(std::string pipelineName, uint32_t width,
                                       uint32_t height, VkFormat colorFormat,
                                       VkFormat depthFormat,
-                                      pipe::VertexInputDesc vertexInputDesc)
+                                      scene::VertexInputDesc vertexInputDesc)
       -> RasterPassDesc {
     RasterPassDesc desc{};
     desc.target = pipe::OffscreenTargetDesc::sampledColorDepth(
         {width, height}, colorFormat, depthFormat);
     desc.pipeline = pipe::GraphicsPipelineDesc::mesh(
-        std::move(pipelineName), std::move(vertexInputDesc));
+        std::move(pipelineName), std::move(vertexInputDesc.bindings),
+        std::move(vertexInputDesc.attributes));
     return desc;
   }
 
   [[nodiscard]] static auto
   offscreen(std::string pipelineName, VkExtent2D extent2D, VkFormat colorFormat,
-            VkFormat depthFormat, pipe::VertexInputDesc vertexInputDesc)
+            VkFormat depthFormat, scene::VertexInputDesc vertexInputDesc)
       -> RasterPassDesc {
-    return RasterPassDesc::offscreen(pipelineName, extent2D.width,
+    return RasterPassDesc::offscreen(std::move(pipelineName), extent2D.width,
                                      extent2D.height, colorFormat, depthFormat,
-                                     vertexInputDesc);
+                                     std::move(vertexInputDesc));
   }
 
   [[nodiscard]] static auto offscreen(std::string pipelineName,
                                       VkFormat colorFormat,
-                                      pipe::VertexInputDesc vertexInput)
+                                      scene::VertexInputDesc vertexInput)
       -> RasterPassDesc {
     auto desc = offscreen(std::move(pipelineName), VkExtent2D{}, colorFormat,
                           std::move(vertexInput));
@@ -103,7 +105,7 @@ struct RasterPassDesc {
 
   [[nodiscard]] static auto
   offscreen(std::string pipelineName, VkFormat colorFormat,
-            VkFormat depthFormat, pipe::VertexInputDesc vertexInput)
+            VkFormat depthFormat, scene::VertexInputDesc vertexInput)
       -> RasterPassDesc {
     auto desc = offscreen(std::move(pipelineName), VkExtent2D{}, colorFormat,
                           depthFormat, std::move(vertexInput));
@@ -113,7 +115,7 @@ struct RasterPassDesc {
 
   [[nodiscard]] static auto
   shadowMap(std::string pipelineName, uint32_t width, uint32_t height,
-            VkFormat depthFormat, pipe::VertexInputDesc vertexInputDesc,
+            VkFormat depthFormat, scene::VertexInputDesc vertexInputDesc,
             float depthBiasConstant = 1.25F, float depthBiasSlope = 1.75F,
             VkCullModeFlags shadowCullMode = VK_CULL_MODE_BACK_BIT,
             VkCompareOp compareOp = VK_COMPARE_OP_LESS) -> RasterPassDesc {
@@ -121,7 +123,8 @@ struct RasterPassDesc {
     desc.target =
         pipe::OffscreenTargetDesc::shadowMap({width, height}, depthFormat);
     desc.pipeline = pipe::GraphicsPipelineDesc::shadowMap(
-        std::move(pipelineName), std::move(vertexInputDesc), depthBiasConstant,
+        std::move(pipelineName), std::move(vertexInputDesc.bindings),
+        std::move(vertexInputDesc.attributes), depthBiasConstant,
         depthBiasSlope, shadowCullMode, compareOp);
     desc.clearDepth();
     return desc;
@@ -129,14 +132,14 @@ struct RasterPassDesc {
 
   [[nodiscard]] static auto
   shadowMap(std::string pipelineName, VkExtent2D extent2D, VkFormat depthFormat,
-            pipe::VertexInputDesc vertexInputDesc,
+            scene::VertexInputDesc vertexInputDesc,
             float depthBiasConstant = 1.25F, float depthBiasSlope = 1.75F,
             VkCullModeFlags shadowCullMode = VK_CULL_MODE_BACK_BIT,
             VkCompareOp compareOp = VK_COMPARE_OP_LESS) -> RasterPassDesc {
-    return RasterPassDesc::shadowMap(pipelineName, extent2D.width,
-                                     extent2D.height, depthFormat,
-                                     vertexInputDesc, depthBiasConstant,
-                                     depthBiasSlope, shadowCullMode, compareOp);
+    return RasterPassDesc::shadowMap(
+        std::move(pipelineName), extent2D.width, extent2D.height, depthFormat,
+        std::move(vertexInputDesc), depthBiasConstant, depthBiasSlope,
+        shadowCullMode, compareOp);
   }
 };
 

@@ -63,8 +63,8 @@ public:
 
   [[nodiscard]] auto collect() -> ProfileReport;
   [[nodiscard]] auto enabled() const noexcept -> bool { return enabled_; }
-  [[nodiscard]] auto desc() const noexcept -> const ProfilerDesc & {
-    return desc_;
+  [[nodiscard]] auto logReport() const noexcept -> bool {
+    return desc_.logReport;
   }
 
 private:

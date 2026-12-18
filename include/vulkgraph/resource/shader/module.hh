@@ -1,7 +1,8 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/util/compiler.hh"
+#include "vulkgraph/util/shader/glsl.hh"
+#include "vulkgraph/util/shader/slang.hh"
 #include <filesystem>
 
 namespace vulkgraph::res {
@@ -167,10 +168,6 @@ public:
   void create();
   void destroy();
   void update(const ShaderModuleDesc &desc);
-
-  [[nodiscard]] auto desc() const noexcept -> const ShaderModuleDesc & {
-    return desc_;
-  }
 
   [[nodiscard]] auto module() const noexcept -> VkShaderModule {
     return vk_module_;

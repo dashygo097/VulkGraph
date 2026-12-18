@@ -1,6 +1,6 @@
 #include "vulkgraph/resource/shader/module.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/io.hh"
+#include "vulkgraph/util/io/io.hh"
 #include <exception>
 #include <utility>
 
@@ -66,7 +66,7 @@ auto ShaderModule::loadSpirv() const -> std::vector<uint32_t> {
     }
 
   case ShaderModuleSourceKind::Glsl: {
-    auto result = util::ShaderCompiler::compileGlsl(desc_.glslCompile);
+    auto result = util::GlslCompiler::compile(desc_.glslCompile);
 
     if (!result) {
       VULKGRAPH_RES_ERROR("Shader compilation failed '{}': {}",
@@ -78,7 +78,7 @@ auto ShaderModule::loadSpirv() const -> std::vector<uint32_t> {
   }
 
   case ShaderModuleSourceKind::Slang: {
-    auto result = util::ShaderCompiler::compileSlang(desc_.slangCompile);
+    auto result = util::SlangCompiler::compile(desc_.slangCompile);
 
     if (!result) {
       VULKGRAPH_RES_ERROR("Slang compilation failed '{}': {}",

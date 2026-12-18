@@ -2,7 +2,7 @@
 
 #include "vulkgraph/exec/profiler.hh"
 #include "vulkgraph/ui/components/ui_component.hh"
-#include "vulkgraph/util/timer.hh"
+#include "vulkgraph/util/time/timer.hh"
 #include <array>
 #include <chrono>
 #include <cstdint>

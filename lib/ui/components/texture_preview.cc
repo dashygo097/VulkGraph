@@ -131,49 +131,47 @@ TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
 TexturePreview::~TexturePreview() { pipeline_.destroy(); }
 
 auto TexturePreview::image() const -> std::optional<Image> {
-  Image result{};
+  std::optional<std::reference_wrapper<const res::Texture>> texture;
   if (selection_.type == SelectionType::Texture) {
-    const auto texture = scene_.findTexture(selection_.name);
-    if (!texture || !texture->get().valid()) {
-      return std::nullopt;
+    if (const auto selected = scene_.findTexture(selection_.name)) {
+      texture = selected->get();
     }
-    const auto &value = texture->get();
-    const auto &desc = value.desc();
-    if (!desc.useDefaultView && desc.view.image != value.image()) {
-      return std::nullopt;
-    }
-    result.image = desc.image;
-    result.image.width = value.width();
-    result.image.height = value.height();
-    result.layout = value.layout();
-    result.view = desc.view;
-    if (desc.useDefaultView) {
-      result.view = {};
-      result.view.image = value.image();
-      result.view.format = desc.image.format;
-      result.view.viewType = desc.image.defaultViewType;
-      result.view.aspectMask = desc.image.aspectMask;
-      result.view.levelCount = desc.image.mipLevels;
-      result.view.layerCount = desc.image.arrayLayers;
-    }
-    result.cubemap = result.view.viewType == VK_IMAGE_VIEW_TYPE_CUBE ||
-                     result.view.viewType == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
   } else if (selection_.type == SelectionType::Cubemap) {
-    const auto cubemap = scene_.findCubemap(selection_.name);
-    if (!cubemap || !cubemap->get().valid()) {
-      return std::nullopt;
+    if (const auto selected = scene_.findCubemap(selection_.name)) {
+      texture = selected->get();
     }
-    const auto &value = cubemap->get();
-    result.image = res::ImageDesc::sampled2D(value.width(), value.height(),
-                                             value.desc().format);
-    result.image.arrayLayers = 6;
-    result.view =
-        res::ImageViewDesc::cubemap(value.image(), value.desc().format);
-    result.layout = value.layout();
-    result.cubemap = true;
-  } else {
+  }
+  if (!texture || !texture->get().valid()) {
     return std::nullopt;
   }
+
+  const auto &value = texture->get();
+  const auto &image = value.imageResource();
+  const auto &view = value.viewResource();
+  const auto range = view.range();
+
+  Image result{};
+  result.image.width = image.width();
+  result.image.height = image.height();
+  result.image.mipLevels = image.mipLevels();
+  result.image.arrayLayers = image.arrayLayers();
+  result.image.type = image.type();
+  result.image.format = image.format();
+  result.image.tiling = image.tiling();
+  result.image.usage = image.usage();
+  result.image.samples = image.samples();
+  result.layout = image.layout();
+  result.view.image = view.image();
+  result.view.format = view.format();
+  result.view.viewType = view.type();
+  result.view.aspectMask = range.aspectMask;
+  result.view.baseMipLevel = range.baseMipLevel;
+  result.view.levelCount = range.levelCount;
+  result.view.baseArrayLayer = range.baseArrayLayer;
+  result.view.layerCount = range.layerCount;
+  result.view.components = view.components();
+  result.cubemap = view.type() == VK_IMAGE_VIEW_TYPE_CUBE ||
+                   view.type() == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
   if (result.view.baseMipLevel >= result.image.mipLevels ||
       result.view.baseArrayLayer >= result.image.arrayLayers) {
     return std::nullopt;
@@ -256,19 +254,17 @@ auto TexturePreview::validate(const Image &value) const -> std::string_view {
 }
 
 void TexturePreview::createPipeline() {
-  pipe::VertexInputDesc input{};
-  input.binding<ImDrawVert>(0)
-      .attribute(0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos))
-      .attribute(1, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv))
-      .attribute(2, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col));
-
   auto fragment = res::ShaderModuleDesc::fragmentGlslSource(
       shaders::ui_frag, "ui.frag (preview)");
   fragment.glslCompile.macros.emplace_back("VULKGRAPH_UI_PREVIEW", "1");
 
   auto desc =
       pipe::GraphicsPipelineDesc::fullscreen("Inspector preview")
-          .vertexInputDesc(std::move(input))
+          .vertexInput(
+              {{0, sizeof(ImDrawVert), VK_VERTEX_INPUT_RATE_VERTEX}},
+              {{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos)},
+               {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv)},
+               {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col)}})
           .vertexShader(res::ShaderModuleDesc::vertexGlslSource(
               shaders::ui_vert, "ui.vert"))
           .fragmentShader(std::move(fragment))
@@ -507,20 +503,7 @@ void TexturePreview::draw(const Image &value, ImVec2 available,
     frame.stale = false;
   }
   auto &imageView = frame.views[slot];
-  const auto &previous = imageView.desc();
-  if (imageView.imageView() == VK_NULL_HANDLE || previous.image != view.image ||
-      previous.format != view.format || previous.viewType != view.viewType ||
-      previous.baseMipLevel != view.baseMipLevel ||
-      previous.levelCount != view.levelCount ||
-      previous.baseArrayLayer != view.baseArrayLayer ||
-      previous.layerCount != view.layerCount ||
-      previous.aspectMask != view.aspectMask ||
-      previous.components.r != view.components.r ||
-      previous.components.g != view.components.g ||
-      previous.components.b != view.components.b ||
-      previous.components.a != view.components.a) {
-    imageView.update(view);
-  }
+  imageView.update(view);
   const auto &sampler =
       linear_ && (value.features &
                   VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
@@ -611,7 +594,7 @@ auto TexturePreview::canPreview(const pipe::Attachment &attachment) -> bool {
        info.imageLayout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)) {
     return false;
   }
-  const auto format = static_cast<vk::Format>(attachment.desc().format);
+  const auto format = static_cast<vk::Format>(attachment.format());
   const std::string_view type = vk::componentNumericFormat(format, 0);
   return type == "UNORM" || type == "SNORM" || type == "SRGB" ||
          type == "SFLOAT" || type == "UFLOAT";
@@ -633,7 +616,7 @@ void TexturePreview::draw(const pipe::Attachment &attachment, ImVec2 position,
   imageSet.texture(0, attachment);
   imageSet.flush();
 
-  const auto format = static_cast<vk::Format>(attachment.desc().format);
+  const auto format = static_cast<vk::Format>(attachment.format());
   const std::string_view type = vk::componentNumericFormat(format, 0);
   DisplayUBO parameters{};
   parameters.channel = 1;

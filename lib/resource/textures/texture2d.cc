@@ -1,7 +1,7 @@
 #include "vulkgraph/resource/textures/texture2d.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/resource/buffer.hh"
-#include "vulkgraph/util/image_loader.hh"
+#include "vulkgraph/util/import/image_loader.hh"
 #include <array>
 
 namespace vulkgraph::res {
@@ -100,7 +100,6 @@ void Texture2D::upload(const std::optional<ImageViewDesc> &view) {
 
 void Texture2D::barrier(const Image &image, VkCommandBuffer commands,
                         VkImageLayout source, VkImageLayout target) const {
-  const auto &desc = image.desc();
   VkImageUsageFlags usage = 0;
   VkAccessFlags access = 0;
   VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
@@ -145,7 +144,7 @@ void Texture2D::barrier(const Image &image, VkCommandBuffer commands,
     VULKGRAPH_RES_ERROR("Unsupported Texture2D layout: {}",
                         static_cast<int>(target));
   }
-  if ((desc.usage & usage) == 0) {
+  if ((image.usage() & usage) == 0) {
     VULKGRAPH_RES_ERROR("Texture2D usage does not support layout {}",
                         static_cast<int>(target));
   }
@@ -171,7 +170,7 @@ void Texture2D::barrier(const Image &image, VkCommandBuffer commands,
   barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
   barrier.image = image.image();
-  barrier.subresourceRange = {desc.aspectMask, 0, desc.mipLevels, 0, 1};
+  barrier.subresourceRange = {image.aspects(), 0, image.mipLevels(), 0, 1};
 
   VkPipelineStageFlags sourceStage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
   if (source == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) {

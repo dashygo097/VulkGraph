@@ -28,13 +28,13 @@ struct ImageViewDesc {
   [[nodiscard]] static auto fromImage(const Image &image) -> ImageViewDesc {
     ImageViewDesc desc{};
     desc.image = image.image();
-    desc.format = image.desc().format;
-    desc.viewType = image.desc().defaultViewType;
-    desc.aspectMask = image.desc().aspectMask;
+    desc.format = image.format();
+    desc.viewType = image.viewType();
+    desc.aspectMask = image.aspects();
     desc.baseMipLevel = 0;
-    desc.levelCount = image.desc().mipLevels;
+    desc.levelCount = image.mipLevels();
     desc.baseArrayLayer = 0;
-    desc.layerCount = image.desc().arrayLayers;
+    desc.layerCount = image.arrayLayers();
     return desc;
   }
 
@@ -95,8 +95,19 @@ public:
   void destroy();
   void update(const ImageViewDesc &desc);
 
-  [[nodiscard]] auto desc() const noexcept -> const ImageViewDesc & {
-    return desc_;
+  [[nodiscard]] auto image() const noexcept -> VkImage { return desc_.image; }
+  [[nodiscard]] auto format() const noexcept -> VkFormat {
+    return desc_.format;
+  }
+  [[nodiscard]] auto type() const noexcept -> VkImageViewType {
+    return desc_.viewType;
+  }
+  [[nodiscard]] auto range() const noexcept -> VkImageSubresourceRange {
+    return {desc_.aspectMask, desc_.baseMipLevel, desc_.levelCount,
+            desc_.baseArrayLayer, desc_.layerCount};
+  }
+  [[nodiscard]] auto components() const noexcept -> VkComponentMapping {
+    return desc_.components;
   }
 
   [[nodiscard]] auto imageView() const noexcept -> VkImageView {

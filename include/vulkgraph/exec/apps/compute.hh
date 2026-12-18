@@ -2,7 +2,7 @@
 
 #include "vulkgraph/exec/engines/compute.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/asset.hh"
+#include "vulkgraph/util/io/asset.hh"
 #include <cstdint>
 #include <filesystem>
 #include <memory>

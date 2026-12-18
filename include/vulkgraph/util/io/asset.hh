@@ -7,11 +7,6 @@
 
 namespace vulkgraph::util {
 
-enum class AssetRootKind {
-  App,
-  User,
-};
-
 struct AssetDesc {
   std::string appRoot{"assets"};
   std::string userRoot{"."};
@@ -30,8 +25,12 @@ public:
 
   void update(const AssetDesc &desc);
 
-  [[nodiscard]] auto desc() const noexcept -> const AssetDesc & {
-    return desc_;
+  [[nodiscard]] auto appRoot() const noexcept -> const std::filesystem::path & {
+    return app_root_;
+  }
+  [[nodiscard]] auto userRoot() const noexcept
+      -> const std::filesystem::path & {
+    return user_root_;
   }
 
   [[nodiscard]] auto resolve(std::string_view logicalPath) const
@@ -55,7 +54,8 @@ public:
 
 private:
   // components
-  AssetDesc desc_{};
+  std::filesystem::path app_root_{"assets"};
+  std::filesystem::path user_root_{"."};
 
   // helpers
   [[nodiscard]] static auto startsWith(std::string_view value,
@@ -64,9 +64,6 @@ private:
 
   [[nodiscard]] static auto
   isSafeRelativePath(const std::filesystem::path &path) noexcept -> bool;
-
-  [[nodiscard]] auto rootPath(AssetRootKind kind) const
-      -> std::filesystem::path;
 
   [[nodiscard]] auto resolveFromRoot(const std::filesystem::path &root,
                                      std::string_view relativePath) const

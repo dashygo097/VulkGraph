@@ -1,7 +1,7 @@
 #pragma once
 
 #include "vulkgraph/ui/components/ui_component.hh"
-#include "vulkgraph/util/asset.hh"
+#include "vulkgraph/util/io/asset.hh"
 #include <filesystem>
 #include <optional>
 #include <string>

@@ -1,6 +1,6 @@
-#include "vulkgraph/util/asset.hh"
+#include "vulkgraph/util/io/asset.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/runtime_path.hh"
+#include "vulkgraph/util/io/runtime_path.hh"
 #include <fstream>
 #include <sstream>
 #include <utility>
@@ -12,19 +12,17 @@ void AssetSystem::update(const AssetDesc &desc) {
     VULKGRAPH_UTIL_ERROR("Invalid asset descriptor");
   }
 
-  auto resolved = desc;
-  const auto appRoot = std::filesystem::path(desc.appRoot);
+  std::filesystem::path appRoot(desc.appRoot);
   if (appRoot.is_relative()) {
-    resolved.appRoot = (executableDir() / appRoot).lexically_normal().string();
+    appRoot = executableDir() / appRoot;
   }
-  desc_ = std::move(resolved);
+  auto resolvedAppRoot = appRoot.lexically_normal();
+  auto resolvedUserRoot = std::filesystem::path(desc.userRoot).lexically_normal();
+  app_root_ = std::move(resolvedAppRoot);
+  user_root_ = std::move(resolvedUserRoot);
 
-  VULKGRAPH_UTIL_DEBUG(
-      "Asset app root: {}",
-      std::filesystem::path(desc_.appRoot).lexically_normal().string());
-  VULKGRAPH_UTIL_DEBUG(
-      "Asset user root: {}",
-      std::filesystem::path(desc_.userRoot).lexically_normal().string());
+  VULKGRAPH_UTIL_DEBUG("Asset app root: {}", app_root_.string());
+  VULKGRAPH_UTIL_DEBUG("Asset user root: {}", user_root_.string());
 }
 
 auto AssetSystem::resolve(std::string_view logicalPath) const
@@ -43,11 +41,11 @@ auto AssetSystem::tryResolve(std::string_view logicalPath) const
   auto raw = std::string(logicalPath);
 
   if (startsWith(raw, "app://")) {
-    return resolveFromRoot(rootPath(AssetRootKind::App), raw.substr(6));
+    return resolveFromRoot(app_root_, raw.substr(6));
   }
 
   if (startsWith(raw, "user://")) {
-    return resolveFromRoot(rootPath(AssetRootKind::User), raw.substr(7));
+    return resolveFromRoot(user_root_, raw.substr(7));
   }
 
   auto path = std::filesystem::path(raw);
@@ -62,7 +60,7 @@ auto AssetSystem::tryResolve(std::string_view logicalPath) const
     return std::nullopt;
   }
 
-  if (auto app = resolveFromRoot(rootPath(AssetRootKind::App), raw)) {
+  if (auto app = resolveFromRoot(app_root_, raw)) {
     return app;
   }
 
@@ -101,17 +99,6 @@ auto AssetSystem::isSafeRelativePath(const std::filesystem::path &path) noexcept
   }
 
   return true;
-}
-
-auto AssetSystem::rootPath(AssetRootKind kind) const -> std::filesystem::path {
-  switch (kind) {
-  case AssetRootKind::App:
-    return std::filesystem::path(desc_.appRoot).lexically_normal();
-  case AssetRootKind::User:
-    return std::filesystem::path(desc_.userRoot).lexically_normal();
-  }
-
-  return std::filesystem::path(desc_.userRoot).lexically_normal();
 }
 
 auto AssetSystem::resolveFromRoot(const std::filesystem::path &root,

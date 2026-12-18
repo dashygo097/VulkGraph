@@ -1,7 +1,7 @@
 #pragma once
 
-#include "vulkgraph/pipeline/vertex_input.hh"
 #include "vulkgraph/scene/geometry/vertex_import.hh"
+#include "vulkgraph/scene/geometry/vertex_input.hh"
 #include <cstddef>
 #include <glm/glm.hpp>
 
@@ -11,8 +11,8 @@ struct GeometryVBO {
   glm::vec3 pos{};
 
   [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<GeometryVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(GeometryVBO, pos),
                    binding);
@@ -29,8 +29,8 @@ struct Shaped2DVBO {
   glm::vec3 color{};
 
   [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<Shaped2DVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped2DVBO, pos),
                    binding);
@@ -38,8 +38,8 @@ struct Shaped2DVBO {
   }
 
   [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<Shaped2DVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32_SFLOAT, offsetof(Shaped2DVBO, pos),
                    binding);
@@ -59,8 +59,8 @@ struct Shaped3DVBO {
   glm::vec3 color{};
 
   [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<Shaped3DVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, pos),
                    binding);
@@ -68,8 +68,8 @@ struct Shaped3DVBO {
   }
 
   [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<Shaped3DVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, pos),
                    binding);
@@ -89,8 +89,8 @@ struct SurfaceVBO {
   glm::vec3 normal{};
 
   [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<SurfaceVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SurfaceVBO, pos),
                    binding);
@@ -98,7 +98,7 @@ struct SurfaceVBO {
   }
 
   [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
+      -> VertexInputDesc {
     auto desc = positionInputDesc(binding);
     desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(SurfaceVBO, normal),
                    binding);
@@ -117,8 +117,8 @@ struct TexturedSurfaceVBO {
   glm::vec2 texCoord{};
 
   [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<TexturedSurfaceVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT,
                    offsetof(TexturedSurfaceVBO, pos), binding);
@@ -126,8 +126,8 @@ struct TexturedSurfaceVBO {
   }
 
   [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> pipe::VertexInputDesc {
-    pipe::VertexInputDesc desc{};
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
     desc.binding<TexturedSurfaceVBO>(binding);
     desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT,
                    offsetof(TexturedSurfaceVBO, pos), binding);

@@ -153,7 +153,7 @@ auto RenderEngine::beginFrame(
   if (submittedFrame) {
     completed_profile_.cpuSamples.push_back(
         {.name = "Record", .milliseconds = recordMs});
-    if (profiler().desc().logReport) {
+    if (profiler().logReport()) {
       for (const auto &sample : completed_profile_.gpuSamples) {
         VULKGRAPH_EXEC_TRACE("GPU {}: {:.6f} ms", sample.name,
                              sample.milliseconds);

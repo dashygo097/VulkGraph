@@ -23,10 +23,10 @@ public:
     return hasImage() ? image_.height() : 0;
   }
   [[nodiscard]] auto format() const noexcept -> VkFormat {
-    return image_.desc().format;
+    return image_.format();
   }
   [[nodiscard]] auto usage() const noexcept -> VkImageUsageFlags {
-    return image_.desc().usage;
+    return image_.usage();
   }
   [[nodiscard]] auto layout() const noexcept -> VkImageLayout {
     return image_.layout();
@@ -36,6 +36,12 @@ public:
   }
   [[nodiscard]] auto imageView() const noexcept -> VkImageView {
     return image_view_.imageView();
+  }
+  [[nodiscard]] auto imageResource() const noexcept -> const Image & {
+    return image_;
+  }
+  [[nodiscard]] auto viewResource() const noexcept -> const ImageView & {
+    return image_view_;
   }
   [[nodiscard]] auto hasImage() const noexcept -> bool {
     return image_.isValid();

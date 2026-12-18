@@ -1,4 +1,4 @@
-#include "vulkgraph/util/input_tracer.hh"
+#include "vulkgraph/util/input/input_tracer.hh"
 #include <algorithm>
 
 namespace vulkgraph::util {

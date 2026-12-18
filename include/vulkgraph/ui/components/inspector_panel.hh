@@ -7,7 +7,7 @@
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/ui/components/ui_component.hh"
 #include "vulkgraph/ui/selection.hh"
-#include "vulkgraph/util/asset.hh"
+#include "vulkgraph/util/io/asset.hh"
 #include <cstdint>
 #include <memory>
 #include <optional>

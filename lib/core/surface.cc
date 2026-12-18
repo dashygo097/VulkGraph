@@ -14,6 +14,7 @@
 #endif
 
 namespace vulkgraph::core {
+
 Surface::Surface(const Instance &instance, const Window &window)
     : instance_(instance) {
   if (!instance_.hasExtension(VK_KHR_SURFACE_EXTENSION_NAME)) {

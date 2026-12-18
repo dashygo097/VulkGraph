@@ -43,14 +43,13 @@ auto InspectorPanel::relativePath(std::string_view path) const -> std::string {
     return {};
   }
   const std::filesystem::path source{path};
-  const auto &assets = asset_system_.desc();
   const auto appPath =
-      source.lexically_relative(std::filesystem::path(assets.appRoot));
+      source.lexically_relative(asset_system_.appRoot());
   if (!appPath.empty() && *appPath.begin() != "..") {
     return appPath.generic_string();
   }
   const auto userPath =
-      source.lexically_relative(std::filesystem::path(assets.userRoot));
+      source.lexically_relative(asset_system_.userRoot());
   if (!userPath.empty() && *userPath.begin() != "..") {
     return userPath.generic_string();
   }
@@ -183,14 +182,13 @@ void InspectorPanel::renderResource() {
     }
 
     const auto &value = texture->get();
-    const auto &desc = value.desc();
-    const auto source = relativePath(desc.filePath);
+    const auto source = relativePath(value.filePath());
     if (beginPropertyTable("##texture_summary")) {
       propertyRow("State", value.valid() ? "Valid" : "Invalid");
       propertyRow("Size", std::to_string(value.width()) + " x " +
                               std::to_string(value.height()));
       propertyRow("Format",
-                  vk::to_string(static_cast<vk::Format>(desc.image.format)));
+                  vk::to_string(static_cast<vk::Format>(value.format())));
       propertyRow("Source", source.empty() ? "No file" : source);
       ImGui::EndTable();
     }
@@ -219,13 +217,12 @@ void InspectorPanel::renderResource() {
     }
 
     const auto &value = cubemap->get();
-    const auto &desc = value.desc();
     if (beginPropertyTable("##cubemap_summary")) {
       propertyRow("State", value.valid() ? "Valid" : "Invalid");
       propertyRow("Face size", std::to_string(value.width()) + " x " +
                                    std::to_string(value.height()));
       propertyRow("Format",
-                  vk::to_string(static_cast<vk::Format>(desc.format)));
+                  vk::to_string(static_cast<vk::Format>(value.format())));
       ImGui::EndTable();
     }
     if (ImGui::CollapsingHeader("Preview", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -238,7 +235,7 @@ void InspectorPanel::renderResource() {
       constexpr std::array<std::string_view, 6> faces{"+X", "-X", "+Y",
                                                       "-Y", "+Z", "-Z"};
       for (size_t index = 0; index < faces.size(); ++index) {
-        const auto path = relativePath(desc.facePaths[index]);
+        const auto path = relativePath(value.facePaths()[index]);
         propertyRow(faces[index], path.empty() ? "None" : path);
       }
       ImGui::EndTable();
@@ -287,7 +284,7 @@ void InspectorPanel::renderSelectedPass() {
 
   if (beginPropertyTable("##pass_summary")) {
     if (pipeline) {
-      const std::string_view name = pipeline->get().desc().name;
+      const std::string_view name = pipeline->get().name();
       propertyRow("Pipeline", name.empty() ? "<unnamed>" : name);
     } else {
       propertyRow("Pipeline", entry.pipeline ? "Unavailable" : "None");
@@ -309,12 +306,12 @@ void InspectorPanel::renderSelectedPass() {
                                 std::to_string(extent.height));
       propertyRow("Color format", attachments.hasColor()
                                       ? vk::to_string(static_cast<vk::Format>(
-                                            attachments.color().desc().format))
+                                            attachments.color().format()))
                                       : "None");
       propertyRow("Depth/stencil format",
                   attachments.hasDepthStencil()
                       ? vk::to_string(static_cast<vk::Format>(
-                            attachments.depthStencil().desc().format))
+                            attachments.depthStencil().format()))
                       : "None");
       ImGui::EndTable();
     }
@@ -394,13 +391,13 @@ void InspectorPanel::renderSelectedPass() {
       ImGui::SeparatorText("Attachments");
       if (beginPropertyTable("##target_advanced")) {
         if (attachments.hasColor()) {
-          const bool sampled = (attachments.color().desc().usage &
+          const bool sampled = (attachments.color().usage() &
                                 VK_IMAGE_USAGE_SAMPLED_BIT) != 0;
           propertyRow("Color sampled", sampled ? "Yes" : "No");
         }
         if (attachments.hasDepthStencil()) {
           const bool retained =
-              attachments.depthStencil().desc().outputStoreOp() ==
+              attachments.depthStencil().storeOp() ==
               VK_ATTACHMENT_STORE_OP_STORE;
           propertyRow("Depth/stencil retained", retained ? "Yes" : "No");
         }

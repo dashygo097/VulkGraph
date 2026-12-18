@@ -94,10 +94,6 @@ public:
   void destroy();
   auto update(const ComputePipelineDesc &desc) -> bool;
 
-  [[nodiscard]] auto desc() const noexcept -> const ComputePipelineDesc & {
-    return desc_;
-  }
-
   [[nodiscard]] auto shaderModule() const noexcept
       -> const std::unique_ptr<res::ShaderModule> & {
     return shader_module_;
@@ -131,7 +127,6 @@ private:
   const core::Device &device_;
 
   // components
-  ComputePipelineDesc desc_{};
   std::unique_ptr<res::ShaderModule> shader_module_{};
   std::shared_ptr<const Version> version_{};
 

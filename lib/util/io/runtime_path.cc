@@ -1,4 +1,4 @@
-#include "vulkgraph/util/runtime_path.hh"
+#include "vulkgraph/util/io/runtime_path.hh"
 
 #include <string>
 #include <system_error>
@@ -6,14 +6,17 @@
 #if defined(__APPLE__)
 #include <cstring>
 #include <mach-o/dyld.h>
+
 #elif defined(__linux__)
 #include <unistd.h>
 #include <vector>
+
 #elif defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+
 #endif
 
 namespace {

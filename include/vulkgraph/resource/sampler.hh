@@ -94,10 +94,6 @@ public:
   void destroy();
   void update(const SamplerDesc &desc);
 
-  [[nodiscard]] auto desc() const noexcept -> const SamplerDesc & {
-    return desc_;
-  }
-
   [[nodiscard]] auto sampler() const noexcept -> VkSampler {
     return vk_sampler_;
   }

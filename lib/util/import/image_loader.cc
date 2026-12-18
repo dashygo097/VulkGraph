@@ -1,5 +1,5 @@
 #define STB_IMAGE_IMPLEMENTATION
-#include "vulkgraph/util/image_loader.hh"
+#include "vulkgraph/util/import/image_loader.hh"
 #include "vulkgraph/logger.hh"
 #include <limits>
 #include <memory>

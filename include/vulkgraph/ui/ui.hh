@@ -20,9 +20,10 @@
 #include "vulkgraph/ui/components/viewport_panel.hh"
 #include "vulkgraph/ui/selection.hh"
 #include "vulkgraph/ui/theme.hh"
-#include "vulkgraph/util/asset.hh"
-#include "vulkgraph/util/input_tracer.hh"
-#include "vulkgraph/util/timer.hh"
+#include "vulkgraph/util/input/input_tracer.hh"
+#include "vulkgraph/util/io/asset.hh"
+#include "vulkgraph/util/serialization/snapshot.hh"
+#include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -31,7 +32,7 @@
 
 namespace vulkgraph::ui {
 
-enum LayoutMode {
+enum LayoutMode : int {
   FullScreen,
   Standard,
 };
@@ -48,7 +49,7 @@ struct UiDesc {
   }
 };
 
-struct UiSnapshot {
+struct UiSnapshot : util::Snapshot<UiSnapshot> {
   LayoutMode layoutMode{LayoutMode::Standard};
   ThemeSnapshot theme{};
   bool viewportFlipY{false};
@@ -200,3 +201,8 @@ private:
 };
 
 } // namespace vulkgraph::ui
+
+VULKGRAPH_SNAPSHOT_FIELDS(vulkgraph::ui::UiSnapshot,
+                          VULKGRAPH_SNAPSHOT_FIELD(layoutMode),
+                          VULKGRAPH_SNAPSHOT_FIELD(viewportFlipY),
+                          VULKGRAPH_SNAPSHOT_FIELD(theme));

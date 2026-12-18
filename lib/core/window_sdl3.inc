@@ -60,8 +60,8 @@ auto Window::snapshot() const -> WindowSnapshot {
   if (!SDL_GetWindowSize(&nativeWindow(), &width, &height)) {
     VULKGRAPH_CORE_ERROR("Failed to query SDL window size: {}", SDL_GetError());
   }
-  return {static_cast<uint32_t>(std::max(width, 0)),
-          static_cast<uint32_t>(std::max(height, 0))};
+  return {.width = static_cast<uint32_t>(std::max(width, 0)),
+          .height = static_cast<uint32_t>(std::max(height, 0))};
 }
 
 auto Window::shouldClose() const -> bool {

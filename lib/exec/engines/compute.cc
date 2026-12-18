@@ -115,7 +115,7 @@ auto ComputeEngine::execute(bool capture) -> ProfileReport {
     double recordMs = 0.0;
     if (capture) {
       profiler_->endScope(executor_->commandBuffer());
-      timer_->update();
+      timer_->sample();
       recordMs = timer_->elapsedMilliseconds();
       timer_->reset();
     }
@@ -123,7 +123,7 @@ auto ComputeEngine::execute(bool capture) -> ProfileReport {
     executor_->submitAndWait();
     double submitWaitMs = 0.0;
     if (capture) {
-      timer_->update();
+      timer_->sample();
       submitWaitMs = timer_->elapsedMilliseconds();
     }
 

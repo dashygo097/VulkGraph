@@ -89,14 +89,37 @@ public:
   void destroy();
   void update(const ImageDesc &desc);
 
-  [[nodiscard]] auto desc() const noexcept -> const ImageDesc & {
-    return desc_;
-  }
   [[nodiscard]] auto width() const noexcept -> uint32_t { return desc_.width; }
   [[nodiscard]] auto height() const noexcept -> uint32_t {
     return desc_.height;
   }
   [[nodiscard]] auto depth() const noexcept -> uint32_t { return desc_.depth; }
+
+  [[nodiscard]] auto format() const noexcept -> VkFormat {
+    return desc_.format;
+  }
+  [[nodiscard]] auto type() const noexcept -> VkImageType { return desc_.type; }
+  [[nodiscard]] auto tiling() const noexcept -> VkImageTiling {
+    return desc_.tiling;
+  }
+  [[nodiscard]] auto usage() const noexcept -> VkImageUsageFlags {
+    return desc_.usage;
+  }
+  [[nodiscard]] auto samples() const noexcept -> VkSampleCountFlagBits {
+    return desc_.samples;
+  }
+  [[nodiscard]] auto aspects() const noexcept -> VkImageAspectFlags {
+    return desc_.aspectMask;
+  }
+  [[nodiscard]] auto viewType() const noexcept -> VkImageViewType {
+    return desc_.defaultViewType;
+  }
+  [[nodiscard]] auto mipLevels() const noexcept -> uint32_t {
+    return desc_.mipLevels;
+  }
+  [[nodiscard]] auto arrayLayers() const noexcept -> uint32_t {
+    return desc_.arrayLayers;
+  }
 
   [[nodiscard]] auto layout() const noexcept -> VkImageLayout {
     return layout_;

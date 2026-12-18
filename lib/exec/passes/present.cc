@@ -83,7 +83,7 @@ void PresentPass::destroy() noexcept {
 }
 
 void PresentPass::resize(VkExtent2D) {
-  if (pipeline_.desc().colorFormats.front() != target_.format()) {
+  if (pipeline_.colorFormats().front() != target_.format()) {
     create();
   }
 }

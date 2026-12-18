@@ -1,5 +1,6 @@
 #include "vulkgraph/scene/camera.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/util/input/key.hh"
 #include <algorithm>
 #include <cmath>
 
@@ -99,7 +100,8 @@ void Camera::track() {
     return;
   }
 
-  const float distance = state_.movementSpeed * timer_.deltaTime();
+  const float distance =
+      state_.movementSpeed * std::min(timer_.deltaTime(), MAX_MOVEMENT_DELTA);
   const bool forward =
       input_.isKeyDown(util::key::w) || input_.isKeyDown(util::key::up);
   const bool backward =

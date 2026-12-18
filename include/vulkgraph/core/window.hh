@@ -1,5 +1,6 @@
 #pragma once
 
+#include "vulkgraph/util/serialization/snapshot.hh"
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -52,7 +53,7 @@ struct WindowDesc {
   }
 };
 
-struct WindowSnapshot {
+struct WindowSnapshot : util::Snapshot<WindowSnapshot> {
   uint32_t width{0};
   uint32_t height{0};
 
@@ -142,3 +143,7 @@ private:
 };
 
 } // namespace vulkgraph::core
+
+VULKGRAPH_SNAPSHOT_FIELDS(vulkgraph::core::WindowSnapshot,
+                          VULKGRAPH_SNAPSHOT_FIELD(width),
+                          VULKGRAPH_SNAPSHOT_FIELD(height));

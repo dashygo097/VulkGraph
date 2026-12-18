@@ -65,7 +65,7 @@ auto DescriptorSet::texture(uint32_t binding, const res::Cubemap &cubemap)
 
 auto DescriptorSet::texture(uint32_t binding, const Attachment &attachment)
     -> DescriptorSet & {
-  if ((attachment.desc().usage & VK_IMAGE_USAGE_SAMPLED_BIT) == 0) {
+  if ((attachment.usage() & VK_IMAGE_USAGE_SAMPLED_BIT) == 0) {
     VULKGRAPH_PIPE_ERROR(
         "Descriptor set binding {}: attachment requires SAMPLED usage",
         binding);
@@ -146,7 +146,7 @@ void DescriptorSet::create() {
   if (!pool_.valid()) {
     VULKGRAPH_PIPE_ERROR("Descriptor set allocation requires a valid pool");
   }
-  if ((pool_.desc().flags &
+  if ((pool_.flags() &
        VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT) == 0) {
     VULKGRAPH_PIPE_ERROR(
         "Descriptor pool must support freeing individual sets");

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "vulkgraph/util/serialization/snapshot.hh"
 #include <cstdint>
 
 struct ImGuiStyle;
@@ -47,7 +48,7 @@ struct ThemeDesc {
   [[nodiscard]] auto isValid() const noexcept -> bool;
 };
 
-struct ThemeSnapshot {
+struct ThemeSnapshot : util::Snapshot<ThemeSnapshot> {
   ThemeAccent accent{ThemeAccent::Red};
   float rounding{3.0f};
   float alpha{1.0f};
@@ -89,3 +90,10 @@ private:
 };
 
 } // namespace vulkgraph::ui
+
+VULKGRAPH_SNAPSHOT_FIELDS(
+    vulkgraph::ui::ThemeSnapshot, VULKGRAPH_SNAPSHOT_FIELD(accent),
+    VULKGRAPH_SNAPSHOT_FIELD(rounding), VULKGRAPH_SNAPSHOT_FIELD(alpha),
+    VULKGRAPH_SNAPSHOT_FIELD(dark), VULKGRAPH_SNAPSHOT_FIELD(density),
+    VULKGRAPH_SNAPSHOT_FIELD(scale), VULKGRAPH_SNAPSHOT_FIELD(textScale),
+    VULKGRAPH_SNAPSHOT_FIELD(controlBorders));

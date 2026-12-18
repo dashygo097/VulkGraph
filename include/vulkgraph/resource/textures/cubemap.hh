@@ -55,8 +55,9 @@ public:
   void destroy() noexcept override;
   void update(const CubemapDesc &desc);
 
-  [[nodiscard]] auto desc() const noexcept -> const CubemapDesc & {
-    return desc_;
+  [[nodiscard]] auto facePaths() const noexcept
+      -> const std::array<std::string, 6> & {
+    return desc_.facePaths;
   }
   [[nodiscard]] auto sampler() const noexcept -> VkSampler {
     return sampler_ ? sampler_->sampler() : VK_NULL_HANDLE;

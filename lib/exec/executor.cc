@@ -211,7 +211,7 @@ void Executor::beginRendering(const pipe::OffscreenTarget &target,
   if (target.hasColor() && (aspects & VK_IMAGE_ASPECT_COLOR_BIT) != 0) {
     const auto &attachment = target.color();
     color =
-        attachment.renderingInfo(loadOp, {.color = target.desc().colorClear});
+        attachment.renderingInfo(loadOp, {.color = target.colorClear()});
     image = attachment.image();
     outputLayout = attachment.outputLayout();
   }
@@ -221,7 +221,7 @@ void Executor::beginRendering(const pipe::OffscreenTarget &target,
     depthStencil = std::cref(target.depthStencil());
   }
   beginTargetRendering(target.extent(), image, outputLayout, color,
-                       depthStencil, target.desc().depthClear, aspects);
+                       depthStencil, target.depthClear(), aspects);
 }
 
 void Executor::beginRendering(pipe::SwapchainTarget &target,
@@ -234,7 +234,7 @@ void Executor::beginRendering(pipe::SwapchainTarget &target,
   }
   beginTargetRendering(target.extent(), image, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                        target.colorInfo(swapchainImageIndex), depthStencil,
-                       target.desc().depthClear);
+                       target.depthClear());
 }
 
 void Executor::beginTargetRendering(

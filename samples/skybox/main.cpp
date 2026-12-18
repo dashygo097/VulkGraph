@@ -212,7 +212,7 @@ private:
 
     auto selectionDesc =
         OverlayPassDesc::wireframe(vulkgraph::pipe::GraphicsPipelineDesc::mesh(
-            SelectionOverlay, positionInput));
+            SelectionOverlay, positionInput.bindings, positionInput.attributes));
     selectionDesc.uniform(0, 0).uniform(0, 1);
     selectionDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(

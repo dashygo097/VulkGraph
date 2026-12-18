@@ -28,12 +28,12 @@ void SwapchainTarget::resize() {
   if (!depth_stencil_) {
     return;
   }
-  auto desc = depth_stencil_->desc();
+  const auto previous = depth_stencil_->extent();
   const auto current = extent();
-  if (desc.extent.width == current.width &&
-      desc.extent.height == current.height) {
+  if (previous.width == current.width && previous.height == current.height) {
     return;
   }
+  auto desc = *desc_.depthStencil;
   desc.extent = current;
   depth_stencil_->update(desc);
 }

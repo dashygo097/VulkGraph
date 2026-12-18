@@ -130,8 +130,8 @@ public:
   void destroy() noexcept override;
   void update(const Texture2DDesc &desc);
 
-  [[nodiscard]] auto desc() const noexcept -> const Texture2DDesc & {
-    return desc_;
+  [[nodiscard]] auto filePath() const noexcept -> const std::string & {
+    return desc_.filePath;
   }
   [[nodiscard]] auto sampler() const noexcept -> VkSampler {
     return sampler_ ? sampler_->sampler() : VK_NULL_HANDLE;

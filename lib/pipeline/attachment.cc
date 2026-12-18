@@ -80,7 +80,7 @@ auto Attachment::renderingInfo(VkAttachmentLoadOp loadOp,
                          ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
                          : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
   info.loadOp = loadOp;
-  info.storeOp = desc_.outputStoreOp();
+  info.storeOp = storeOp();
   info.clearValue = clear;
   return info;
 }

@@ -15,7 +15,9 @@ void Window::readSize(NativeWindow &window, uint32_t &width, uint32_t &height) {
   height = static_cast<uint32_t>(std::max(ANativeWindow_getHeight(&window), 0));
 }
 
-auto Window::snapshot() const -> WindowSnapshot { return {width_, height_}; }
+auto Window::snapshot() const -> WindowSnapshot {
+  return {.width = width_, .height = height_};
+}
 
 auto Window::shouldClose() const -> bool {
   return !window_ || close_requested_;

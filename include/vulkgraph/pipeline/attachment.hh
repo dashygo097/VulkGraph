@@ -69,8 +69,17 @@ public:
   void update(const AttachmentDesc &desc);
   void destroy() noexcept;
 
-  [[nodiscard]] auto desc() const noexcept -> const AttachmentDesc & {
-    return desc_;
+  [[nodiscard]] auto format() const noexcept -> VkFormat {
+    return desc_.format;
+  }
+  [[nodiscard]] auto extent() const noexcept -> VkExtent2D {
+    return desc_.extent;
+  }
+  [[nodiscard]] auto usage() const noexcept -> VkImageUsageFlags {
+    return desc_.usage;
+  }
+  [[nodiscard]] auto storeOp() const noexcept -> VkAttachmentStoreOp {
+    return desc_.outputStoreOp();
   }
   [[nodiscard]] auto image() const noexcept -> VkImage {
     return image_ ? image_->image() : VK_NULL_HANDLE;
@@ -79,7 +88,7 @@ public:
     return view_ ? view_->imageView() : VK_NULL_HANDLE;
   }
   [[nodiscard]] auto aspects() const noexcept -> VkImageAspectFlags {
-    return image_ ? image_->desc().aspectMask : 0;
+    return image_ ? image_->aspects() : 0;
   }
   [[nodiscard]] auto outputLayout() const noexcept -> VkImageLayout;
   [[nodiscard]] auto renderingInfo(VkAttachmentLoadOp loadOp,

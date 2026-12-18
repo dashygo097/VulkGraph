@@ -44,8 +44,11 @@ public:
   void resize(VkExtent2D framebuffer);
   void destroy() noexcept;
 
-  [[nodiscard]] auto desc() const noexcept -> const OffscreenTargetDesc & {
-    return desc_;
+  [[nodiscard]] auto colorClear() const noexcept -> VkClearColorValue {
+    return desc_.colorClear;
+  }
+  [[nodiscard]] auto depthClear() const noexcept -> VkClearDepthStencilValue {
+    return desc_.depthClear;
   }
   [[nodiscard]] auto extent() const noexcept -> VkExtent2D {
     return desc_.extent();

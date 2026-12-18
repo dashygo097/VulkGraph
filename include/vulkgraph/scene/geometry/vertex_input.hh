@@ -9,7 +9,7 @@
 #include <vector>
 #include <vulkan/vulkan.h>
 
-namespace vulkgraph::pipe {
+namespace vulkgraph::scene {
 
 struct VertexInputDesc {
   std::vector<VkVertexInputBindingDescription> bindings{};
@@ -38,7 +38,7 @@ struct VertexInputDesc {
   auto attribute(uint32_t location, VkFormat format, size_t offset,
                  uint32_t binding = 0) -> VertexInputDesc & {
     if (offset > std::numeric_limits<uint32_t>::max()) {
-      VULKGRAPH_PIPE_ERROR(
+      VULKGRAPH_SCENE_ERROR(
           "Vertex attribute offset exceeds the Vulkan representation");
     }
     attributes.push_back(
@@ -86,4 +86,4 @@ struct VertexInputDesc {
   }
 };
 
-} // namespace vulkgraph::pipe
+} // namespace vulkgraph::scene

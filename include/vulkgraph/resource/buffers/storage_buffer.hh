@@ -208,12 +208,12 @@ public:
             std::numeric_limits<VkDeviceSize>::max() / sizeof(ElementType) ||
         desc.capacity >
             std::numeric_limits<size_t>::max() / sizeof(ElementType)) {
-      VULKGRAPH_RES_ERROR("StorageBufferDesc is invalid or its byte size overflows");
+      VULKGRAPH_RES_ERROR(
+          "StorageBufferDesc is invalid or its byte size overflows");
     }
     Buffer::update(static_cast<VkDeviceSize>(desc.capacity) *
                        sizeof(ElementType),
                    desc.usage, desc.memoryProperties, desc.mapOnCreate);
-    desc_ = desc;
   }
 
   void write(const std::vector<ElementType> &elements,
@@ -259,10 +259,6 @@ public:
     Buffer::read(elements, size, offset);
   }
 
-  [[nodiscard]] auto desc() const noexcept -> const StorageBufferDesc & {
-    return desc_;
-  }
-
   [[nodiscard]] auto capacity() const noexcept -> size_t {
     return static_cast<size_t>(size() / sizeof(ElementType));
   }
@@ -282,10 +278,6 @@ public:
         static_cast<VkDeviceSize>(elementCount) * sizeof(ElementType));
   }
   [[nodiscard]] auto slice(size_t, size_t) const && -> BufferSlice = delete;
-
-private:
-  // components
-  StorageBufferDesc desc_{};
 };
 
 } // namespace vulkgraph::res

@@ -147,7 +147,7 @@ auto main(int, char **) -> int {
     if (window.shouldClose() || inputTracer.wasKeyPressed(key::escape)) {
       break;
     }
-    timer.update();
+    timer.sample();
     camera.track();
 
     const auto acquired = presentation.acquire();

@@ -30,8 +30,8 @@ public:
   void resize();
   void destroy() noexcept;
 
-  [[nodiscard]] auto desc() const noexcept -> const SwapchainTargetDesc & {
-    return desc_;
+  [[nodiscard]] auto depthClear() const noexcept -> VkClearDepthStencilValue {
+    return desc_.depthClear;
   }
   [[nodiscard]] auto extent() const noexcept -> VkExtent2D {
     return swapchain_.extent2D();

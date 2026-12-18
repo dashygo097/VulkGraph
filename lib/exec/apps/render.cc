@@ -194,7 +194,7 @@ void RenderApplication::mainLoop() {
     }
     input_tracer_->update();
 
-    timer_->update();
+    timer_->sample();
     if (engine_->beginFrame(timer_->frameCount() + 1, std::ref(*camera_))) {
       onDraw();
       engine_->endFrame();
@@ -228,10 +228,12 @@ auto RenderApplication::loadSnapshot() const
   if (ctx.ui) {
     ui::Theme theme;
     theme.update(ctx.ui->theme);
-    saved.ui = ui::UiSnapshot{ctx.ui->layoutMode, theme.snapshot(),
-                              ctx.ui->viewportFlipY};
+    saved.ui = ui::UiSnapshot{.layoutMode = ctx.ui->layoutMode,
+                              .theme = theme.snapshot(),
+                              .viewportFlipY = ctx.ui->viewportFlipY};
   }
   if (!saved.load(path)) {
+    VULKGRAPH_EXEC_WARN("Failed to load snapshot: {}", path.string());
     return std::nullopt;
   }
   return saved;

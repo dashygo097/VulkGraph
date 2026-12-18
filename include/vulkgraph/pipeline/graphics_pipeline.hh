@@ -2,7 +2,6 @@
 
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/pipeline/targets/offscreen.hh"
-#include "vulkgraph/pipeline/vertex_input.hh"
 #include "vulkgraph/resource/shader/module.hh"
 #include <algorithm>
 #include <array>
@@ -982,7 +981,8 @@ struct GraphicsPipelineDesc {
   std::string name{};
   VkPipelineCreateFlags flags{0};
   std::vector<GraphicsShaderStageDesc> shaders{};
-  VertexInputDesc vertexInput{};
+  std::vector<VkVertexInputBindingDescription> vertexBindings{};
+  std::vector<VkVertexInputAttributeDescription> vertexAttributes{};
 
   GraphicsPipelineLayoutDesc layout{};
   GraphicsInputAssemblyDesc inputAssembly{};
@@ -1038,8 +1038,11 @@ struct GraphicsPipelineDesc {
     return *this;
   }
 
-  auto vertexInputDesc(VertexInputDesc desc) -> GraphicsPipelineDesc & {
-    vertexInput = std::move(desc);
+  auto vertexInput(std::vector<VkVertexInputBindingDescription> bindings,
+                   std::vector<VkVertexInputAttributeDescription> attributes)
+      -> GraphicsPipelineDesc & {
+    vertexBindings = std::move(bindings);
+    vertexAttributes = std::move(attributes);
     return *this;
   }
 
@@ -1443,30 +1446,32 @@ struct GraphicsPipelineDesc {
       -> GraphicsPipelineDesc {
     GraphicsPipelineDesc desc{};
     return desc.setName(std::move(pipelineName))
-        .vertexInputDesc(VertexInputDesc::none())
         .triangleList()
         .disableDepth()
         .noCull();
   }
 
-  [[nodiscard]] static auto mesh(std::string pipelineName,
-                                 VertexInputDesc vertexInputDesc)
+  [[nodiscard]] static auto
+  mesh(std::string pipelineName,
+       std::vector<VkVertexInputBindingDescription> bindings,
+       std::vector<VkVertexInputAttributeDescription> attributes)
       -> GraphicsPipelineDesc {
     GraphicsPipelineDesc desc{};
     return desc.setName(std::move(pipelineName))
-        .vertexInputDesc(std::move(vertexInputDesc))
+        .vertexInput(std::move(bindings), std::move(attributes))
         .triangleList()
         .depth()
         .cullBack();
   }
 
-  [[nodiscard]] static auto wireframe(std::string pipelineName,
-                                      VertexInputDesc vertexInputDesc,
-                                      float lineWidth = 1.0f)
-      -> GraphicsPipelineDesc {
+  [[nodiscard]] static auto
+  wireframe(std::string pipelineName,
+            std::vector<VkVertexInputBindingDescription> bindings,
+            std::vector<VkVertexInputAttributeDescription> attributes,
+            float lineWidth = 1.0f) -> GraphicsPipelineDesc {
     GraphicsPipelineDesc desc{};
     return desc.setName(std::move(pipelineName))
-        .vertexInputDesc(std::move(vertexInputDesc))
+        .vertexInput(std::move(bindings), std::move(attributes))
         .triangleList()
         .depth()
         .wireframe(lineWidth)
@@ -1474,14 +1479,16 @@ struct GraphicsPipelineDesc {
   }
 
   [[nodiscard]] static auto
-  shadowMap(std::string pipelineName, VertexInputDesc vertexInputDesc,
+  shadowMap(std::string pipelineName,
+            std::vector<VkVertexInputBindingDescription> bindings,
+            std::vector<VkVertexInputAttributeDescription> attributes,
             float depthBiasConstant = 1.25f, float depthBiasSlope = 1.75f,
             VkCullModeFlags shadowCullMode = VK_CULL_MODE_BACK_BIT,
             VkCompareOp compareOp = VK_COMPARE_OP_LESS)
       -> GraphicsPipelineDesc {
     GraphicsPipelineDesc desc{};
     return desc.setName(std::move(pipelineName))
-        .vertexInputDesc(std::move(vertexInputDesc))
+        .vertexInput(std::move(bindings), std::move(attributes))
         .triangleList()
         .shadowMapDepth(compareOp)
         .shadowRasterization(depthBiasConstant, depthBiasSlope, shadowCullMode)
@@ -1537,9 +1544,24 @@ public:
 
   void destroy();
   auto update(const GraphicsPipelineDesc &desc) -> bool;
+  auto updateShaders(std::vector<GraphicsShaderStageDesc> shaders) -> bool;
 
-  [[nodiscard]] auto desc() const noexcept -> const GraphicsPipelineDesc & {
-    return desc_;
+  [[nodiscard]] auto name() const noexcept -> const std::string & {
+    return desc_.name;
+  }
+  [[nodiscard]] auto vertexBindings() const noexcept
+      -> const std::vector<VkVertexInputBindingDescription> & {
+    return desc_.vertexBindings;
+  }
+  [[nodiscard]] auto colorFormats() const noexcept
+      -> const std::vector<VkFormat> & {
+    return desc_.colorFormats;
+  }
+  [[nodiscard]] auto depthFormat() const noexcept -> VkFormat {
+    return desc_.depthFormat;
+  }
+  [[nodiscard]] auto stencilFormat() const noexcept -> VkFormat {
+    return desc_.stencilFormat;
   }
 
   [[nodiscard]] auto shaders() const noexcept

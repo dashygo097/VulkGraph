@@ -10,8 +10,7 @@ namespace vulkgraph::ui {
 
 namespace {
 
-auto normalizeRoot(const std::string &root) -> std::filesystem::path {
-  auto path = std::filesystem::path(root);
+auto normalizeRoot(std::filesystem::path path) -> std::filesystem::path {
   if (path.is_relative()) {
     std::error_code absoluteEc;
     auto absolute = std::filesystem::absolute(path, absoluteEc);
@@ -33,8 +32,8 @@ AssetsPanel::AssetsPanel(const util::AssetSystem &assetSystem)
 }
 
 void AssetsPanel::refresh() {
-  root_ = normalizeRoot(selected_root_ == 0 ? asset_system_.desc().appRoot
-                                            : asset_system_.desc().userRoot);
+  root_ = normalizeRoot(selected_root_ == 0 ? asset_system_.appRoot()
+                                            : asset_system_.userRoot());
   files_.clear();
   filtered_files_.clear();
   selected_file_.reset();

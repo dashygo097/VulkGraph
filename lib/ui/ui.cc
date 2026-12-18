@@ -4,7 +4,7 @@
 #include "shaders/ui.vert.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/compiler.hh"
+#include "vulkgraph/util/shader/glsl.hh"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -97,7 +97,9 @@ void UI::restore(const UiSnapshot &snapshot) {
 }
 
 auto UI::snapshot() const noexcept -> UiSnapshot {
-  return {layout_mode_, theme_.snapshot(), viewport_flip_y_};
+  return {.layoutMode = layout_mode_,
+          .theme = theme_.snapshot(),
+          .viewportFlipY = viewport_flip_y_};
 }
 
 void UI::create() {
@@ -220,8 +222,8 @@ void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
       const auto fragment = util::GlslCompileDesc::glslSource(
           shaderc_glsl_fragment_shader, shaders::ui_frag, "ui.frag");
 
-      auto compiledVertex = util::ShaderCompiler::compileGlsl(vertex);
-      auto compiledFragment = util::ShaderCompiler::compileGlsl(fragment);
+      auto compiledVertex = util::GlslCompiler::compile(vertex);
+      auto compiledFragment = util::GlslCompiler::compile(fragment);
       if (!compiledVertex || !compiledFragment) {
         VULKGRAPH_UI_ERROR("Failed to compile the UI shader: {}",
                            compiledVertex ? compiledFragment.error

@@ -17,8 +17,8 @@ void RasterPass::create() {
   validate(desc_);
   for (const auto &[mesh, instances, firstInstance] : meshes_) {
     const auto &source = mesh.get();
-    source.validate(desc_.pipeline.vertexInput, instances, source.indexBuffer(),
-                    firstInstance);
+    source.validate(desc_.pipeline.vertexBindings, instances,
+                    source.indexBuffer(), firstInstance);
   }
 
   target_ = std::make_unique<pipe::OffscreenTarget>(device_);
@@ -34,7 +34,7 @@ void RasterPass::create() {
   }
 
   auto pipeline = desc_.pipeline;
-  pipeline.rendering(target_->desc());
+  pipeline.rendering(desc_.target);
   if (pipeline.layout.setLayouts.empty()) {
     for (const auto &set : descriptor_sets_.front()) {
       pipeline.layout.setLayouts.push_back(set.layout());
@@ -69,8 +69,8 @@ void RasterPass::update(const RasterPassDesc &desc) {
   validate(desc);
   for (const auto &[mesh, instances, firstInstance] : meshes_) {
     const auto &source = mesh.get();
-    source.validate(desc.pipeline.vertexInput, instances, source.indexBuffer(),
-                    firstInstance);
+    source.validate(desc.pipeline.vertexBindings, instances,
+                    source.indexBuffer(), firstInstance);
   }
   const auto frames = executor_.framesInFlight();
   descriptor_sets_.clear();
@@ -92,14 +92,14 @@ void RasterPass::resize(VkExtent2D extent) {
                          name());
   }
   target_->resize(extent);
-  desc_.target = target_->desc();
+  desc_.target = desc_.target.resolve(extent);
 }
 
 auto RasterPass::mesh(const scene::IMesh &mesh, uint32_t instanceCount,
                       uint32_t firstInstance) -> RasterPass & {
-  const auto &input = pipeline_.valid() ? pipeline_.desc().vertexInput
-                                        : desc_.pipeline.vertexInput;
-  mesh.validate(input, instanceCount, mesh.indexBuffer(), firstInstance);
+  const auto &bindings = pipeline_.valid() ? pipeline_.vertexBindings()
+                                           : desc_.pipeline.vertexBindings;
+  mesh.validate(bindings, instanceCount, mesh.indexBuffer(), firstInstance);
   const auto existing =
       std::find_if(meshes_.begin(), meshes_.end(),
                    [&mesh, firstInstance](const auto &entry) -> bool {
@@ -131,12 +131,12 @@ void RasterPass::record() {
                             pipeline_.layout(), setIndex++, 1, &handle, 0,
                             nullptr);
   }
-  const auto &input = pipeline_.desc().vertexInput;
+  const auto &bindings = pipeline_.vertexBindings();
   for (const auto &[mesh, instances, firstInstance] : meshes_) {
     const auto &source = mesh.get();
     const auto indices = source.indexBuffer();
-    source.validate(input, instances, indices, firstInstance);
-    for (const auto &binding : input.bindings) {
+    source.validate(bindings, instances, indices, firstInstance);
+    for (const auto &binding : bindings) {
       executor_.bindVertexBuffer(binding.binding,
                                  source.stream(binding.binding)->get());
     }

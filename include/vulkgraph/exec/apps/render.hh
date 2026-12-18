@@ -7,11 +7,10 @@
 #include "vulkgraph/scene/camera.hh"
 #include "vulkgraph/ui/theme.hh"
 #include "vulkgraph/ui/ui.hh"
-#include "vulkgraph/util/asset.hh"
-#include "vulkgraph/util/input_tracer.hh"
-#include "vulkgraph/util/snapshot.hh"
-#include "vulkgraph/util/timer.hh"
-#include "vulkgraph/util/toml.hh"
+#include "vulkgraph/util/input/input_tracer.hh"
+#include "vulkgraph/util/io/asset.hh"
+#include "vulkgraph/util/serialization/snapshot.hh"
+#include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -50,14 +49,14 @@ struct RenderAppDesc {
   }
 };
 
-struct RenderAppSnapshot : util::Snapshot {
+struct RenderAppSnapshot : util::Snapshot<RenderAppSnapshot> {
   core::WindowSnapshot window{};
   scene::CameraSnapshot camera{};
   std::optional<ui::UiSnapshot> ui{};
 
-private:
-  [[nodiscard]] auto toToml() const -> toml::table override;
-  [[nodiscard]] auto fromToml(const toml::table &data) -> bool override;
+  [[nodiscard]] auto isValid() const noexcept -> bool {
+    return window.isValid() && camera.isValid() && (!ui || ui->isValid());
+  }
 };
 
 class RenderApplication {
@@ -122,91 +121,9 @@ private:
   [[nodiscard]] auto loadSnapshot() const -> std::optional<RenderAppSnapshot>;
 };
 
-inline auto RenderAppSnapshot::fromToml(const toml::table &data) -> bool {
-  auto next = *this;
-  const auto windowData = data["window"];
-  const auto cameraData = data["camera"];
-  if ((windowData && !windowData.is_table()) ||
-      (cameraData && !cameraData.is_table())) {
-    return false;
-  }
-  if (!util::readToml(windowData["width"], next.window.width) ||
-      !util::readToml(windowData["height"], next.window.height)) {
-    return false;
-  }
-
-  if (cameraData && !next.camera.fromToml(*cameraData.as_table())) {
-    return false;
-  }
-
-  if (const auto uiData = data["ui"]) {
-    const auto themeData = uiData["theme"];
-    if (!uiData.is_table() || (themeData && !themeData.is_table())) {
-      return false;
-    }
-
-    auto state = next.ui.value_or(ui::UiSnapshot{});
-    auto mode = static_cast<int64_t>(state.layoutMode);
-    if (!util::readToml(uiData["layoutMode"], mode) ||
-        (mode != ui::LayoutMode::Standard &&
-         mode != ui::LayoutMode::FullScreen) ||
-        !util::readToml(uiData["viewportFlipY"], state.viewportFlipY)) {
-      return false;
-    }
-    state.layoutMode = static_cast<ui::LayoutMode>(mode);
-
-    auto &theme = state.theme;
-    auto accent = static_cast<uint8_t>(theme.accent);
-    auto density = static_cast<uint8_t>(theme.density);
-    if (!util::readToml(themeData["accent"], accent) ||
-        !util::readToml(themeData["rounding"], theme.rounding) ||
-        !util::readToml(themeData["alpha"], theme.alpha) ||
-        !util::readToml(themeData["dark"], theme.dark) ||
-        !util::readToml(themeData["density"], density) ||
-        !util::readToml(themeData["scale"], theme.scale) ||
-        !util::readToml(themeData["textScale"], theme.textScale) ||
-        !util::readToml(themeData["controlBorders"], theme.controlBorders)) {
-      return false;
-    }
-    theme.accent = static_cast<ui::ThemeAccent>(accent);
-    theme.density = static_cast<ui::ThemeDensity>(density);
-    next.ui = state;
-  }
-
-  if (!next.window.isValid() || !next.camera.isValid() ||
-      (next.ui && !next.ui->isValid())) {
-    return false;
-  }
-  *this = next;
-  return true;
-}
-
-inline auto RenderAppSnapshot::toToml() const -> toml::table {
-  toml::table data{
-      {"window",
-       toml::table{{"width", window.width}, {"height", window.height}}},
-      {"camera", camera.toToml()},
-  };
-
-  if (ui) {
-    const auto &theme = ui->theme;
-    data.insert("ui", toml::table{
-                          {"layoutMode", static_cast<int64_t>(ui->layoutMode)},
-                          {"viewportFlipY", ui->viewportFlipY},
-                          {"theme",
-                           toml::table{
-                               {"accent", static_cast<int64_t>(theme.accent)},
-                               {"rounding", theme.rounding},
-                               {"alpha", theme.alpha},
-                               {"dark", theme.dark},
-                               {"density", static_cast<int64_t>(theme.density)},
-                               {"scale", theme.scale},
-                               {"textScale", theme.textScale},
-                               {"controlBorders", theme.controlBorders},
-                           }},
-                      });
-  }
-  return data;
-}
-
 } // namespace vulkgraph::exec
+
+VULKGRAPH_SNAPSHOT_FIELDS(vulkgraph::exec::RenderAppSnapshot,
+                          VULKGRAPH_SNAPSHOT_FIELD(window),
+                          VULKGRAPH_SNAPSHOT_FIELD(camera),
+                          VULKGRAPH_SNAPSHOT_FIELD(ui));

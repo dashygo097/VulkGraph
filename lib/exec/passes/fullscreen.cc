@@ -28,7 +28,7 @@ void FullscreenPass::create() {
   }
 
   auto pipeline = desc_.pipeline;
-  pipeline.rendering(target_->desc());
+  pipeline.rendering(desc_.target);
   if (pipeline.layout.setLayouts.empty()) {
     for (const auto &set : descriptor_sets_.front()) {
       pipeline.layout.setLayouts.push_back(set.layout());
@@ -81,7 +81,7 @@ void FullscreenPass::resize(VkExtent2D extent) {
                          name());
   }
   target_->resize(extent);
-  desc_.target = target_->desc();
+  desc_.target = desc_.target.resolve(extent);
 }
 
 void FullscreenPass::record() {

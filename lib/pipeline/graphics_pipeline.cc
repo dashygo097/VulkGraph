@@ -54,48 +54,61 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
     VULKGRAPH_PIPE_ERROR("Invalid graphics pipeline descriptor");
   }
 
-  const auto &input = nextDesc.vertexInput;
-  if (!input.isValid()) {
-    VULKGRAPH_PIPE_ERROR(
-        "Vertex input requires unique bindings/locations, valid "
-        "rates, and attributes within declared bindings");
-  }
+  const auto &bindings = nextDesc.vertexBindings;
+  const auto &attributes = nextDesc.vertexAttributes;
   const auto &limits = device_.properties().limits;
-  if (input.bindings.size() > limits.maxVertexInputBindings ||
-      input.attributes.size() > limits.maxVertexInputAttributes) {
+  if (bindings.size() > limits.maxVertexInputBindings ||
+      attributes.size() > limits.maxVertexInputAttributes) {
     VULKGRAPH_PIPE_ERROR(
         "Vertex input exceeds device binding/attribute limits");
   }
-  for (const auto &binding : input.bindings) {
-    if (binding.binding >= limits.maxVertexInputBindings ||
-        binding.stride > limits.maxVertexInputBindingStride) {
+  for (auto binding = bindings.begin(); binding != bindings.end(); ++binding) {
+    if (binding->binding >= limits.maxVertexInputBindings ||
+        binding->stride == 0 ||
+        binding->stride > limits.maxVertexInputBindingStride) {
       VULKGRAPH_PIPE_ERROR(
           "Vertex binding {} has an unsupported index or stride {}",
-          binding.binding, binding.stride);
+          binding->binding, binding->stride);
+    }
+    if (binding->inputRate != VK_VERTEX_INPUT_RATE_VERTEX &&
+        binding->inputRate != VK_VERTEX_INPUT_RATE_INSTANCE) {
+      VULKGRAPH_PIPE_ERROR("Vertex binding {} has an invalid input rate",
+                           binding->binding);
+    }
+    if (std::any_of(bindings.begin(), binding, [binding](const auto &previous) {
+          return previous.binding == binding->binding;
+        })) {
+      VULKGRAPH_PIPE_ERROR("Duplicate vertex binding {}", binding->binding);
     }
   }
   std::vector<uint32_t> locations;
-  locations.reserve(input.attributes.size());
-  for (const auto &attribute : input.attributes) {
+  locations.reserve(attributes.size());
+  for (const auto &attribute : attributes) {
     if (attribute.location >= limits.maxVertexInputAttributes ||
         attribute.offset > limits.maxVertexInputAttributeOffset) {
       VULKGRAPH_PIPE_ERROR(
           "Vertex attribute {} exceeds device location/offset limits",
           attribute.location);
     }
-    if ((device_.formatProperties(attribute.format).bufferFeatures &
+    if (attribute.format == VK_FORMAT_UNDEFINED ||
+        (device_.formatProperties(attribute.format).bufferFeatures &
          VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) == 0) {
       VULKGRAPH_PIPE_ERROR("Format {} cannot be used for vertex attributes",
                            static_cast<int>(attribute.format));
     }
-    const auto format = static_cast<vk::Format>(attribute.format);
-    const auto bytes = vk::blockSize(format);
     const auto binding =
-        std::find_if(input.bindings.begin(), input.bindings.end(),
+        std::find_if(bindings.begin(), bindings.end(),
                      [&attribute](const auto &value) -> bool {
                        return value.binding == attribute.binding;
                      });
-    if (bytes == 0 || bytes > binding->stride - attribute.offset) {
+    if (binding == bindings.end()) {
+      VULKGRAPH_PIPE_ERROR("Vertex attribute {} refers to missing binding {}",
+                           attribute.location, attribute.binding);
+    }
+    const auto format = static_cast<vk::Format>(attribute.format);
+    const auto bytes = vk::blockSize(format);
+    if (bytes == 0 || attribute.offset >= binding->stride ||
+        bytes > binding->stride - attribute.offset) {
       VULKGRAPH_PIPE_ERROR("Vertex attribute {} exceeds binding {} stride",
                            attribute.location, attribute.binding);
     }
@@ -165,13 +178,13 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
   VkPipelineVertexInputStateCreateInfo vertexInput{};
   vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
   vertexInput.vertexBindingDescriptionCount =
-      static_cast<uint32_t>(input.bindings.size());
+      static_cast<uint32_t>(bindings.size());
   vertexInput.pVertexBindingDescriptions =
-      input.bindings.empty() ? nullptr : input.bindings.data();
+      bindings.empty() ? nullptr : bindings.data();
   vertexInput.vertexAttributeDescriptionCount =
-      static_cast<uint32_t>(input.attributes.size());
+      static_cast<uint32_t>(attributes.size());
   vertexInput.pVertexAttributeDescriptions =
-      input.attributes.empty() ? nullptr : input.attributes.data();
+      attributes.empty() ? nullptr : attributes.data();
 
   auto inputAssembly = nextDesc.inputAssembly.createInfo();
   auto tessellation = nextDesc.tessellation.createInfo();
@@ -233,6 +246,13 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
 
   VULKGRAPH_PIPE_DEBUG("Graphics pipeline '{}' created", desc_.name);
   return true;
+}
+
+auto GraphicsPipeline::updateShaders(std::vector<GraphicsShaderStageDesc> shaders)
+    -> bool {
+  auto desc = desc_;
+  desc.shaders = std::move(shaders);
+  return update(desc);
 }
 
 } // namespace vulkgraph::pipe

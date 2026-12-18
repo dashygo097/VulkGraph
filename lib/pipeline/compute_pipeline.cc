@@ -46,14 +46,12 @@ void ComputePipeline::destroy() {
 }
 
 auto ComputePipeline::update(const ComputePipelineDesc &desc) -> bool {
-  auto nextDesc = desc;
-
-  if (!nextDesc.isValid()) {
+  if (!desc.isValid()) {
     VULKGRAPH_PIPE_ERROR("Invalid compute pipeline descriptor");
   }
 
-  auto shaderDesc = nextDesc.shader;
-  shaderDesc.setEntryPoint(nextDesc.entryPoint);
+  auto shaderDesc = desc.shader;
+  shaderDesc.setEntryPoint(desc.entryPoint);
 
   auto nextShaderModule = std::make_unique<res::ShaderModule>(device_);
   nextShaderModule->update(shaderDesc);
@@ -61,27 +59,27 @@ auto ComputePipeline::update(const ComputePipelineDesc &desc) -> bool {
   if (!nextShaderModule->valid()) {
     VULKGRAPH_PIPE_ERROR(
         "Failed to create compute shader module for pipeline '{}'",
-        nextDesc.name);
+        desc.name);
   }
 
   VkPipelineShaderStageCreateInfo shaderStage{};
   shaderStage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
   shaderStage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
   shaderStage.module = nextShaderModule->module();
-  shaderStage.pName = nextDesc.entryPoint.c_str();
+  shaderStage.pName = desc.entryPoint.c_str();
 
   VkPipelineLayoutCreateInfo layoutInfo{};
   layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   layoutInfo.setLayoutCount =
-      static_cast<uint32_t>(nextDesc.layout.setLayouts.size());
-  layoutInfo.pSetLayouts = nextDesc.layout.setLayouts.empty()
+      static_cast<uint32_t>(desc.layout.setLayouts.size());
+  layoutInfo.pSetLayouts = desc.layout.setLayouts.empty()
                                ? nullptr
-                               : nextDesc.layout.setLayouts.data();
+                               : desc.layout.setLayouts.data();
   layoutInfo.pushConstantRangeCount =
-      static_cast<uint32_t>(nextDesc.layout.pushConstants.size());
-  layoutInfo.pPushConstantRanges = nextDesc.layout.pushConstants.empty()
+      static_cast<uint32_t>(desc.layout.pushConstants.size());
+  layoutInfo.pPushConstantRanges = desc.layout.pushConstants.empty()
                                        ? nullptr
-                                       : nextDesc.layout.pushConstants.data();
+                                       : desc.layout.pushConstants.data();
 
   VkComputePipelineCreateInfo pipelineInfo{};
   pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
@@ -90,14 +88,13 @@ auto ComputePipeline::update(const ComputePipelineDesc &desc) -> bool {
   pipelineInfo.basePipelineIndex = -1;
 
   auto next = std::make_shared<Version>(device_, layoutInfo, pipelineInfo,
-                                        nextDesc.name);
+                                        desc.name);
 
   shader_module_ = std::move(nextShaderModule);
-  desc_ = std::move(nextDesc);
   version_ = std::move(next);
   ++revision_;
 
-  VULKGRAPH_PIPE_DEBUG("Compute pipeline '{}' created", desc_.name);
+  VULKGRAPH_PIPE_DEBUG("Compute pipeline '{}' created", desc.name);
   return true;
 }
 

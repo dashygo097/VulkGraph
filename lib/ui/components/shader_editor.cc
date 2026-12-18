@@ -536,12 +536,12 @@ auto ShaderEditor::collectTargets() -> std::vector<PipelineTarget> {
       continue;
     }
 
-    const auto &pipelineDesc = pipeline->get().desc();
+    const auto &name = pipeline->get().name();
     targets.push_back(PipelineTarget{
         .passName = pass.name(),
-        .pipelineName = pipelineDesc.name.empty()
+        .pipelineName = name.empty()
                             ? std::string{"<unnamed pipeline>"}
-                            : pipelineDesc.name,
+                            : name,
         .pipeline = pipeline->get(),
     });
   }
@@ -622,9 +622,9 @@ void ShaderEditor::setStatus(std::string msg, bool isError) {
   if (!pipeline) {
     return;
   }
-  const auto &desc = pipeline->get().desc();
-  const auto vert = findShader(desc, VK_SHADER_STAGE_VERTEX_BIT);
-  const auto frag = findShader(desc, VK_SHADER_STAGE_FRAGMENT_BIT);
+  const auto &shaders = pipeline->get().shaders();
+  const auto vert = findShader(shaders, VK_SHADER_STAGE_VERTEX_BIT);
+  const auto frag = findShader(shaders, VK_SHADER_STAGE_FRAGMENT_BIT);
   if (vert && frag) {
     const auto &vertexLabel = vert->get().module.glslCompile.label;
     const auto &fragmentLabel = frag->get().module.glslCompile.label;
@@ -635,10 +635,11 @@ void ShaderEditor::setStatus(std::string msg, bool isError) {
   }
 }
 
-auto ShaderEditor::findShader(pipe::GraphicsPipelineDesc &desc,
-                              VkShaderStageFlagBits stage)
+auto ShaderEditor::findShader(
+    std::vector<pipe::GraphicsShaderStageDesc> &shaders,
+    VkShaderStageFlagBits stage)
     -> std::optional<std::reference_wrapper<pipe::GraphicsShaderStageDesc>> {
-  for (auto &shader : desc.shaders) {
+  for (auto &shader : shaders) {
     if (shader.stage == stage) {
       return shader;
     }
@@ -647,11 +648,12 @@ auto ShaderEditor::findShader(pipe::GraphicsPipelineDesc &desc,
   return std::nullopt;
 }
 
-auto ShaderEditor::findShader(const pipe::GraphicsPipelineDesc &desc,
-                              VkShaderStageFlagBits stage)
+auto ShaderEditor::findShader(
+    const std::vector<pipe::GraphicsShaderStageDesc> &shaders,
+    VkShaderStageFlagBits stage)
     -> std::optional<
         std::reference_wrapper<const pipe::GraphicsShaderStageDesc>> {
-  for (const auto &shader : desc.shaders) {
+  for (const auto &shader : shaders) {
     if (shader.stage == stage) {
       return shader;
     }
@@ -751,13 +753,13 @@ void ShaderEditor::reloadFromPipelineIfChanged() {
     return;
   }
 
-  const auto &desc = pipeline->get().desc();
+  const auto &shaders = pipeline->get().shaders();
   if (loaded_target_key_ != activeTargetKey() ||
       loaded_revision_ != pipeline->get().revision() ||
       vert_file_.path !=
-          shaderPath(findShader(desc, VK_SHADER_STAGE_VERTEX_BIT)) ||
+          shaderPath(findShader(shaders, VK_SHADER_STAGE_VERTEX_BIT)) ||
       frag_file_.path !=
-          shaderPath(findShader(desc, VK_SHADER_STAGE_FRAGMENT_BIT))) {
+          shaderPath(findShader(shaders, VK_SHADER_STAGE_FRAGMENT_BIT))) {
     reloadFromPipeline();
   }
 }
@@ -777,12 +779,12 @@ void ShaderEditor::reloadFromPipeline() {
     return;
   }
 
-  const auto &desc = pipeline->get().desc();
+  const auto &shaders = pipeline->get().shaders();
   loaded_target_key_ = activeTargetKey();
   loaded_revision_ = pipeline->get().revision();
 
-  const auto vert = findShader(desc, VK_SHADER_STAGE_VERTEX_BIT);
-  const auto frag = findShader(desc, VK_SHADER_STAGE_FRAGMENT_BIT);
+  const auto vert = findShader(shaders, VK_SHADER_STAGE_VERTEX_BIT);
+  const auto frag = findShader(shaders, VK_SHADER_STAGE_FRAGMENT_BIT);
 
   const std::string vertSource = shaderSource(vert);
   const std::string fragSource = shaderSource(frag);
@@ -907,9 +909,10 @@ void ShaderEditor::refreshFileBackedShaders(
       state.vert = vert_file_;
       state.frag = frag_file_;
     } else {
-      const auto &desc = target.pipeline.get().desc();
-      initFileState(state.vert, findShader(desc, VK_SHADER_STAGE_VERTEX_BIT));
-      initFileState(state.frag, findShader(desc, VK_SHADER_STAGE_FRAGMENT_BIT));
+      const auto &shaders = target.pipeline.get().shaders();
+      initFileState(state.vert, findShader(shaders, VK_SHADER_STAGE_VERTEX_BIT));
+      initFileState(state.frag,
+                    findShader(shaders, VK_SHADER_STAGE_FRAGMENT_BIT));
     }
 
     const auto vertChange = changedFile(state.vert);
@@ -962,7 +965,7 @@ void ShaderEditor::refreshFileBackedShaders(
     }
 
     auto &pipeline = target.pipeline.get();
-    auto candidate = pipeline.desc();
+    auto candidate = pipeline.shaders();
     if (auto vert = findShader(candidate, VK_SHADER_STAGE_VERTEX_BIT);
         vert && vertChanged) {
       vert->get().module.glslCompile.source = state.vert.synced_text;
@@ -973,7 +976,7 @@ void ShaderEditor::refreshFileBackedShaders(
     }
 
     try {
-      if (pipeline.update(candidate)) {
+      if (pipeline.updateShaders(std::move(candidate))) {
         if (active) {
           loaded_revision_ = pipeline.revision();
         }
@@ -999,7 +1002,7 @@ auto ShaderEditor::applyToPipeline(bool saveFiles) -> bool {
     return false;
   }
 
-  auto candidate = pipeline->get().desc();
+  auto candidate = pipeline->get().shaders();
   auto vert = findShader(candidate, VK_SHADER_STAGE_VERTEX_BIT);
   auto frag = findShader(candidate, VK_SHADER_STAGE_FRAGMENT_BIT);
   if (!vert || !frag ||
@@ -1019,7 +1022,7 @@ auto ShaderEditor::applyToPipeline(bool saveFiles) -> bool {
   frag->get().module.glslCompile.source = fragmentSource;
 
   try {
-    if (!pipeline->get().update(candidate)) {
+    if (!pipeline->get().updateShaders(std::move(candidate))) {
       setStatus("Could not apply the shaders.", true);
       return false;
     }

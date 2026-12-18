@@ -1,10 +1,11 @@
+#include "vulkgraph/util/shader/glsl.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/compiler.hh"
-#include "vulkgraph/util/io.hh"
+#include "vulkgraph/util/io/io.hh"
+#include <shaderc/shaderc.hpp>
 
 namespace vulkgraph::util {
 
-auto ShaderCompiler::compileGlsl(const GlslCompileDesc &desc)
+auto GlslCompiler::compile(const GlslCompileDesc &desc)
     -> ShaderCompileResult {
   ShaderCompileResult result{};
 
@@ -13,7 +14,8 @@ auto ShaderCompiler::compileGlsl(const GlslCompileDesc &desc)
     return result;
   }
 
-  const std::string source = loadSource(desc);
+  const auto source = desc.source.empty() ? fread_string(desc.path)
+                                          : desc.source;
   if (source.empty()) {
     result.error = "shader source is empty: " + desc.label;
     return result;
@@ -52,14 +54,6 @@ auto ShaderCompiler::compileGlsl(const GlslCompileDesc &desc)
   result.success = true;
   result.spv = {compiled.cbegin(), compiled.cend()};
   return result;
-}
-
-auto ShaderCompiler::loadSource(const GlslCompileDesc &desc) -> std::string {
-  if (!desc.source.empty()) {
-    return desc.source;
-  }
-
-  return fread_string(desc.path);
 }
 
 } // namespace vulkgraph::util

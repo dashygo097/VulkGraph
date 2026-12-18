@@ -37,16 +37,9 @@ public:
 
   void update(const StorageImageDesc &desc);
 
-  [[nodiscard]] auto desc() const noexcept -> const StorageImageDesc & {
-    return desc_;
-  }
-
 private:
   // dependencies
   const core::CommandPool &command_pool_;
-
-  // components
-  StorageImageDesc desc_{};
 
   void transition(Image &image, VkImageLayout target);
 };

@@ -148,7 +148,7 @@ class MMulApplication final : public ComputeApplication {
     for (uint32_t i = 0; i < MeasuredRuns; ++i) {
       timer().reset();
       runCpuMMul();
-      timer().update();
+      timer().sample();
       cpuSamples.push_back(timer().elapsedMilliseconds());
     }
 
