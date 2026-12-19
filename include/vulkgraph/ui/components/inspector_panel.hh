@@ -4,10 +4,11 @@
 #include "vulkgraph/exec/capability.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
+#include "vulkgraph/scene/resource_tree.hh"
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/ui/components/ui_component.hh"
 #include "vulkgraph/ui/selection.hh"
-#include "vulkgraph/util/io/asset.hh"
+#include "vulkgraph/util/io/filesystem.hh"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -22,9 +23,10 @@ class ViewportPanel;
 
 class InspectorPanel final : public UiComponent {
 public:
-  InspectorPanel(const core::Device &device, const scene::Scene &scene,
-                 const util::AssetSystem &assetSystem,
-                 const Selection &selection, ViewportPanel &viewport);
+  InspectorPanel(const core::Device &device, scene::Scene &scene,
+                 const scene::ResourceTree &resources,
+                 const util::FileSystem &fs, const Selection &selection,
+                 ViewportPanel &viewport);
   ~InspectorPanel() override;
 
   void preview(TexturePreview &preview) noexcept { texture_preview_ = preview; }
@@ -40,8 +42,9 @@ private:
   [[nodiscard]] auto relativePath(std::string_view path) const -> std::string;
 
   const core::Device &device_;
-  const scene::Scene &scene_;
-  const util::AssetSystem &asset_system_;
+  scene::Scene &scene_;
+  const scene::ResourceTree &resources_;
+  const util::FileSystem &fs_;
   const Selection &selection_;
   std::optional<std::reference_wrapper<TexturePreview>> texture_preview_{};
   ViewportPanel &viewport_;

@@ -62,6 +62,7 @@ struct AttachmentDesc {
 class Attachment {
 public:
   explicit Attachment(const core::Device &device) : device_(device) {}
+  ~Attachment() = default;
 
   Attachment(const Attachment &) = delete;
   auto operator=(const Attachment &) -> Attachment & = delete;

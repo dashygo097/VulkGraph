@@ -66,9 +66,10 @@ auto main(int, char **) -> int {
   CommandPool commandPool{device};
   commandPool.update(commandPoolDesc);
 
+  ResourceTree resources{device, commandPool, MAX_FRAMES_IN_FLIGHT};
+
   // cube geometry
-  Scene scene{device, commandPool, MAX_FRAMES_IN_FLIGHT};
-  auto &cube = scene.createMesh<CubeVBO>(
+  const auto &cube = resources.createMesh<CubeVBO>(
       "cube",
       {
           CubeVBO{{-0.5f, -0.5f, -0.5f}, {255, 51, 51, 255}},
@@ -89,16 +90,18 @@ auto main(int, char **) -> int {
           3, 7, 6, 3, 6, 2, // top
       });
 
-  auto &sceneUniforms = scene.createUniformBuffer("scene", CameraUBO{});
-  auto &modelUniforms =
-      scene.createUniformBuffer("cube_model", cube.transform().matrix());
-
   // render graph
   Executor executor{device, commandPool, MAX_FRAMES_IN_FLIGHT};
   Presentation presentation{executor, swapchain};
   Graph graph{executor};
 
-  const auto shaders = executableDir() / "assets" / "shaders";
+  auto &sceneUniforms = resources.createUniformBuffer<CameraUBO>("camera");
+  auto &modelUniforms =
+      resources.createUniformBuffer("cube_model", glm::mat4{1.0f});
+
+  FileSystem fs;
+  fs.update({});
+
   constexpr uint32_t vertexBinding = 0;
   VertexInputDesc vertexInput{};
   vertexInput.binding<CubeVBO>(vertexBinding)
@@ -111,8 +114,10 @@ auto main(int, char **) -> int {
       VK_FORMAT_D32_SFLOAT, std::move(vertexInput));
   cubeDesc.uniform(0, 0).uniform(0, 1);
   cubeDesc.pipeline
-      .vertexShader(ShaderModuleDesc::vertexGlslFile(shaders / "cube.vert"))
-      .fragmentShader(ShaderModuleDesc::fragmentGlslFile(shaders / "cube.frag"))
+      .vertexShader(
+          ShaderModuleDesc::vertexGlslFile(fs.resolve("shaders/cube.vert")))
+      .fragmentShader(
+          ShaderModuleDesc::fragmentGlslFile(fs.resolve("shaders/cube.frag")))
       .noCull();
 
   auto &raster = graph.raster("cube", cubeDesc);
@@ -157,12 +162,12 @@ auto main(int, char **) -> int {
     const auto frameSlot = executor.frameSlot();
 
     const auto placement = glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
-    cube.transform().matrix(
-        glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f}));
+    const auto model =
+        glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f});
 
     const CameraUBO uniform{camera.view(), camera.proj()};
     sceneUniforms[frameSlot].update(uniform);
-    modelUniforms[frameSlot].update(cube.transform().matrix());
+    modelUniforms[frameSlot].update(model);
 
     graph.record();
 

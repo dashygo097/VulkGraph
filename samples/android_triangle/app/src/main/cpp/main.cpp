@@ -48,12 +48,12 @@ private:
     ctx.engine.instance.name = "android_triangle";
     ctx.window.nativeWindow = native_window_;
     ctx.engine.instance.apiVersion = VK_API_VERSION_1_3;
-    ctx.asset.appRoot = data_path_.string();
-    ctx.asset.userRoot = ctx.asset.appRoot;
+    ctx.fs.appRoot = data_path_;
+    ctx.fs.userRoot = ctx.fs.appRoot;
   }
 
   void createResources() override {
-    engine().scene().createMesh<Shaped2DVBO>(
+    engine().resources().createMesh<Shaped2DVBO>(
         "triangle",
         {{{0.0f, -0.60f}, {1.0f, 0.15f, 0.25f}},
          {{0.62f, 0.48f}, {0.15f, 0.95f, 0.45f}},
@@ -70,7 +70,7 @@ private:
         .fragmentShader(ShaderModuleDesc::fragmentGlslSource(fragmentShader));
 
     auto &triangle = engine().graph().raster("triangle", std::move(desc));
-    triangle.mesh(engine().scene().mesh("triangle"));
+    triangle.mesh(engine().resources().mesh("triangle"));
     engine().output(triangle);
   }
 

@@ -7,21 +7,22 @@
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/scene/camera.hh"
 #include "vulkgraph/scene/scene.hh"
-#include "vulkgraph/ui/components/assets_panel.hh"
 #include "vulkgraph/ui/components/camera_panel.hh"
 #include "vulkgraph/ui/components/exec_graph_panel.hh"
+#include "vulkgraph/ui/components/filesystem_panel.hh"
 #include "vulkgraph/ui/components/fps_panel.hh"
 #include "vulkgraph/ui/components/inspector_panel.hh"
 #include "vulkgraph/ui/components/logging_panel.hh"
-#include "vulkgraph/ui/components/mesh_editor_panel.hh"
-#include "vulkgraph/ui/components/resource_tree.hh"
+#include "vulkgraph/ui/components/resources_panel.hh"
+#include "vulkgraph/ui/components/scene_panel.hh"
 #include "vulkgraph/ui/components/shader_editor.hh"
 #include "vulkgraph/ui/components/ui_component.hh"
 #include "vulkgraph/ui/components/viewport_panel.hh"
+#include "vulkgraph/ui/font.hh"
 #include "vulkgraph/ui/selection.hh"
 #include "vulkgraph/ui/theme.hh"
 #include "vulkgraph/util/input/input_tracer.hh"
-#include "vulkgraph/util/io/asset.hh"
+#include "vulkgraph/util/io/filesystem.hh"
 #include "vulkgraph/util/serialization/snapshot.hh"
 #include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
@@ -40,12 +41,14 @@ enum LayoutMode : int {
 struct UiDesc {
   LayoutMode layoutMode{LayoutMode::Standard};
   ThemeDesc theme{};
+  FontDesc font{};
+
   bool viewportFlipY{false};
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
     return (layoutMode == LayoutMode::FullScreen ||
             layoutMode == LayoutMode::Standard) &&
-           theme.isValid();
+           theme.isValid() && font.isValid();
   }
 };
 
@@ -53,11 +56,12 @@ struct UiSnapshot : util::Snapshot<UiSnapshot> {
   LayoutMode layoutMode{LayoutMode::Standard};
   ThemeSnapshot theme{};
   bool viewportFlipY{false};
+  FontSnapshot font{};
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
     return (layoutMode == LayoutMode::FullScreen ||
             layoutMode == LayoutMode::Standard) &&
-           theme.isValid();
+           theme.isValid() && font.isValid();
   }
 };
 
@@ -65,14 +69,18 @@ class UI {
 public:
   explicit UI(core::Window &window, const core::Instance &instance,
               const core::Device &device, scene::Scene &scene,
-              const util::AssetSystem &assetSystem, scene::Camera &camera,
-              const util::InputTracer &input, util::Timer &timer);
+              const scene::ResourceTree &resources, const util::FileSystem &fs,
+              scene::Camera &camera, const util::InputTracer &input,
+              util::Timer &timer);
   ~UI();
 
   UI(const UI &) = delete;
   auto operator=(const UI &) -> UI & = delete;
 
   void update(const UiDesc &desc);
+  [[nodiscard]] auto selection() const noexcept -> const Selection & {
+    return selection_;
+  }
   [[nodiscard]] auto valid() const noexcept -> bool { return created_; }
 
   void restore(const UiSnapshot &snapshot);
@@ -115,6 +123,9 @@ public:
   [[nodiscard]] auto theme() const noexcept -> ThemeSnapshot {
     return theme_.snapshot();
   }
+  [[nodiscard]] auto font() const noexcept -> FontSnapshot {
+    return font_.snapshot();
+  }
 
   void configureRenderer(VkFormat colorFormat, uint32_t framesInFlight);
   void shutdownRenderer() noexcept;
@@ -137,7 +148,8 @@ private:
   const core::Instance &instance_;
   const core::Device &device_;
   scene::Scene &scene_;
-  const util::AssetSystem &asset_system_;
+  const scene::ResourceTree &resources_;
+  const util::FileSystem &fs_;
   scene::Camera &camera_;
   const util::InputTracer &input_;
   util::Timer &timer_;
@@ -148,12 +160,13 @@ private:
   std::vector<uint32_t> vertex_spirv_;
   std::vector<uint32_t> fragment_spirv_;
   std::unique_ptr<TexturePreview> preview_;
+  Font font_{};
   std::unique_ptr<ViewportPanel> viewport_panel_;
-  std::unique_ptr<ResourceTree> resource_tree_;
+  std::unique_ptr<ResourcesPanel> resources_panel_;
   std::unique_ptr<ExecGraphPanel> graph_panel_;
-  std::unique_ptr<AssetsPanel> assets_panel_;
+  std::unique_ptr<FileSystemPanel> filesystem_panel_;
   std::unique_ptr<CameraPanel> camera_panel_;
-  std::unique_ptr<MeshEditorPanel> mesh_editor_panel_;
+  std::unique_ptr<ScenePanel> scene_panel_;
   std::unique_ptr<InspectorPanel> inspector_panel_;
   std::unique_ptr<FPSPanel> fps_panel_;
   std::unique_ptr<ShaderEditor> shader_editor_;
@@ -205,4 +218,5 @@ private:
 VULKGRAPH_SNAPSHOT_FIELDS(vulkgraph::ui::UiSnapshot,
                           VULKGRAPH_SNAPSHOT_FIELD(layoutMode),
                           VULKGRAPH_SNAPSHOT_FIELD(viewportFlipY),
-                          VULKGRAPH_SNAPSHOT_FIELD(theme));
+                          VULKGRAPH_SNAPSHOT_FIELD(theme),
+                          VULKGRAPH_SNAPSHOT_FIELD(font));

@@ -20,15 +20,22 @@ struct CameraUBO {
 class TeapotApp : public RenderApplication {
 private:
   void createResources() override {
-    auto &scene = engine().scene();
-    auto &teapot = scene.loadMesh<TexturedSurfaceVBO>(
+    auto &resources = engine().resources();
+    resources.loadMesh<TexturedSurfaceVBO>(
         "teapot", resolve("objects/teapot/teapot.obj"));
+    resources.loadTexture("teapot", resolve("objects/teapot/default.png"));
+
     const auto placement =
         glm::translate(glm::mat4{1.0f}, {0.0f, -1.4f, -7.0f});
-    teapot.transform().matrix(glm::scale(placement, glm::vec3{0.04f}));
-    scene.loadTexture("teapot_texture", resolve("objects/teapot/default.png"));
-    scene.createUniformBuffer("scene", CameraUBO{});
-    scene.createUniformBuffer("teapot_model", teapot.transform().matrix());
+    resources.createPrefab(
+        "teapot", {.name = "teapot",
+                   .mesh = "teapot",
+                   .model = glm::scale(placement, glm::vec3{0.04f})});
+
+    teapot_ = engine().scene().add("teapot");
+    resources.createUniformBuffer<CameraUBO>("camera");
+    resources.createUniformBuffer("teapot_model",
+                                  engine().scene().model(teapot_));
   }
 
   void buildGraph() override {
@@ -47,13 +54,13 @@ private:
             resolve("shaders/teapot/teapot.frag")))
         .noCull();
 
-    auto &scene = engine().scene();
     auto &graph = engine().graph();
     auto &raster = graph.raster("raster", desc);
-    raster.mesh(scene.mesh("teapot"));
-    raster.uniform(0, 0, scene.uniformBuffer("scene"))
-        .uniform(0, 1, scene.uniformBuffer("teapot_model"))
-        .texture(1, 0, scene.texture("teapot_texture"));
+    raster.scene(engine().scene());
+    auto &resources = engine().resources();
+    raster.uniform(0, 0, resources.uniform("camera"))
+        .uniform(0, 1, resources.uniform("teapot_model"))
+        .texture(1, 0, resources.texture("teapot"));
 
     auto postDesc = FullscreenPassDesc::postProcess("postprocess",
                                                     VK_FORMAT_R8G8B8A8_UNORM);
@@ -72,11 +79,13 @@ private:
   void onDraw() override {
     const uint32_t frameIndex = engine().executor().frameSlot();
 
-    auto &scene = engine().scene();
     const CameraUBO uniform{camera().view(), camera().proj()};
-    scene.uniformBuffer("scene")[frameIndex].update(uniform);
-    scene.uniformBuffer("teapot_model")[frameIndex].update(
-        scene.mesh("teapot").transform().matrix());
+    auto &resources = engine().resources();
+    resources.uniform("camera")[frameIndex].update(uniform);
+    if (engine().scene().contains(teapot_)) {
+      resources.uniform("teapot_model")[frameIndex].update(
+          engine().scene().model(teapot_));
+    }
   }
 
   void configure() override {
@@ -87,6 +96,8 @@ private:
         .mouseSensitivity = 0.5f,
     };
   }
+
+  InstanceId teapot_{0};
 };
 
 VULKGRAPH_APP_RUN(TeapotApp)

@@ -1,10 +1,12 @@
 #include "vulkgraph/ui/components/exec_graph_panel.hh"
+#include "panel_text.hh"
 #include "vulkgraph/exec/capability.hh"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <imgui.h>
 #include <limits>
+#include <spdlog/fmt/fmt.h>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -193,7 +195,7 @@ void ExecGraphPanel::render() {
   }
   ImGui::EndDisabled();
   ImGui::SameLine();
-  ImGui::TextDisabled("%.0f%%", zoom_ * 100.0f);
+  panelText(fmt::format("{:.0f}%", zoom_ * 100.0f), ImGuiCol_TextDisabled);
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip(
         "Left to right: dependency direction\n"
@@ -209,7 +211,7 @@ void ExecGraphPanel::render() {
   const float summaryX = contentRight - summaryWidth;
   if (summaryX > ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x) {
     ImGui::SameLine(summaryX - ImGui::GetWindowPos().x);
-    ImGui::TextDisabled("%s", summary.data());
+    panelText(summary.data(), ImGuiCol_TextDisabled);
   }
   ImGui::Separator();
 
@@ -218,14 +220,14 @@ void ExecGraphPanel::render() {
   const float hintHeight = showHint ? ImGui::GetTextLineHeightWithSpacing() : 0;
   renderGraph(std::max(1.0f, available - hintHeight));
   if (showHint) {
-    ImGui::TextDisabled("Dependencies ->");
+    panelText("Dependencies ->", ImGuiCol_TextDisabled);
     const std::string_view hint{
         "Scroll to zoom / Drag to pan / Click to inspect"};
     if (contentRight > ImGui::GetItemRectMax().x +
                            ImGui::GetStyle().ItemSpacing.x +
                            ImGui::CalcTextSize(hint.data()).x) {
       ImGui::SameLine();
-      ImGui::TextDisabled("%s", hint.data());
+      panelText(hint, ImGuiCol_TextDisabled);
     }
   }
 }
@@ -338,9 +340,9 @@ void ExecGraphPanel::renderGraph(float height) {
       !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
     const auto &entry = passes_[*hoveredNode];
     ImGui::BeginTooltip();
-    ImGui::TextUnformatted(entry.pass.get().name().c_str());
-    ImGui::TextDisabled("%zu predecessors / %zu consumers",
-                        entry.dependencies.size(), entry.consumerCount);
+    panelHeading(entry.pass.get().name(),
+                 fmt::format("{} producers / {} consumers",
+                             entry.dependencies.size(), entry.consumerCount));
     ImGui::Separator();
     if (entry.pipeline) {
       ImGui::BulletText("Graphics pipeline");

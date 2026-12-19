@@ -10,6 +10,7 @@
 #include "vulkgraph/resource/textures/texture2d.hh"
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace vulkgraph::pipe {
@@ -94,6 +95,9 @@ public:
       -> DescriptorSet &;
   auto texture(uint32_t binding, const Attachment &attachment)
       -> DescriptorSet &;
+
+  [[nodiscard]] auto buffers(VkDescriptorType type) const
+      -> std::vector<std::pair<uint32_t, VkDescriptorBufferInfo>>;
 
   [[nodiscard]] auto set() const noexcept -> VkDescriptorSet { return set_; }
   [[nodiscard]] auto layout() const noexcept -> VkDescriptorSetLayout {

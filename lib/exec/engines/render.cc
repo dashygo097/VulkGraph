@@ -27,6 +27,7 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
   instance_->update(instanceDesc);
 
   surface_ = std::make_unique<core::Surface>(*instance_, window_);
+
   device_ = std::make_unique<core::Device>(*instance_, *surface_);
   device_->update(desc.device);
   if (!device_->supportsGraphics() || !device_->supportsPresent()) {
@@ -40,6 +41,7 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
     swapchainDesc.extent = {window_.width(), window_.height()};
   }
   swapchain_->update(swapchainDesc);
+
   (void)window_.consumeFramebufferResized();
 
   auto commandPoolDesc = desc.commandPool;
@@ -51,13 +53,20 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
     profilers_.push_back(
         std::make_unique<Profiler>(*device_, *command_pool_, desc.profiler));
   }
+
   executor_ =
       std::make_unique<Executor>(*device_, *command_pool_, desc.framesInFlight);
-  presentation_ = std::make_unique<Presentation>(*executor_, *swapchain_);
   executor_->setProfiler(profiler());
-  scene_ = std::make_unique<scene::Scene>(*device_, *command_pool_,
-                                          executor_->framesInFlight());
-  graph_ = std::make_unique<Graph>(*executor_, swapchain_->extent2D());
+
+  presentation_ = std::make_unique<Presentation>(*executor_, *swapchain_);
+
+  resources_ = std::make_unique<scene::ResourceTree>(*device_, *command_pool_,
+                                                     desc.framesInFlight);
+  scene_.emplace(*resources_);
+
+  graph_ = std::make_unique<Graph>(*executor_);
+  graph_->resize(swapchain_->extent2D());
+
   submitted_timings_.resize(desc.framesInFlight);
 }
 
@@ -287,6 +296,13 @@ auto RenderEngine::scene() -> scene::Scene & {
   return *scene_;
 }
 
+auto RenderEngine::resources() -> scene::ResourceTree & {
+  if (!resources_) {
+    VULKGRAPH_EXEC_ERROR("RenderEngine::resources() requested before update");
+  }
+  return *resources_;
+}
+
 auto RenderEngine::executor() -> Executor & {
   if (!executor_) {
     VULKGRAPH_EXEC_ERROR("RenderEngine::executor() requested before update");
@@ -356,6 +372,13 @@ auto RenderEngine::scene() const -> const scene::Scene & {
     VULKGRAPH_EXEC_ERROR("RenderEngine::scene() requested before update");
   }
   return *scene_;
+}
+
+auto RenderEngine::resources() const -> const scene::ResourceTree & {
+  if (!resources_) {
+    VULKGRAPH_EXEC_ERROR("RenderEngine::resources() requested before update");
+  }
+  return *resources_;
 }
 
 auto RenderEngine::executor() const -> const Executor & {

@@ -15,10 +15,12 @@
 
 namespace vulkgraph::exec {
 
-Graph::Graph(Executor &executor, VkExtent2D framebuffer)
-    : executor_(executor), framebuffer_(framebuffer) {}
+Graph::Graph(Executor &executor) : executor_(executor) {}
 
-Graph::~Graph() { destroy(); }
+Graph::~Graph() {
+  executor_.waitForPendingSubmissions();
+  destroy();
+}
 
 void Graph::ensureBuilding() const {
   if (state_ != State::Building) {
@@ -384,10 +386,16 @@ void Graph::refresh() {
 }
 
 void Graph::resize(VkExtent2D framebuffer) {
-  if (state_ != State::Created || framebuffer.width == 0 ||
-      framebuffer.height == 0) {
+  if (framebuffer.width == 0 || framebuffer.height == 0) {
+    VULKGRAPH_EXEC_ERROR("Graph resize requires a drawable framebuffer");
+  }
+  if (state_ == State::Building && passes_.empty()) {
+    framebuffer_ = framebuffer;
+    return;
+  }
+  if (state_ != State::Created) {
     VULKGRAPH_EXEC_ERROR(
-        "Graph resize requires a created graph and a drawable framebuffer");
+        "Graph resize requires an empty graph or a created graph");
   }
   try {
     for (const auto index : ordered_passes_) {

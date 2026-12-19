@@ -1,7 +1,9 @@
+# Compute apps
 add_subdirectory(vector_ops)
 add_subdirectory(mmul)
 add_subdirectory(softmax)
 
+# Render apps
 if(WINDOW_BACKEND STREQUAL "ANDROID")
   add_subdirectory(android_triangle)
 else()

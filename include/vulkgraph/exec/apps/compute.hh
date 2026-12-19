@@ -2,7 +2,7 @@
 
 #include "vulkgraph/exec/engines/compute.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/io/asset.hh"
+#include "vulkgraph/util/io/filesystem.hh"
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -11,11 +11,11 @@
 namespace vulkgraph::exec {
 
 struct ComputeAppDesc {
-  util::AssetDesc asset{};
+  util::FileSystemDesc fs{};
   ComputeEngineDesc engine{};
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
-    return asset.isValid() && engine.isValid();
+    return fs.isValid() && engine.isValid();
   }
 };
 
@@ -33,15 +33,15 @@ public:
 protected:
   ComputeAppDesc ctx{};
 
+  [[nodiscard]] auto fs() -> util::FileSystem &;
+  [[nodiscard]] auto fs() const -> const util::FileSystem &;
   [[nodiscard]] auto engine() -> ComputeEngine &;
   [[nodiscard]] auto engine() const -> const ComputeEngine &;
-  [[nodiscard]] auto assetSystem() -> util::AssetSystem &;
-  [[nodiscard]] auto assetSystem() const -> const util::AssetSystem &;
   [[nodiscard]] auto timer() -> util::Timer &;
   [[nodiscard]] auto timer() const -> const util::Timer &;
   [[nodiscard]] auto resolve(std::string_view path) const
       -> std::filesystem::path {
-    return assetSystem().resolve(path);
+    return fs().resolve(path);
   }
 
   virtual void configure() {}
@@ -51,7 +51,7 @@ protected:
 
 private:
   // components
-  std::unique_ptr<util::AssetSystem> asset_system_{};
+  std::unique_ptr<util::FileSystem> fs_{};
   std::unique_ptr<util::Timer> timer_{};
   ComputeEngine engine_{};
 

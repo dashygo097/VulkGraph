@@ -39,6 +39,11 @@ public:
     return descriptor_sets_.at(frame);
   }
 
+  [[nodiscard]] auto descriptorSets(uint32_t frame = 0) const
+      -> const std::vector<pipe::DescriptorSet> & {
+    return descriptor_sets_.at(frame);
+  }
+
   auto uniform(uint32_t set, uint32_t binding,
                const std::vector<res::UniformBuffer> &buffers)
       -> DescriptorSetsCapability & {

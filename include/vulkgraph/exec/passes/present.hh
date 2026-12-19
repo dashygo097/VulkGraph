@@ -23,6 +23,7 @@ public:
   explicit PresentPass(std::string name, Executor &executor,
                        const core::Device &device,
                        const Presentation &presentation);
+  ~PresentPass() override = default;
 
   void update(const PresentPassDesc &desc);
 

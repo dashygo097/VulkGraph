@@ -24,6 +24,7 @@ class UiLogSink : public spdlog::sinks::base_sink<std::mutex> {
 public:
   explicit UiLogSink(size_t max_messages = 1000)
       : max_messages_(max_messages) {}
+  ~UiLogSink() override = default;
 
   auto getMessages() -> std::vector<LogMessage> {
     std::scoped_lock<std::mutex> lock(this->mutex_);

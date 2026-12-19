@@ -12,10 +12,15 @@
 #include "vulkgraph/scene/geometry/vertex_input.hh"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
+
+namespace vulkgraph::scene {
+class Scene;
+}
 
 namespace vulkgraph::exec {
 
@@ -156,10 +161,10 @@ public:
   auto operator=(const RasterPass &) -> RasterPass & = delete;
 
   void update(const RasterPassDesc &desc);
-
-  auto mesh(const scene::IMesh &mesh, uint32_t instanceCount = 1,
+  auto mesh(const scene::Mesh &mesh, uint32_t instanceCount = 1,
             uint32_t firstInstance = 0) -> RasterPass &;
-  void clear() noexcept { meshes_.clear(); }
+  auto scene(const scene::Scene &scene) noexcept -> RasterPass &;
+  void clear() noexcept;
 
   [[nodiscard]] auto target(uint32_t frameIndex) const
       -> const pipe::OffscreenTarget & override;
@@ -189,9 +194,10 @@ private:
   pipe::GraphicsPipeline pipeline_;
   RasterPassDesc desc_{};
   std::unique_ptr<pipe::OffscreenTarget> target_{};
-  std::vector<std::tuple<std::reference_wrapper<const scene::IMesh>, uint32_t,
-                         uint32_t>>
+  std::vector<
+      std::tuple<std::reference_wrapper<const scene::Mesh>, uint32_t, uint32_t>>
       meshes_{};
+  std::optional<std::reference_wrapper<const scene::Scene>> scene_{};
 
   // helpers
   void validate(const RasterPassDesc &desc) const;

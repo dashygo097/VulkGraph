@@ -36,6 +36,7 @@ struct OffscreenTargetDesc {
 class OffscreenTarget {
 public:
   explicit OffscreenTarget(const core::Device &device) : device_(device) {}
+  ~OffscreenTarget() = default;
 
   OffscreenTarget(const OffscreenTarget &) = delete;
   auto operator=(const OffscreenTarget &) -> OffscreenTarget & = delete;

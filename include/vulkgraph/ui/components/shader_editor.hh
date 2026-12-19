@@ -33,10 +33,12 @@ struct ShaderEditorPipelineState {
 class ShaderEditor final : public UiComponent {
 public:
   explicit ShaderEditor(ImFont &codeFont);
+  ~ShaderEditor() override = default;
 
   void attachGraph(exec::Graph &graph);
   void detachGraph() noexcept;
   void update();
+  void font(ImFont &codeFont) noexcept { code_font_ = codeFont; }
 
 private:
   void render() override;
@@ -58,7 +60,7 @@ private:
   };
 
   // dependencies
-  ImFont &code_font_;
+  std::reference_wrapper<ImFont> code_font_;
   std::vector<PipelineSource> pipeline_sources_{};
 
   // components
@@ -120,10 +122,6 @@ private:
       std::optional<std::reference_wrapper<const pipe::GraphicsShaderStageDesc>>
           shader) -> std::string;
 
-  [[nodiscard]] static auto readTextFile(const std::string &path)
-      -> std::string;
-  [[nodiscard]] static auto writeTextFile(const std::string &path,
-                                          const std::string &text) -> bool;
   [[nodiscard]] static auto fileWriteTime(const std::string &path)
       -> std::optional<std::filesystem::file_time_type>;
 

@@ -33,11 +33,15 @@ void ComputeEngine::update(const ComputeEngineDesc &desc) {
   commandPoolDesc.queueRole = core::CommandQueueRole::Compute;
   command_pool_ = std::make_unique<core::CommandPool>(*device_);
   command_pool_->update(commandPoolDesc);
+
   profiler_ =
       std::make_unique<Profiler>(*device_, *command_pool_, desc.profiler);
+
   executor_ =
       std::make_unique<Executor>(*device_, *command_pool_, desc.framesInFlight);
+
   timer_ = std::make_unique<util::Timer>();
+
   graph_ = std::make_unique<Graph>(*executor_);
 }
 

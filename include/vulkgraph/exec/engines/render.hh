@@ -10,6 +10,7 @@
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/presentation.hh"
 #include "vulkgraph/exec/profiler.hh"
+#include "vulkgraph/scene/resource_tree.hh"
 #include "vulkgraph/scene/scene.hh"
 #include <chrono>
 #include <cstdint>
@@ -68,6 +69,7 @@ public:
   [[nodiscard]] auto swapchain() -> core::Swapchain &;
   [[nodiscard]] auto commandPool() -> core::CommandPool &;
   [[nodiscard]] auto scene() -> scene::Scene &;
+  [[nodiscard]] auto resources() -> scene::ResourceTree &;
   [[nodiscard]] auto executor() -> Executor &;
   [[nodiscard]] auto presentation() -> Presentation &;
   [[nodiscard]] auto profiler() -> Profiler &;
@@ -79,6 +81,7 @@ public:
   [[nodiscard]] auto swapchain() const -> const core::Swapchain &;
   [[nodiscard]] auto commandPool() const -> const core::CommandPool &;
   [[nodiscard]] auto scene() const -> const scene::Scene &;
+  [[nodiscard]] auto resources() const -> const scene::ResourceTree &;
   [[nodiscard]] auto executor() const -> const Executor &;
   [[nodiscard]] auto presentation() const -> const Presentation &;
   [[nodiscard]] auto profiler() const -> const Profiler &;
@@ -96,7 +99,8 @@ private:
   std::unique_ptr<core::Device> device_{};
   std::unique_ptr<core::Swapchain> swapchain_{};
   std::unique_ptr<core::CommandPool> command_pool_{};
-  std::unique_ptr<scene::Scene> scene_{};
+  std::unique_ptr<scene::ResourceTree> resources_{};
+  std::optional<scene::Scene> scene_{};
   std::vector<std::unique_ptr<Profiler>> profilers_{};
   uint32_t profiler_slot_{0};
   ProfileReport completed_profile_{};

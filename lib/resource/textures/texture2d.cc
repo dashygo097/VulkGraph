@@ -55,7 +55,7 @@ void Texture2D::upload(const std::optional<ImageViewDesc> &view) {
       imageDesc.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT) {
     VULKGRAPH_RES_ERROR("Texture2D files require a single-mip color image");
   }
-  const auto data = util::loadImage(desc_.filePath, desc_.forceRgba);
+  const auto data = util::ImageLoader::load(desc_.filePath, desc_.forceRgba);
   constexpr std::array unorm{VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM,
                              VK_FORMAT_R8G8B8_UNORM, VK_FORMAT_R8G8B8A8_UNORM};
   constexpr std::array srgb{VK_FORMAT_R8_SRGB, VK_FORMAT_R8G8_SRGB,

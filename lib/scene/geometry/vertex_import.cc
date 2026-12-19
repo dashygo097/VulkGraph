@@ -67,7 +67,7 @@ void VertexImporter::update(const VertexImportDesc &desc) {
   stride_ = binding->stride;
 }
 
-void VertexImporter::pack(const std::vector<util::ObjVBO> &source,
+void VertexImporter::pack(const std::vector<util::VertexData> &source,
                           std::byte *destination, size_t stride) const {
   if (stride != stride_) {
     VULKGRAPH_SCENE_ERROR(

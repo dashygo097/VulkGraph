@@ -32,7 +32,13 @@ enum class ThemeColor : uint8_t {
   Keyword,
   Number,
   String,
-  Constant
+  Constant,
+  Instance,
+  Mesh,
+  Prefab,
+  Material,
+  Texture,
+  Buffer,
 };
 
 struct ThemeDesc {

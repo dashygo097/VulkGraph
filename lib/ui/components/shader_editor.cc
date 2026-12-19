@@ -1,11 +1,12 @@
 #include "vulkgraph/ui/components/shader_editor.hh"
+#include "panel_text.hh"
 #include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/util/io/file.hh"
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <initializer_list>
@@ -539,9 +540,7 @@ auto ShaderEditor::collectTargets() -> std::vector<PipelineTarget> {
     const auto &name = pipeline->get().name();
     targets.push_back(PipelineTarget{
         .passName = pass.name(),
-        .pipelineName = name.empty()
-                            ? std::string{"<unnamed pipeline>"}
-                            : name,
+        .pipelineName = name.empty() ? std::string{"<unnamed pipeline>"} : name,
         .pipeline = pipeline->get(),
     });
   }
@@ -662,36 +661,6 @@ auto ShaderEditor::findShader(
   return std::nullopt;
 }
 
-auto ShaderEditor::readTextFile(const std::string &path) -> std::string {
-  if (path.empty()) {
-    return {};
-  }
-
-  std::ifstream file(path);
-  if (!file.is_open()) {
-    return {};
-  }
-
-  std::ostringstream ss;
-  ss << file.rdbuf();
-  return ss.str();
-}
-
-auto ShaderEditor::writeTextFile(const std::string &path,
-                                 const std::string &text) -> bool {
-  if (path.empty()) {
-    return false;
-  }
-
-  std::ofstream file(path, std::ios::binary | std::ios::trunc);
-  if (!file.is_open()) {
-    return false;
-  }
-
-  file << text;
-  return file.good();
-}
-
 auto ShaderEditor::fileWriteTime(const std::string &path)
     -> std::optional<std::filesystem::file_time_type> {
   if (path.empty()) {
@@ -739,7 +708,8 @@ auto ShaderEditor::shaderSource(
     return module.glslCompile.source;
   }
 
-  return readTextFile(module.glslCompile.path);
+  std::error_code error;
+  return util::File::readText(module.glslCompile.path, error);
 }
 
 void ShaderEditor::reloadFromPipelineIfChanged() {
@@ -810,10 +780,13 @@ void ShaderEditor::reloadFromPipeline() {
     frag_editor_.SetText(fragSource);
   }
 
+  std::error_code vertError;
+  std::error_code fragError;
   vert_file_ = ShaderEditorFileState{
       .path = vertPath,
       .write_time = vertWriteTime.value_or(std::filesystem::file_time_type{}),
-      .disk_text = vertPath.empty() ? std::string{} : readTextFile(vertPath),
+      .disk_text = vertPath.empty() ? std::string{}
+                                    : util::File::readText(vertPath, vertError),
       .synced_text = vertSource,
       .file_backed = !vertPath.empty(),
       .conflict = false,
@@ -822,7 +795,8 @@ void ShaderEditor::reloadFromPipeline() {
   frag_file_ = ShaderEditorFileState{
       .path = fragPath,
       .write_time = fragWriteTime.value_or(std::filesystem::file_time_type{}),
-      .disk_text = fragPath.empty() ? std::string{} : readTextFile(fragPath),
+      .disk_text = fragPath.empty() ? std::string{}
+                                    : util::File::readText(fragPath, fragError),
       .synced_text = fragSource,
       .file_backed = !fragPath.empty(),
       .conflict = false,
@@ -836,7 +810,13 @@ void ShaderEditor::reloadFromPipeline() {
       .frag = frag_file_,
   };
 
-  setStatus("Loaded target: " + loaded_target_key_, false);
+  if (vertError || fragError) {
+    setStatus("Could not read " + (vertError ? vertPath : fragPath) + ": " +
+                  (vertError ? vertError : fragError).message(),
+              true);
+  } else {
+    setStatus("Loaded target: " + loaded_target_key_, false);
+  }
 }
 
 void ShaderEditor::refreshFileBackedShaders(
@@ -866,7 +846,11 @@ void ShaderEditor::refreshFileBackedShaders(
       return;
     }
 
-    const std::string diskText = readTextFile(path);
+    std::error_code error;
+    const auto diskText = util::File::readText(path, error);
+    if (error) {
+      return;
+    }
     state = ShaderEditorFileState{
         .path = path,
         .write_time =
@@ -891,8 +875,9 @@ void ShaderEditor::refreshFileBackedShaders(
       return std::nullopt;
     }
 
-    const std::string diskText = readTextFile(state.path);
-    if (diskText == state.disk_text) {
+    std::error_code error;
+    const auto diskText = util::File::readText(state.path, error);
+    if (error || diskText == state.disk_text) {
       return std::nullopt;
     }
 
@@ -910,7 +895,8 @@ void ShaderEditor::refreshFileBackedShaders(
       state.frag = frag_file_;
     } else {
       const auto &shaders = target.pipeline.get().shaders();
-      initFileState(state.vert, findShader(shaders, VK_SHADER_STAGE_VERTEX_BIT));
+      initFileState(state.vert,
+                    findShader(shaders, VK_SHADER_STAGE_VERTEX_BIT));
       initFileState(state.frag,
                     findShader(shaders, VK_SHADER_STAGE_FRAGMENT_BIT));
     }
@@ -1033,11 +1019,12 @@ auto ShaderEditor::applyToPipeline(bool saveFiles) -> bool {
 
   loaded_revision_ = pipeline->get().revision();
   auto sync = [saveFiles](ShaderEditorFileState &file,
-                          const std::string &source) {
+                          const std::string &source) -> std::error_code {
     file.synced_text = source;
     if (saveFiles && file.file_backed) {
-      if (!writeTextFile(file.path, source)) {
-        return false;
+      std::error_code error;
+      if (!util::File::writeText(file.path, source, error)) {
+        return error;
       }
       file.disk_text = source;
       file.conflict = false;
@@ -1045,15 +1032,16 @@ auto ShaderEditor::applyToPipeline(bool saveFiles) -> bool {
         file.write_time = *time;
       }
     }
-    return true;
+    return {};
   };
 
-  const bool vertexSaved = sync(vert_file_, vertexSource);
-  const bool fragmentSaved = sync(frag_file_, fragmentSource);
+  const auto vertexError = sync(vert_file_, vertexSource);
+  const auto fragmentError = sync(frag_file_, fragmentSource);
   pipeline_files_[loaded_target_key_] = {vert_file_, frag_file_};
-  if (!vertexSaved || !fragmentSaved) {
+  if (vertexError || fragmentError) {
     setStatus("Applied shaders but could not save " +
-                  (!vertexSaved ? vert_file_.path : frag_file_.path),
+                  (vertexError ? vert_file_.path : frag_file_.path) + ": " +
+                  (vertexError ? vertexError : fragmentError).message(),
               true);
     return false;
   }
@@ -1253,7 +1241,7 @@ auto ShaderEditor::render() -> void {
                         ImGuiWindowFlags_HorizontalScrollbar |
                             ImGuiWindowFlags_AlwaysHorizontalScrollbar |
                             ImGuiWindowFlags_NoMove)) {
-    ImGui::PushFont(&code_font_, 0.0f);
+    ImGui::PushFont(&code_font_.get(), 0.0f);
     const auto origin = ImGui::GetCursorScreenPos();
     editor.Render("##shader_source", ImVec2(0.0f, 0.0f));
     if (ImGui::IsWindowFocused() && !editor.IsReadOnly()) {
@@ -1277,18 +1265,14 @@ auto ShaderEditor::render() -> void {
   ImGui::PopStyleVar();
 
   if (!status_message_.empty()) {
-    if (ImGui::BeginChild("##shader_status", ImVec2(0.0f, statusHeight),
-                          ImGuiChildFlags_None,
-                          ImGuiWindowFlags_HorizontalScrollbar)) {
+    if (ImGui::BeginChild("##shader_status", ImVec2(0.0f, statusHeight))) {
       if (status_is_error_) {
-        ImGui::TextColored(error_color_, "[!] Error");
+        ImGui::PushStyleColor(ImGuiCol_Text, error_color_);
+        panelText("Error");
+        ImGui::PopStyleColor();
       }
-      ImGui::PushStyleColor(
-          ImGuiCol_Text,
-          style.Colors[status_is_error_ ? ImGuiCol_Text
-                                        : ImGuiCol_TextDisabled]);
-      ImGui::TextUnformatted(status_message_.c_str());
-      ImGui::PopStyleColor();
+      panelMessage(status_message_,
+                   status_is_error_ ? ImGuiCol_Text : ImGuiCol_TextDisabled);
     }
     ImGui::EndChild();
   }
@@ -1300,7 +1284,7 @@ auto ShaderEditor::render() -> void {
                 dirty ? "Modified   " : "",
                 fileState.conflict ? "Disk conflict   " : "", coords.mLine + 1,
                 coords.mColumn + 1);
-  ImGui::TextDisabled("%s", info.data());
+  panelText(info.data(), ImGuiCol_TextDisabled);
 }
 
 } // namespace vulkgraph::ui

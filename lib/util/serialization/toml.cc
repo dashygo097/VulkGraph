@@ -1,64 +1,42 @@
 #include "vulkgraph/util/serialization/toml.hh"
 #include "vulkgraph/logger.hh"
-#include <atomic>
-#include <chrono>
-#include <cstdint>
-#include <fstream>
+#include "vulkgraph/util/io/file.hh"
 #include <glm/vec3.hpp>
-#include <string>
+#include <sstream>
 
 namespace vulkgraph::util {
 
 auto Toml::load(const std::filesystem::path &path)
     -> std::optional<toml::table> {
+  std::error_code error;
+  const auto text = File::readText(path, error);
+  if (error) {
+    VULKGRAPH_UTIL_WARN("Failed to read TOML file '{}': {}", path.string(),
+                        error.message());
+    return std::nullopt;
+  }
   try {
-    return toml::parse_file(path.string());
-  } catch (const toml::parse_error &error) {
+    return toml::parse(text, path.string());
+  } catch (const toml::parse_error &parseError) {
     VULKGRAPH_UTIL_WARN("Failed to parse TOML file '{}': {}", path.string(),
-                        error.description());
+                        parseError.description());
     return std::nullopt;
   }
 }
 
 auto Toml::save(const std::filesystem::path &path, const toml::table &data)
     -> bool {
-  static std::atomic<uint64_t> sequence{0};
-  auto staging = path;
-  staging += ".tmp-" +
-             std::to_string(
-                 std::chrono::steady_clock::now().time_since_epoch().count()) +
-             "-" +
-             std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
-
-  std::error_code error;
-  if (!std::filesystem::create_directory(staging, error)) {
-    VULKGRAPH_UTIL_WARN(
-        "Failed to create staging directory for TOML file '{}': {}",
-        path.string(), error ? error.message() : "directory exists");
-    return false;
-  }
-
-  const auto temporary = staging / path.filename();
-  std::ofstream file(temporary);
+  std::ostringstream text;
   constexpr auto flags =
       toml::toml_formatter::default_flags & ~toml::format_flags::indentation;
-  file << toml::toml_formatter{data, flags};
-  file.close();
-  bool saved = false;
-  if (file) {
-    std::filesystem::rename(temporary, path, error);
-    saved = !error;
-  }
-
-  if (!saved) {
+  text << toml::toml_formatter{data, flags};
+  std::error_code error;
+  if (!text || !File::writeText(path, text.str(), error)) {
     VULKGRAPH_UTIL_WARN("Failed to save TOML file '{}': {}", path.string(),
-                        error ? error.message() : "write failed");
+                        error ? error.message() : "formatting failed");
+    return false;
   }
-
-  std::error_code cleanupError;
-  std::filesystem::remove(temporary, cleanupError);
-  std::filesystem::remove(staging, cleanupError);
-  return saved;
+  return true;
 }
 
 void Toml::write(toml::table &data, std::string_view key,

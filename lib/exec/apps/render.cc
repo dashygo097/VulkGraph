@@ -13,20 +13,20 @@ auto RenderApplication::hasUI() const noexcept -> bool {
   return static_cast<bool>(ui_);
 }
 
-auto RenderApplication::assetSystem() -> util::AssetSystem & {
-  if (!asset_system_) {
+auto RenderApplication::fs() -> util::FileSystem & {
+  if (!fs_) {
     VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::assetSystem() requested before initialization");
+        "RenderApplication::fs() requested before initialization");
   }
-  return *asset_system_;
+  return *fs_;
 }
 
-auto RenderApplication::assetSystem() const -> const util::AssetSystem & {
-  if (!asset_system_) {
+auto RenderApplication::fs() const -> const util::FileSystem & {
+  if (!fs_) {
     VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::assetSystem() requested before initialization");
+        "RenderApplication::fs() requested before initialization");
   }
-  return *asset_system_;
+  return *fs_;
 }
 
 auto RenderApplication::engine() -> RenderEngine & {
@@ -134,9 +134,9 @@ void RenderApplication::initVulkan() {
     VULKGRAPH_EXEC_ERROR("invalid app config");
   }
 
-  // asset
-  asset_system_ = std::make_unique<util::AssetSystem>();
-  asset_system_->update(ctx.asset);
+  // file system
+  fs_ = std::make_unique<util::FileSystem>();
+  fs_->update(ctx.fs);
 
   // window
   window_.update(ctx.window);
@@ -172,7 +172,7 @@ void RenderApplication::initVulkan() {
   if (ctx.ui) {
     ui_ = std::make_unique<ui::UI>(
         window_, engine().instance(), engine().device(), engine().scene(),
-        *asset_system_, *camera_, *input_tracer_, *timer_);
+        engine().resources(), *fs_, *camera_, *input_tracer_, *timer_);
     ui_->update(*ctx.ui);
     if (saved && saved->ui) {
       ui_->restore(*saved->ui);
@@ -228,9 +228,12 @@ auto RenderApplication::loadSnapshot() const
   if (ctx.ui) {
     ui::Theme theme;
     theme.update(ctx.ui->theme);
+    ui::Font font;
+    font.update(ctx.ui->font);
     saved.ui = ui::UiSnapshot{.layoutMode = ctx.ui->layoutMode,
                               .theme = theme.snapshot(),
-                              .viewportFlipY = ctx.ui->viewportFlipY};
+                              .viewportFlipY = ctx.ui->viewportFlipY,
+                              .font = font.snapshot()};
   }
   if (!saved.load(path)) {
     VULKGRAPH_EXEC_WARN("Failed to load snapshot: {}", path.string());

@@ -37,8 +37,8 @@ void ComputeApplication::initialize() {
     VULKGRAPH_EXEC_ERROR("invalid compute app config");
   }
 
-  asset_system_ = std::make_unique<util::AssetSystem>();
-  asset_system_->update(ctx.asset);
+  fs_ = std::make_unique<util::FileSystem>();
+  fs_->update(ctx.fs);
   timer_ = std::make_unique<util::Timer>();
   engine_.update(ctx.engine);
   createResources();
@@ -46,20 +46,20 @@ void ComputeApplication::initialize() {
   engine_.create();
 }
 
-auto ComputeApplication::assetSystem() -> util::AssetSystem & {
-  if (!asset_system_) {
+auto ComputeApplication::fs() -> util::FileSystem & {
+  if (!fs_) {
     VULKGRAPH_EXEC_ERROR(
-        "ComputeApplication::assetSystem() requested before initialization");
+        "ComputeApplication::fs() requested before initialization");
   }
-  return *asset_system_;
+  return *fs_;
 }
 
-auto ComputeApplication::assetSystem() const -> const util::AssetSystem & {
-  if (!asset_system_) {
+auto ComputeApplication::fs() const -> const util::FileSystem & {
+  if (!fs_) {
     VULKGRAPH_EXEC_ERROR(
-        "ComputeApplication::assetSystem() requested before initialization");
+        "ComputeApplication::fs() requested before initialization");
   }
-  return *asset_system_;
+  return *fs_;
 }
 
 auto ComputeApplication::engine() -> ComputeEngine & { return engine_; }

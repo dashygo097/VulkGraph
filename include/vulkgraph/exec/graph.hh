@@ -23,7 +23,7 @@ namespace vulkgraph::exec {
 
 class Graph {
 public:
-  explicit Graph(Executor &executor, VkExtent2D framebuffer = {});
+  explicit Graph(Executor &executor);
   ~Graph();
 
   Graph(const Graph &) = delete;

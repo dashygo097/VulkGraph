@@ -1,15 +1,12 @@
 #include <vulkgraph.hh>
 
-#include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
-#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 using namespace vulkgraph::exec;
 using namespace vulkgraph::res;
@@ -17,15 +14,18 @@ using namespace vulkgraph::scene;
 
 namespace {
 
-struct alignas(16) FrameUBO {
-  glm::mat4 viewProjection;
-  glm::mat4 skyFromClip;
-  glm::mat4 lightViewProjection;
-  glm::vec4 eyeInScene;
-  glm::vec4 lightPosition;
+struct alignas(16) CameraUBO {
+  glm::mat4 viewProjection{1.0f};
+  glm::mat4 skyFromClip{1.0f};
+  glm::vec4 eyeInScene{0.0f};
 };
 
-struct alignas(16) Material {
+struct alignas(16) LightUBO {
+  glm::mat4 viewProjection;
+  glm::vec4 position;
+};
+
+struct alignas(16) ExhibitMaterial {
   glm::vec4 baseColor;
   glm::vec4 emission;
   float roughness;
@@ -35,137 +35,131 @@ struct alignas(16) Material {
 
 struct alignas(16) Exhibit {
   glm::mat4 model;
-  Material material;
+  ExhibitMaterial material;
 };
 
-enum ExhibitSlot : uint32_t {
-  Room,
-  RedWall,
-  GreenWall,
-  Lamp,
-  ShortPlinth,
-  TallPlinth,
-  CopperSphere,
-  SteelSphere,
-  ExhibitCount,
-};
-
-constexpr std::array<std::string_view, CopperSphere> CornellParts{
-    "floor", "left", "right", "light", "shortbox", "tallbox"};
+constexpr uint32_t ExhibitCapacity = 8;
 
 constexpr auto HdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr auto DepthFormat = VK_FORMAT_D32_SFLOAT;
 constexpr VkExtent2D ShadowExtent{1536, 1536};
 constexpr uint32_t BloomDownsample = 4;
 constexpr char SelectionOverlay[] = "Mesh selection";
-
-const glm::vec3 KeyLight{2.78f, 5.37f, 2.80f};
-const glm::vec3 CopperCenter{1.86f, 2.31f, 1.68f};
-const glm::vec3 SteelCenter{3.69f, 3.92f, 3.51f};
-
-static_assert(sizeof(FrameUBO) == 224);
-static_assert(sizeof(Material) == 48 && sizeof(Exhibit) == 112);
+constexpr char ShadowPass[] = "Shadow depth";
 
 } // namespace
 
 class SkyboxApp : public RenderApplication {
 private:
   void createResources() override {
-    engine().scene().createCubemap(
+    auto &resources = engine().resources();
+    resources.createCubemap(
         "environment",
-        {resolve("textures/skybox/right.ppm").string(),
-         resolve("textures/skybox/left.ppm").string(),
-         resolve("textures/skybox/top.ppm").string(),
-         resolve("textures/skybox/bottom.ppm").string(),
-         resolve("textures/skybox/front.ppm").string(),
-         resolve("textures/skybox/back.ppm").string()},
-        VK_FORMAT_R8G8B8A8_SRGB);
+        CubemapDesc::files({resolve("textures/skybox/right.ppm").string(),
+                            resolve("textures/skybox/left.ppm").string(),
+                            resolve("textures/skybox/top.ppm").string(),
+                            resolve("textures/skybox/bottom.ppm").string(),
+                            resolve("textures/skybox/front.ppm").string(),
+                            resolve("textures/skybox/back.ppm").string()},
+                           VK_FORMAT_R8G8B8A8_SRGB));
 
-    for (const auto part : CornellParts) {
-      const std::string name{part};
-      engine().scene().loadMesh<SurfaceVBO>(
-          name, resolve("objects/cornellbox/" + name + ".obj"));
-    }
-    createSphere();
+    resources.create<Material>(
+        "concrete",
+        ExhibitMaterial{.baseColor = {0.60f, 0.64f, 0.70f, 1.0f},
+                        .emission = glm::vec4{0.0f},
+                        .roughness = 0.54f});
+    resources.create<Material>(
+        "light",
+        ExhibitMaterial{.baseColor = {1.0f, 0.91f, 0.72f, 1.0f},
+                        .emission = {7.0f, 5.4f, 3.3f, 0.0f},
+                        .roughness = 0.75f});
+    resources.create<Material>(
+        "copper",
+        ExhibitMaterial{.baseColor = {0.95f, 0.46f, 0.20f, 1.0f},
+                        .emission = glm::vec4{0.0f},
+                        .roughness = 0.32f,
+                        .metallic = 1.0f});
+    resources.create<Material>(
+        "steel",
+        ExhibitMaterial{.baseColor = {0.70f, 0.84f, 0.95f, 1.0f},
+                        .emission = glm::vec4{0.0f},
+                        .roughness = 0.14f,
+                        .metallic = 1.0f});
 
-    const std::array<Exhibit, ExhibitCount> exhibits{{
-        {glm::mat4{1.0f}, {{0.60f, 0.64f, 0.70f, 1.0f}, {}, 0.54f, 0.0f, 1.5f}},
-        {glm::mat4{1.0f},
-         {{0.53f, 0.055f, 0.037f, 1.0f}, {}, 0.65f, 0.0f, 0.0f}},
-        {glm::mat4{1.0f},
-         {{0.037f, 0.37f, 0.22f, 1.0f}, {}, 0.65f, 0.0f, 0.0f}},
-        {glm::mat4{1.0f},
-         {{1.0f, 0.91f, 0.72f, 1.0f},
-          {7.0f, 5.4f, 3.3f, 0.0f},
-          0.75f,
-          0.0f,
-          0.0f}},
-        {glm::mat4{1.0f},
-         {{0.26f, 0.18f, 0.13f, 1.0f}, {}, 0.42f, 0.18f, 0.0f}},
-        {glm::mat4{1.0f},
-         {{0.12f, 0.17f, 0.22f, 1.0f}, {}, 0.38f, 0.18f, 0.0f}},
-        {glm::scale(glm::translate(glm::mat4{1.0f}, CopperCenter),
-                    glm::vec3{0.66f}),
-         {{0.95f, 0.46f, 0.20f, 1.0f}, {}, 0.32f, 1.0f, 0.0f}},
-        {glm::scale(glm::translate(glm::mat4{1.0f}, SteelCenter),
-                    glm::vec3{0.62f}),
-         {{0.70f, 0.84f, 0.95f, 1.0f}, {}, 0.14f, 1.0f, 0.0f}},
-    }};
+    addCornell("Floor", "floor", "concrete", false);
+    addCornell("Left wall", "left", "concrete", false);
+    addCornell("Right wall", "right", "concrete", false);
+    addCornell("Light", "light", "light", false);
+    addCornell("Short plinth", "shortbox", "concrete", true);
+    addCornell("Tall plinth", "tallbox", "concrete", true);
 
-    engine().scene().createUniformBuffer("frame", FrameUBO{});
-    engine().scene().createUniformBuffer("exhibits", exhibits);
+    const auto [vertices, indices] =
+        Geometry::uvSphere<SurfaceVBO>(1.0f, 48, 24);
+    resources.createMesh("sphere", vertices, indices);
 
+    auto &scene = engine().scene();
+    resources.createPrefab(
+        "Copper sphere",
+        {.name = "Copper sphere",
+         .mesh = "sphere",
+         .material = "copper",
+         .model =
+             glm::scale(glm::translate(glm::mat4{1.0f}, {1.86f, 2.31f, 1.68f}),
+                        glm::vec3{0.66f})});
+    shadow_casters_.insert(scene.add("Copper sphere"));
+
+    resources.createPrefab(
+        "Steel sphere",
+        {.name = "Steel sphere",
+         .mesh = "sphere",
+         .material = "steel",
+         .model =
+             glm::scale(glm::translate(glm::mat4{1.0f}, {3.69f, 3.92f, 3.51f}),
+                        glm::vec3{0.62f})});
+    shadow_casters_.insert(scene.add("Steel sphere"));
+
+    resources.createUniformBuffer<CameraUBO>("camera");
+    resources.createUniformBuffer<std::array<Exhibit, ExhibitCapacity>>(
+        "exhibits");
+
+    const glm::vec3 lightPosition{2.78f, 5.37f, 2.80f};
+    const glm::vec3 lightTarget{2.78f, 0.0f, 2.80f};
     auto lightProjection =
         glm::perspectiveRH_ZO(glm::radians(112.0f), 1.0f, 0.35f, 12.0f);
     lightProjection[1][1] *= -1.0f;
-    light_view_projection_ =
-        lightProjection * glm::lookAt(KeyLight, glm::vec3{2.78f, 0.0f, 2.80f},
-                                      glm::vec3{0.0f, 0.0f, -1.0f});
+    resources.createUniformBuffer(
+        "light",
+        LightUBO{lightProjection * glm::lookAt(lightPosition, lightTarget,
+                                               glm::vec3{0.0f, 0.0f, -1.0f}),
+                 glm::vec4{lightPosition, 1.0f}});
   }
 
-  void createSphere() {
-    constexpr uint16_t Segments = 48;
-    constexpr uint16_t Bands = 24;
-
-    std::vector<SurfaceVBO> vertices;
-    std::vector<uint16_t> indices;
-    vertices.reserve((Bands + 1) * (Segments + 1));
-    indices.reserve(Bands * Segments * 6);
-    for (uint16_t band = 0; band <= Bands; ++band) {
-      const float latitude = glm::pi<float>() * band / Bands;
-      const float radius = std::sin(latitude);
-      const float height = std::cos(latitude);
-      for (uint16_t segment = 0; segment <= Segments; ++segment) {
-        const float longitude = glm::two_pi<float>() * segment / Segments;
-        const glm::vec3 normal{radius * std::cos(longitude), height,
-                               radius * std::sin(longitude)};
-        vertices.push_back({normal, normal});
-
-        if (band < Bands && segment < Segments) {
-          const auto a = static_cast<uint16_t>(band * (Segments + 1) + segment);
-          const auto b = static_cast<uint16_t>(a + Segments + 1);
-          const auto c = static_cast<uint16_t>(b + 1);
-          const auto d = static_cast<uint16_t>(a + 1);
-          indices.insert(indices.end(), {a, b, d, d, b, c});
-        }
-      }
+  void addCornell(std::string_view name, std::string_view object,
+                  std::string_view material, bool castsShadow) {
+    auto &resources = engine().resources();
+    const std::string filename(object);
+    const auto mesh = "cornell/" + filename;
+    resources.loadMesh<SurfaceVBO>(
+        mesh, resolve("objects/cornellbox/" + filename + ".obj"));
+    resources.createPrefab(
+        mesh, {.name = std::string(name),
+               .mesh = mesh,
+               .material = std::string(material)});
+    const auto instance = engine().scene().add(mesh);
+    if (castsShadow) {
+      shadow_casters_.insert(instance);
     }
-    engine().scene().createMesh<SurfaceVBO>("sphere", vertices, indices);
   }
 
   void buildGraph() override {
     const auto positionInput = SurfaceVBO::positionInputDesc();
-    auto shadowDesc = RasterPassDesc::shadowMap("Shadow depth", ShadowExtent,
+    auto shadowDesc = RasterPassDesc::shadowMap(ShadowPass, ShadowExtent,
                                                 DepthFormat, positionInput,
                                                 1.2f, 1.75f, VK_CULL_MODE_NONE);
     shadowDesc.uniform(0, 0).uniform(0, 1);
     shadowDesc.pipeline.vertexShader(ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/shadow/shadow.vert")));
-    auto &shadow = engine().graph().raster("Shadow depth", shadowDesc);
-    shadow
-        .mesh(engine().scene().mesh(CornellParts[ShortPlinth]), 1, ShortPlinth)
-        .mesh(engine().scene().mesh(CornellParts[TallPlinth]), 1, TallPlinth)
-        .mesh(engine().scene().mesh("sphere"), 2, CopperSphere);
+    auto &shadow = engine().graph().raster(ShadowPass, shadowDesc);
 
     auto sceneDesc =
         RasterPassDesc::offscreen("Cornell lighting", HdrFormat, DepthFormat,
@@ -178,6 +172,7 @@ private:
                  VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
         .texture(0, 2)
         .texture(0, 3)
+        .uniform(0, 4, VK_SHADER_STAGE_FRAGMENT_BIT)
         .clearColor(0.0f, 0.0f, 0.0f, 0.0f);
     sceneDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
@@ -186,18 +181,19 @@ private:
             resolve("shaders/cornell/cornell.frag")))
         .noCull();
     auto &lighting = engine().graph().raster("Cornell lighting", sceneDesc);
-    for (uint32_t index = Room; index < CornellParts.size(); ++index) {
-      lighting.mesh(engine().scene().mesh(CornellParts[index]), 1, index);
-    }
-    lighting.mesh(engine().scene().mesh("sphere"), 2, CopperSphere);
 
-    const auto &frameUniforms = engine().scene().uniformBuffer("frame");
-    const auto &objectUniforms = engine().scene().uniformBuffer("exhibits");
-    const auto &environment = engine().scene().cubemap("environment");
-    shadow.uniform(0, 0, frameUniforms).uniform(0, 1, objectUniforms);
-    lighting.uniform(0, 0, frameUniforms)
-        .uniform(0, 1, objectUniforms)
-        .texture(0, 3, environment);
+    lighting.scene(engine().scene());
+
+    auto &resources = engine().resources();
+    const auto &cameraUniforms = resources.uniform("camera");
+    const auto &lightUniforms = resources.uniform("light");
+    const auto &exhibitUniforms = resources.uniform("exhibits");
+    const auto &environment = resources.cubemap("environment");
+    shadow.uniform(0, 0, lightUniforms).uniform(0, 1, exhibitUniforms);
+    lighting.uniform(0, 0, cameraUniforms)
+        .uniform(0, 1, exhibitUniforms)
+        .texture(0, 3, environment)
+        .uniform(0, 4, lightUniforms);
 
     const auto fullscreenVertex = ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/composite/composite.vert"));
@@ -212,7 +208,8 @@ private:
 
     auto selectionDesc =
         OverlayPassDesc::wireframe(vulkgraph::pipe::GraphicsPipelineDesc::mesh(
-            SelectionOverlay, positionInput.bindings, positionInput.attributes));
+            SelectionOverlay, positionInput.bindings,
+            positionInput.attributes));
     selectionDesc.uniform(0, 0).uniform(0, 1);
     selectionDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
@@ -222,8 +219,7 @@ private:
     auto &selection =
         engine().graph().overlay(SelectionOverlay, lighting, selectionDesc);
     selection.dependsOn(extract);
-    selection.uniform(0, 0, frameUniforms).uniform(0, 1, objectUniforms);
-    highlighted_mesh_.clear();
+    selection.uniform(0, 0, cameraUniforms).uniform(0, 1, exhibitUniforms);
 
     auto horizontalDesc = FullscreenPassDesc::postProcess(
         "Bloom horizontal", HdrFormat, BloomDownsample);
@@ -250,7 +246,7 @@ private:
             resolve("shaders/composite/composite.frag")));
     auto &composite =
         engine().graph().fullscreen("Skybox and tone mapping", compositeDesc);
-    composite.texture(0, 2, environment).uniform(0, 3, frameUniforms);
+    composite.texture(0, 2, environment).uniform(0, 3, cameraUniforms);
 
     engine()
         .graph()
@@ -268,29 +264,43 @@ private:
     const auto frame = engine().executor().frameSlot();
     const auto view = camera().view();
     const auto projection = camera().proj();
-    const FrameUBO uniform{
+    const CameraUBO cameraUniform{
         projection * view,
         glm::inverse(projection * glm::mat4{glm::mat3{view}}),
-        light_view_projection_, glm::vec4{camera().pos(), 1.0f},
-        glm::vec4{KeyLight, 1.0f}};
-    scene.uniformBuffer("frame")[frame].update(uniform);
+        glm::vec4{camera().pos(), 1.0f}};
+    auto &graph = engine().graph();
+    auto &resources = engine().resources();
+    resources.uniform("camera")[frame].update(cameraUniform);
 
-    const auto &selected = scene.selectedMeshName();
-    if (selected != highlighted_mesh_) {
-      auto &overlay =
-          engine().graph().getPass<OverlayPass>(SelectionOverlay)->get();
-      if (selected == "sphere") {
-        overlay.mesh(scene.mesh(selected), 2, CopperSphere);
-      } else if (const auto part = std::find(CornellParts.begin(),
-                                             CornellParts.end(), selected);
-                 part != CornellParts.end()) {
-        overlay.mesh(scene.mesh(selected), 1,
-                     static_cast<uint32_t>(part - CornellParts.begin()));
-      } else {
-        overlay.clearMesh();
+    auto &shadow = graph.getPass<RasterPass>(ShadowPass)->get();
+    auto &overlay = graph.getPass<OverlayPass>(SelectionOverlay)->get();
+    shadow.clear();
+
+    const auto &selection = ui().selection();
+    const auto selected =
+        selection.type == vulkgraph::ui::SelectionType::Instance
+            ? selection.instance
+            : InstanceId{0};
+    const auto instances = scene.instances();
+    std::array<Exhibit, ExhibitCapacity> exhibits{};
+    bool highlighted = false;
+    for (uint32_t index = 0; index < instances.size(); ++index) {
+      const auto id = instances[index];
+      exhibits.at(index) = {scene.model(id),
+                            scene.material(id)->get().data<ExhibitMaterial>()};
+      const auto &mesh = scene.mesh(id);
+      if (shadow_casters_.find(id) != shadow_casters_.end()) {
+        shadow.mesh(mesh, 1, index);
       }
-      highlighted_mesh_ = selected;
+      if (id == selected) {
+        overlay.mesh(mesh, 1, index);
+        highlighted = true;
+      }
     }
+    if (!highlighted) {
+      overlay.clear();
+    }
+    resources.uniform("exhibits")[frame].update(exhibits);
   }
 
   void configure() override {
@@ -307,8 +317,7 @@ private:
   }
 
   // state
-  glm::mat4 light_view_projection_{1.0f};
-  std::string highlighted_mesh_{};
+  std::set<InstanceId> shadow_casters_{};
 };
 
 VULKGRAPH_APP_RUN(SkyboxApp)

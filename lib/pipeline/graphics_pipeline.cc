@@ -15,6 +15,12 @@ GraphicsPipeline::Version::Version(const core::Device &device,
                                    VkGraphicsPipelineCreateInfo pipelineInfo,
                                    std::string_view name)
     : device_(device) {
+  const auto *input = pipelineInfo.pVertexInputState;
+  if (input && input->vertexBindingDescriptionCount != 0) {
+    const auto *bindings = input->pVertexBindingDescriptions;
+    vertex_bindings_.assign(bindings,
+                            bindings + input->vertexBindingDescriptionCount);
+  }
   if (vkCreatePipelineLayout(device_.device(), &layoutInfo, nullptr,
                              &layout_) != VK_SUCCESS) {
     VULKGRAPH_PIPE_ERROR("Failed to create graphics pipeline layout for '{}'",
@@ -248,8 +254,8 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
   return true;
 }
 
-auto GraphicsPipeline::updateShaders(std::vector<GraphicsShaderStageDesc> shaders)
-    -> bool {
+auto GraphicsPipeline::updateShaders(
+    std::vector<GraphicsShaderStageDesc> shaders) -> bool {
   auto desc = desc_;
   desc.shaders = std::move(shaders);
   return update(desc);

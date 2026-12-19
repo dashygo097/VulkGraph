@@ -206,6 +206,24 @@ auto Theme::color(ThemeColor role, ThemeColorSpace target) const -> ImVec4 {
   case ThemeColor::Constant:
     ink = rgb(dark_ ? 0xffcb6b : 0x725000);
     break;
+  case ThemeColor::Instance:
+    ink = rgb(dark_ ? 0x9bc0f4 : 0x173e76);
+    break;
+  case ThemeColor::Mesh:
+    ink = rgb(dark_ ? 0x82cfd7 : 0x0c4d56);
+    break;
+  case ThemeColor::Prefab:
+    ink = rgb(dark_ ? 0xc6a9f0 : 0x4b2b78);
+    break;
+  case ThemeColor::Material:
+    ink = rgb(dark_ ? 0xecca8d : 0x603c09);
+    break;
+  case ThemeColor::Texture:
+    ink = rgb(dark_ ? 0xa2d1ad : 0x204c32);
+    break;
+  case ThemeColor::Buffer:
+    ink = rgb(dark_ ? 0xb5c3dc : 0x304564);
+    break;
   }
   if (target == ThemeColorSpace::Linear) {
     ink = {srgbToLinear(ink.x), srgbToLinear(ink.y), srgbToLinear(ink.z),
@@ -312,7 +330,7 @@ void Theme::apply(ImGuiStyle &style, float dpiScale,
   style.ButtonTextAlign = ImVec2(0.5f, 0.5f);
   style.SelectableTextAlign = ImVec2(0.0f, 0.5f);
   style.SeparatorTextBorderSize = 1.0f;
-  style.SeparatorTextPadding = ImVec2(0.0f, 2 * unit);
+  style.SeparatorTextPadding = ImVec2(0.0f, unit);
   style.WindowMinSize = ImVec2(140.0f, 100.0f);
 
   style.WindowBorderSize = 0.0f;

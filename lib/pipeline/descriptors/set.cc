@@ -146,8 +146,8 @@ void DescriptorSet::create() {
   if (!pool_.valid()) {
     VULKGRAPH_PIPE_ERROR("Descriptor set allocation requires a valid pool");
   }
-  if ((pool_.flags() &
-       VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT) == 0) {
+  if ((pool_.flags() & VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT) ==
+      0) {
     VULKGRAPH_PIPE_ERROR(
         "Descriptor pool must support freeing individual sets");
   }
@@ -241,6 +241,17 @@ void DescriptorSet::assign(uint32_t binding, VkDescriptorType type,
   } else {
     *existing = {binding, type, info};
   }
+}
+
+auto DescriptorSet::buffers(VkDescriptorType type) const
+    -> std::vector<std::pair<uint32_t, VkDescriptorBufferInfo>> {
+  std::vector<std::pair<uint32_t, VkDescriptorBufferInfo>> result;
+  for (const auto &binding : buffers_) {
+    if (binding.type == type) {
+      result.emplace_back(binding.binding, binding.info);
+    }
+  }
+  return result;
 }
 
 void DescriptorSet::flush() {

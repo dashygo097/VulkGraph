@@ -28,11 +28,6 @@ void OverlayPass::update(const OverlayPassDesc &desc) {
         name());
   }
   validate(desc);
-  if (mesh_) {
-    const auto &mesh = mesh_->get();
-    mesh.validate(desc.pipeline.vertexBindings, instances_, mesh.indexBuffer(),
-                  first_instance_);
-  }
   const auto frames = executor_.framesInFlight();
   descriptor_sets_.clear();
   descriptor_pool_.update(
@@ -74,10 +69,8 @@ void OverlayPass::create() {
   pipeline_.update(pipeline);
   if (mesh_) {
     const auto &mesh = mesh_->get();
-    const auto triangles = mesh.indexBuffer();
-    mesh.validate(desc_.pipeline.vertexBindings, instances_, triangles,
-                  first_instance_);
-    line_indices_ = createIndices(triangles->get());
+    line_indices_ = createIndices(mesh.indexBuffer());
+    mesh_revision_ = mesh.revision();
   }
 }
 
@@ -92,22 +85,26 @@ void OverlayPass::destroy() noexcept {
   descriptor_pool_.destroy();
 }
 
-auto OverlayPass::mesh(const scene::IMesh &mesh, uint32_t instances,
+auto OverlayPass::mesh(const scene::Mesh &mesh, uint32_t instances,
                        uint32_t firstInstance) -> OverlayPass & {
-  const auto &bindings = pipeline_.valid() ? pipeline_.vertexBindings()
-                                           : desc_.pipeline.vertexBindings;
-  const auto triangles = mesh.indexBuffer();
-  mesh.validate(bindings, instances, triangles, firstInstance);
-  if (triangles->get().indices().size() % 3 != 0) {
+  const auto &triangles = mesh.indexBuffer();
+  if (triangles.buffer() == VK_NULL_HANDLE || instances == 0) {
+    VULKGRAPH_EXEC_ERROR("OverlayPass '{}' requires indexed geometry and "
+                         "at least one instance",
+                         name());
+  }
+  if (triangles.indices().size() % 3 != 0) {
     VULKGRAPH_EXEC_ERROR(
         "OverlayPass '{}' requires triangle-list source meshes", name());
   }
-  if (pipeline_.valid()) {
-    auto next = createIndices(triangles->get());
+  if (pipeline_.valid() &&
+      (!mesh_ || &mesh_->get() != &mesh || mesh_revision_ != mesh.revision())) {
+    auto next = createIndices(triangles);
     if (line_indices_) {
       device_.waitIdle();
     }
     line_indices_ = std::move(next);
+    mesh_revision_ = mesh.revision();
   }
   mesh_ = std::cref(mesh);
   instances_ = instances;
@@ -115,7 +112,7 @@ auto OverlayPass::mesh(const scene::IMesh &mesh, uint32_t instances,
   return *this;
 }
 
-void OverlayPass::clearMesh() {
+void OverlayPass::clear() {
   if (line_indices_) {
     device_.waitIdle();
     line_indices_.reset();
@@ -145,6 +142,13 @@ void OverlayPass::record() {
     VULKGRAPH_EXEC_ERROR("OverlayPass '{}' selected mesh has no line indices",
                          name());
   }
+  const auto &mesh = mesh_->get();
+  if (mesh_revision_ != mesh.revision()) {
+    auto next = createIndices(mesh.indexBuffer());
+    device_.waitIdle();
+    line_indices_ = std::move(next);
+    mesh_revision_ = mesh.revision();
+  }
   const auto &output = target(executor_.frameSlot());
   VkImageAspectFlags aspects = VK_IMAGE_ASPECT_COLOR_BIT;
   if (pipeline_.depthFormat() != VK_FORMAT_UNDEFINED) {
@@ -164,14 +168,7 @@ void OverlayPass::record() {
                             pipeline_.layout(), setIndex++, 1, &handle, 0,
                             nullptr);
   }
-  const auto &bindings = pipeline_.vertexBindings();
-  const auto &mesh = mesh_->get();
-  mesh.validate(bindings, instances_, std::cref(*line_indices_),
-                first_instance_);
-  for (const auto &binding : bindings) {
-    executor_.bindVertexBuffer(binding.binding,
-                               mesh.stream(binding.binding)->get());
-  }
+  executor_.bindVertices(mesh);
   executor_.drawIndexed(*line_indices_, instances_, first_instance_);
   executor_.endRendering();
 }
@@ -191,18 +188,16 @@ auto OverlayPass::validateTargets() const -> VkFormat {
       VULKGRAPH_EXEC_ERROR(
           "OverlayPass '{}' requires matching preserved color targets", name());
     }
-    if (useDepthStencil && (!output.hasDepthStencil() ||
-                            output.depthStencil().format() !=
-                                first.depthStencil().format() ||
-                            output.depthStencil().storeOp() !=
-                                VK_ATTACHMENT_STORE_OP_STORE)) {
+    if (useDepthStencil &&
+        (!output.hasDepthStencil() ||
+         output.depthStencil().format() != first.depthStencil().format() ||
+         output.depthStencil().storeOp() != VK_ATTACHMENT_STORE_OP_STORE)) {
       VULKGRAPH_EXEC_ERROR(
           "OverlayPass '{}' requires matching preserved depth/stencil targets",
           name());
     }
   }
-  return useDepthStencil ? first.depthStencil().format()
-                         : VK_FORMAT_UNDEFINED;
+  return useDepthStencil ? first.depthStencil().format() : VK_FORMAT_UNDEFINED;
 }
 
 void OverlayPass::validate(const OverlayPassDesc &desc) const {
@@ -245,9 +240,9 @@ auto OverlayPass::createIndices(const scene::IndexBuffer &indices) const
     VULKGRAPH_EXEC_ERROR(
         "OverlayPass '{}' requires triangle-list source meshes", name());
   }
-  std::vector<uint16_t> lines{};
+  std::vector<uint32_t> lines{};
   lines.reserve(triangles.size() * 2);
-  std::unordered_set<uint32_t> edges{};
+  std::unordered_set<uint64_t> edges{};
   edges.reserve(triangles.size());
   for (size_t triangle = 0; triangle < triangles.size(); triangle += 3) {
     for (size_t edge = 0; edge < 3; ++edge) {
@@ -255,7 +250,7 @@ auto OverlayPass::createIndices(const scene::IndexBuffer &indices) const
       const auto b = triangles[triangle + (edge + 1) % 3];
       const auto lo = std::min(a, b);
       const auto hi = std::max(a, b);
-      const uint32_t key = (static_cast<uint32_t>(lo) << 16) | hi;
+      const uint64_t key = (static_cast<uint64_t>(lo) << 32) | hi;
       if (lo != hi && edges.insert(key).second) {
         lines.push_back(a);
         lines.push_back(b);
@@ -266,7 +261,11 @@ auto OverlayPass::createIndices(const scene::IndexBuffer &indices) const
     VULKGRAPH_EXEC_ERROR("OverlayPass '{}' mesh has no drawable edges", name());
   }
   auto buffer = std::make_unique<scene::IndexBuffer>(device_, command_pool_);
-  buffer->update(lines);
+  if (indices.indexType() == VK_INDEX_TYPE_UINT16) {
+    buffer->update(std::vector<uint16_t>(lines.begin(), lines.end()));
+  } else {
+    buffer->update(std::move(lines));
+  }
   return buffer;
 }
 

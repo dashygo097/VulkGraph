@@ -1,7 +1,7 @@
 #include "vulkgraph/resource/shader/module.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/io/io.hh"
-#include <exception>
+#include "vulkgraph/util/io/file.hh"
+#include <cstring>
 #include <utility>
 
 namespace vulkgraph::res {
@@ -56,14 +56,26 @@ auto ShaderModule::loadSpirv() const -> std::vector<uint32_t> {
   case ShaderModuleSourceKind::SpirvCode:
     return desc_.spirv;
 
-  case ShaderModuleSourceKind::SpirvFile:
-    try {
-      return util::fread_uint32(desc_.spirvPath);
-    } catch (const std::exception &e) {
+  case ShaderModuleSourceKind::SpirvFile: {
+    std::error_code error;
+    const auto bytes = util::File::readBytes(desc_.spirvPath, error);
+    if (error) {
       VULKGRAPH_RES_ERROR("Failed to read SPIR-V file '{}': {}",
-                          desc_.spirvPath, e.what());
-      return {};
+                          desc_.spirvPath, error.message());
     }
+    constexpr auto wordSize = sizeof(uint32_t);
+    constexpr auto headerWords = 5;
+    if (bytes.size() < headerWords * wordSize || bytes.size() % wordSize != 0) {
+      VULKGRAPH_RES_ERROR("Invalid SPIR-V file size: '{}'", desc_.spirvPath);
+    }
+    std::vector<uint32_t> words(bytes.size() / wordSize);
+    std::memcpy(words.data(), bytes.data(), bytes.size());
+    constexpr uint32_t spirvMagic = 0x07230203;
+    if (words.front() != spirvMagic) {
+      VULKGRAPH_RES_ERROR("Invalid SPIR-V header: '{}'", desc_.spirvPath);
+    }
+    return words;
+  }
 
   case ShaderModuleSourceKind::Glsl: {
     auto result = util::GlslCompiler::compile(desc_.glslCompile);

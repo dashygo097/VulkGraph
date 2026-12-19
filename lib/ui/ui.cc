@@ -1,10 +1,12 @@
 #include "vulkgraph/ui/ui.hh"
 #include "components/texture_preview.hh"
+#include "icons.hh"
 #include "shaders/ui.frag.hh"
 #include "shaders/ui.vert.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/util/shader/glsl.hh"
+#include <ImGuizmo.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -60,10 +62,11 @@ void checkVkResult(VkResult result) noexcept {
 
 UI::UI(core::Window &window, const core::Instance &instance,
        const core::Device &device, scene::Scene &scene,
-       const util::AssetSystem &assetSystem, scene::Camera &camera,
-       const util::InputTracer &input, util::Timer &timer)
+       const scene::ResourceTree &resources, const util::FileSystem &fs,
+       scene::Camera &camera, const util::InputTracer &input,
+       util::Timer &timer)
     : window_(window), instance_(instance), device_(device), scene_(scene),
-      asset_system_(assetSystem), camera_(camera), input_(input),
+      resources_(resources), fs_(fs), camera_(camera), input_(input),
       timer_(timer) {}
 
 UI::~UI() { destroy(); }
@@ -74,6 +77,7 @@ void UI::update(const UiDesc &desc) {
   }
   layout_mode_ = desc.layoutMode;
   theme_.update(desc.theme);
+  font_.update(desc.font);
   viewport_flip_y_ = desc.viewportFlipY;
   theme_dirty_ = true;
   if (created_) {
@@ -89,6 +93,7 @@ void UI::restore(const UiSnapshot &snapshot) {
   }
   layout_mode_ = snapshot.layoutMode;
   theme_.restore(snapshot.theme);
+  font_.restore(snapshot.font);
   viewport_flip_y_ = snapshot.viewportFlipY;
   theme_dirty_ = true;
   if (viewport_panel_) {
@@ -99,7 +104,8 @@ void UI::restore(const UiSnapshot &snapshot) {
 auto UI::snapshot() const noexcept -> UiSnapshot {
   return {.layoutMode = layout_mode_,
           .theme = theme_.snapshot(),
-          .viewportFlipY = viewport_flip_y_};
+          .viewportFlipY = viewport_flip_y_,
+          .font = font_.snapshot()};
 }
 
 void UI::create() {
@@ -118,41 +124,33 @@ void UI::create() {
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     dockspace_id_ = ImHashStr("DockSpace", 0, ImHashStr("DockSpace"));
-    auto *font = io.Fonts->AddFontDefaultVector();
-    if (!font) {
-      VULKGRAPH_UI_ERROR("Failed to load the default font");
-    }
-    io.FontDefault = font;
+    font_.create(*io.Fonts);
+    io.FontDefault = &font_.body();
 
     viewport_panel_ = std::make_unique<ViewportPanel>(
-        viewport_, viewport_focused_, viewport_hovered_);
+        viewport_, viewport_focused_, viewport_hovered_, scene_, camera_,
+        selection_);
     viewport_panel_->flipY(viewport_flip_y_);
-
-    if (!scene_.selectedMeshName().empty()) {
-      selection_ = {SelectionType::Mesh, scene_.selectedMeshName()};
-    }
 
     const auto onSelect = [this](Selection selection) -> void {
       select(std::move(selection));
     };
 
     inspector_panel_ = std::make_unique<InspectorPanel>(
-        device_, scene_, asset_system_, selection_, *viewport_panel_);
+        device_, scene_, resources_, fs_, selection_, *viewport_panel_);
     graph_panel_ = std::make_unique<ExecGraphPanel>(selection_, onSelect);
-    assets_panel_ = std::make_unique<AssetsPanel>(asset_system_);
+    filesystem_panel_ = std::make_unique<FileSystemPanel>(fs_);
     camera_panel_ = std::make_unique<CameraPanel>(
         camera_, viewport_, viewport_focused_, viewport_hovered_);
-    mesh_editor_panel_ =
-        std::make_unique<MeshEditorPanel>(scene_, selection_, onSelect);
+    scene_panel_ = std::make_unique<ScenePanel>(scene_, selection_);
     fps_panel_ = std::make_unique<FPSPanel>(timer_);
-    shader_editor_ = std::make_unique<ShaderEditor>(*font);
+    shader_editor_ = std::make_unique<ShaderEditor>(font_.editor());
     logging_panel_ = std::make_unique<LoggingPanel>();
-    resource_tree_ =
-        std::make_unique<ResourceTree>(scene_, selection_, onSelect);
+    resources_panel_ = std::make_unique<ResourcesPanel>(resources_, selection_);
 
-    dock_components_ = {*viewport_panel_, *resource_tree_, *graph_panel_,
-                        *assets_panel_,   *camera_panel_,  *mesh_editor_panel_,
-                        *shader_editor_,  *fps_panel_,     *logging_panel_,
+    dock_components_ = {*viewport_panel_, *resources_panel_,  *scene_panel_,
+                        *graph_panel_,    *filesystem_panel_, *camera_panel_,
+                        *shader_editor_,  *fps_panel_,        *logging_panel_,
                         *inspector_panel_};
 
     updateTheme();
@@ -267,7 +265,7 @@ void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
     frames_in_flight_ = framesInFlight;
     theme_dirty_ = true;
     preview_ = std::make_unique<TexturePreview>(
-        device_, colorFormat, framesInFlight, scene_, selection_);
+        device_, colorFormat, framesInFlight, resources_, selection_);
     inspector_panel_->preview(*preview_);
   } catch (...) {
     shutdownRenderer();
@@ -346,13 +344,14 @@ void UI::destroy() noexcept {
   shader_editor_.reset();
   logging_panel_.reset();
   fps_panel_.reset();
-  mesh_editor_panel_.reset();
+  scene_panel_.reset();
   camera_panel_.reset();
-  assets_panel_.reset();
+  filesystem_panel_.reset();
   graph_panel_.reset();
-  resource_tree_.reset();
+  resources_panel_.reset();
   viewport_panel_.reset();
 
+  font_.destroy();
   context_.reset();
   created_ = false;
   frame_started_ = false;
@@ -401,7 +400,8 @@ void UI::prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer,
   shader_editor_->update();
   preview_->prepare(frameIndex, commandBuffer);
   inspector_panel_->frame(frameIndex);
-  viewport_panel_->prepare(frameIndex, viewportTexture, *preview_);
+  viewport_panel_->prepare(frameIndex, viewportTexture, *preview_,
+                           viewport_input_blocked_);
   viewport_ = {};
   viewport_focused_ = false;
   viewport_hovered_ = false;
@@ -450,9 +450,12 @@ void UI::beginFrame() {
   ImGui_ImplAndroid_NewFrame();
 #endif
   updateTheme();
+  ImGui::GetIO().FontDefault = &font_.body();
+  shader_editor_->font(font_.editor());
   const bool hadPopup = ImGui::IsPopupOpen(nullptr, anyPopup);
   const auto previousLayout = layout_mode_;
   ImGui::NewFrame();
+  ImGuizmo::BeginFrame();
   frame_started_ = true;
 
   if (viewport_panel_->fullscreenRequested() ||
@@ -465,7 +468,8 @@ void UI::beginFrame() {
 }
 
 auto UI::viewportAcceptsInput() const -> bool {
-  if (!frame_started_ || viewport_input_blocked_) {
+  if (!frame_started_ || viewport_input_blocked_ ||
+      viewport_panel_->capturesInput()) {
     return false;
   }
   ImGui::SetCurrentContext(context_.get());
@@ -652,7 +656,7 @@ void UI::setupDockingLayout() {
   }
   if (left != center) {
     ImGui::DockBuilderGetNode(left)->SelectedTabId =
-        ImHashStr("#TAB", 0, ImHashStr(resource_tree_->name().c_str()));
+        ImHashStr("#TAB", 0, ImHashStr(resources_panel_->name().c_str()));
   }
   if (right != center && right != left) {
     ImGui::DockBuilderGetNode(right)->SelectedTabId =
@@ -740,17 +744,19 @@ void UI::renderMainMenu() {
     ImGui::EndMenu();
   }
 
-  const std::string_view modeLabel =
-      layout_mode_ == LayoutMode::Standard ? "Viewport  F11" : "Editor  F11";
-  const float buttonWidth = ImGui::CalcTextSize(modeLabel.data()).x +
+  const auto modeLabel = layout_mode_ == LayoutMode::Standard
+                             ? std::string(icons::maximize) + "  Viewport"
+                             : std::string(icons::minimize) + "  Editor";
+  const float buttonWidth = ImGui::CalcTextSize(modeLabel.c_str()).x +
                             ImGui::GetStyle().FramePadding.x * 2.0f;
   const float right =
       ImGui::GetWindowWidth() - buttonWidth - ImGui::GetStyle().WindowPadding.x;
   if (right > ImGui::GetCursorPosX() + ImGui::GetFontSize()) {
     ImGui::SetCursorPosX(right);
-    if (ImGui::Button(modeLabel.data())) {
+    if (ImGui::Button(modeLabel.c_str())) {
       switchLayoutMode();
     }
+    ImGui::SetItemTooltip("Switch viewport mode (F11)");
   }
 
   ImGui::EndMainMenuBar();
@@ -820,25 +826,7 @@ void UI::renderStatusBar() {
   ImGui::End();
 }
 
-void UI::select(Selection selection) {
-  selection_ = std::move(selection);
-  if (selection_.type == SelectionType::Mesh) {
-    scene_.selectMesh(selection_.name);
-  } else {
-    scene_.clearSelectedMesh();
-  }
-
-  inspector_panel_->openRef() = true;
-  if (ImGui::FindWindowByName(inspector_panel_->name().c_str())) {
-    const auto &inspector =
-        *ImGui::FindWindowByName(inspector_panel_->name().c_str());
-    const auto &source = *ImGui::GetCurrentWindow()->RootWindow;
-    if (inspector.DockId != source.DockId && inspector.DockNode &&
-        inspector.DockNode->TabBar) {
-      inspector.DockNode->TabBar->SelectedTabId = inspector.TabId;
-    }
-  }
-}
+void UI::select(Selection selection) { selection_ = std::move(selection); }
 
 void UI::renderWorkspacePanels() {
   for (auto component : dock_components_) {
@@ -902,6 +890,7 @@ void UI::updateTheme() {
 
 void UI::renderThemeControls() {
   auto theme = theme_.snapshot();
+  auto font = font_.snapshot();
   bool changed = false;
 
   if (ImGui::BeginMenu("Color theme")) {
@@ -945,6 +934,33 @@ void UI::renderThemeControls() {
     ImGui::EndMenu();
   }
 
+  if (ImGui::BeginMenu("Interface font")) {
+    if (ImGui::MenuItem("Inter", nullptr, font.body == FontFamily::Inter)) {
+      font.body = FontFamily::Inter;
+    }
+    if (ImGui::MenuItem("IBM Plex Mono", nullptr,
+                        font.body == FontFamily::PlexMono)) {
+      font.body = FontFamily::PlexMono;
+    }
+    if (ImGui::MenuItem("Dear ImGui", nullptr,
+                        font.body == FontFamily::ImGui)) {
+      font.body = FontFamily::ImGui;
+    }
+    ImGui::EndMenu();
+  }
+
+  if (ImGui::BeginMenu("Shader editor font")) {
+    if (ImGui::MenuItem("IBM Plex Mono", nullptr,
+                        font.editor == FontFamily::PlexMono)) {
+      font.editor = FontFamily::PlexMono;
+    }
+    if (ImGui::MenuItem("Dear ImGui", nullptr,
+                        font.editor == FontFamily::ImGui)) {
+      font.editor = FontFamily::ImGui;
+    }
+    ImGui::EndMenu();
+  }
+
   ImGui::Separator();
   ImGui::PushItemWidth(ImGui::GetFontSize() * 10.0f);
   constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
@@ -967,9 +983,11 @@ void UI::renderThemeControls() {
   ImGui::Separator();
   if (ImGui::MenuItem("Reset appearance")) {
     theme = {};
+    font = {};
     changed = true;
   }
 
+  font_.restore(font);
   if (scaleEdited || changed) {
     theme_.restore(theme);
   }

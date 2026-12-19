@@ -1,6 +1,6 @@
 #include "vulkgraph/util/shader/slang.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/io/io.hh"
+#include "vulkgraph/util/io/file.hh"
 
 #ifdef VULKGRAPH_HAS_SLANG
 #include <slang/slang-com-ptr.h>
@@ -54,8 +54,14 @@ auto SlangCompiler::compile(const SlangCompileDesc &desc)
     return result;
   }
 
-  const auto source = desc.source.empty() ? fread_string(desc.path)
-                                          : desc.source;
+  std::error_code error;
+  const auto source =
+      desc.source.empty() ? File::readText(desc.path, error) : desc.source;
+  if (error) {
+    result.error =
+        "could not read Slang source '" + desc.path + "': " + error.message();
+    return result;
+  }
   if (source.empty()) {
     result.error = "Slang shader source is empty: " + desc.label;
     return result;

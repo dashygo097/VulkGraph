@@ -1,227 +1,168 @@
 #include "vulkgraph/scene/scene.hh"
+#include "vulkgraph/logger.hh"
+#include "vulkgraph/scene/resource_tree.hh"
+#include <utility>
 
 namespace vulkgraph::scene {
 
-Scene::Scene(const core::Device &device, const core::CommandPool &commandPool,
-             uint32_t framesInFlight)
-    : device_(device), command_pool_(commandPool),
-      frames_in_flight_(framesInFlight) {
-  if (frames_in_flight_ == 0) {
-    VULKGRAPH_SCENE_ERROR("Scene requires at least one frame slot");
-  }
-}
+struct SceneInstance {
+  InstanceId id;
+  InstanceId parent;
+  std::string name;
+  std::reference_wrapper<const Mesh> mesh;
+  std::optional<std::reference_wrapper<const Material>> material;
+  glm::mat4 initialModel;
+  glm::mat4 model;
+};
+
+Scene::Scene(const ResourceTree &resources) noexcept : resources_(resources) {}
 
 Scene::~Scene() = default;
 
-auto Scene::uniformBuffer(std::string_view name)
-    -> std::vector<res::UniformBuffer> & {
-  const auto resource = findUniformBuffer(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Uniform buffer resource not found: {}", name);
+auto Scene::add(std::string_view prefab, InstanceId parent) -> InstanceId {
+  if (parent != 0 && !contains(parent)) {
+    VULKGRAPH_SCENE_ERROR("Cannot add a scene instance to parent {}", parent);
   }
-  return resource->get();
-}
-
-auto Scene::uniformBuffer(std::string_view name) const
-    -> const std::vector<res::UniformBuffer> & {
-  const auto resource = findUniformBuffer(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Uniform buffer resource not found: {}", name);
+  if (next_id_ == 0) {
+    VULKGRAPH_SCENE_ERROR("Scene instance IDs exhausted");
   }
-  return resource->get();
-}
 
-auto Scene::findUniformBuffer(std::string_view name)
-    -> std::optional<std::reference_wrapper<std::vector<res::UniformBuffer>>> {
-  const auto it = uniform_buffers_.find(std::string(name));
-  if (it == uniform_buffers_.end()) {
-    return std::nullopt;
+  const auto &source = resources_.prefab(prefab);
+  if (!source.isValid()) {
+    VULKGRAPH_SCENE_ERROR("Invalid prefab '{}'", prefab);
   }
-  return it->second;
-}
-
-auto Scene::findUniformBuffer(std::string_view name) const -> std::optional<
-    std::reference_wrapper<const std::vector<res::UniformBuffer>>> {
-  const auto it = uniform_buffers_.find(std::string(name));
-  if (it == uniform_buffers_.end()) {
-    return std::nullopt;
+  const auto &mesh = resources_.mesh(source.mesh);
+  std::optional<std::reference_wrapper<const Material>> material;
+  if (!source.material.empty()) {
+    material = resources_.material(source.material);
   }
-  return it->second;
-}
 
-void Scene::destroyUniformBuffer(std::string_view name) {
-  uniform_buffers_.erase(std::string(name));
-}
-
-auto Scene::mesh(std::string_view name) -> IMesh & {
-  const auto resource = findMesh(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Mesh resource not found: {}", name);
+  const auto id = next_id_;
+  const auto slot = slots_.emplace(id, instances_.size()).first;
+  try {
+    children_.emplace(parent, id);
+    instances_.push_back(
+        {id, parent, source.name, mesh, material, source.model, source.model});
+  } catch (...) {
+    children_.erase({parent, id});
+    slots_.erase(slot);
+    throw;
   }
-  return resource->get();
+  ++next_id_;
+  return id;
 }
 
-auto Scene::mesh(std::string_view name) const -> const IMesh & {
-  const auto resource = findMesh(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Mesh resource not found: {}", name);
+void Scene::reparent(InstanceId instance, InstanceId parent) {
+  auto &child = instances_[slot(instance)];
+  for (auto ancestor = parent; ancestor != 0;
+       ancestor = this->parent(ancestor)) {
+    if (ancestor == instance) {
+      VULKGRAPH_SCENE_ERROR("Reparenting scene instance {} creates a cycle",
+                            instance);
+    }
   }
-  return resource->get();
-}
-
-auto Scene::findMesh(std::string_view name)
-    -> std::optional<std::reference_wrapper<IMesh>> {
-  return findResource(meshes_, name);
-}
-
-auto Scene::findMesh(std::string_view name) const
-    -> std::optional<std::reference_wrapper<const IMesh>> {
-  return findResource(meshes_, name);
-}
-
-void Scene::destroyMesh(std::string_view name) {
-  if (selected_mesh_name_ == name) {
-    selected_mesh_name_.clear();
+  const auto previous = child.parent;
+  if (previous != parent) {
+    children_.emplace(parent, instance);
+    children_.erase({previous, instance});
+    child.parent = parent;
   }
-  meshes_.erase(std::string(name));
 }
 
-auto Scene::hasMesh(std::string_view name) const -> bool {
-  const auto resource = findMesh(name);
-  return resource && resource->get().isValid();
+void Scene::remove(InstanceId id) {
+  if (!contains(id)) {
+    return;
+  }
+  std::vector<InstanceId> removed{id};
+  for (size_t index = 0; index < removed.size(); ++index) {
+    const auto parent = removed[index];
+    for (auto child = children_.lower_bound({parent, 0});
+         child != children_.end() && child->first == parent; ++child) {
+      removed.push_back(child->second);
+    }
+  }
+  for (auto instance : removed) {
+    const auto entry = slots_.find(instance);
+    const auto index = entry->second;
+    children_.erase({instances_[index].parent, instance});
+    if (index + 1 != instances_.size()) {
+      auto &last = instances_.back();
+      slots_.find(last.id)->second = index;
+      instances_[index] = std::move(last);
+    }
+    instances_.pop_back();
+    slots_.erase(entry);
+  }
 }
 
-auto Scene::meshCount() const noexcept -> size_t { return meshes_.size(); }
-
-auto Scene::selectedMeshName() const noexcept -> const std::string & {
-  return selected_mesh_name_;
+void Scene::reset(InstanceId id) {
+  auto &instance = instances_[slot(id)];
+  instance.model = instance.initialModel;
 }
 
-void Scene::selectMesh(std::string name) {
-  selected_mesh_name_ = hasMesh(name) ? std::move(name) : std::string{};
+auto Scene::contains(InstanceId id) const -> bool {
+  return slots_.find(id) != slots_.end();
 }
 
-void Scene::clearSelectedMesh() { selected_mesh_name_.clear(); }
-
-auto Scene::createTexture(std::string name, res::Texture2DDesc desc)
-    -> res::Texture2D & {
-  validateNewResource(textures_, name, "texture");
-
-  auto texture = std::make_unique<res::Texture2D>(device_, command_pool_);
-  texture->update(desc);
-
-  auto &result = *texture;
-  textures_.emplace(std::move(name), std::move(texture));
+auto Scene::instances() const -> std::vector<InstanceId> {
+  std::vector<InstanceId> result;
+  result.reserve(instances_.size());
+  for (const auto &entry : slots_) {
+    result.push_back(entry.first);
+  }
   return result;
 }
 
-auto Scene::loadTexture(std::string name, const std::filesystem::path &path)
-    -> res::Texture2D & {
-  return createTexture(std::move(name),
-                       res::Texture2DDesc::textureFile(path.string()));
-}
-
-auto Scene::texture(std::string_view name) -> res::Texture2D & {
-  const auto resource = findTexture(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Texture resource not found: {}", name);
+auto Scene::children(InstanceId parent) const -> std::vector<InstanceId> {
+  std::vector<InstanceId> result;
+  for (auto child = children_.lower_bound({parent, 0});
+       child != children_.end() && child->first == parent; ++child) {
+    result.push_back(child->second);
   }
-  return resource->get();
-}
-
-auto Scene::texture(std::string_view name) const -> const res::Texture2D & {
-  const auto resource = findTexture(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Texture resource not found: {}", name);
-  }
-  return resource->get();
-}
-
-auto Scene::findTexture(std::string_view name)
-    -> std::optional<std::reference_wrapper<res::Texture2D>> {
-  return findResource(textures_, name);
-}
-
-auto Scene::findTexture(std::string_view name) const
-    -> std::optional<std::reference_wrapper<const res::Texture2D>> {
-  return findResource(textures_, name);
-}
-
-auto Scene::createCubemap(std::string name, res::CubemapDesc desc)
-    -> res::Cubemap & {
-  validateNewResource(cubemaps_, name, "cubemap");
-
-  auto cubemap = std::make_unique<res::Cubemap>(device_, command_pool_);
-  cubemap->update(desc);
-
-  auto &result = *cubemap;
-  cubemaps_.emplace(std::move(name), std::move(cubemap));
   return result;
 }
 
-auto Scene::createCubemap(std::string name,
-                          const std::array<std::string, 6> &facePaths,
-                          VkFormat format) -> res::Cubemap & {
-  return createCubemap(std::move(name),
-                       res::CubemapDesc::files(facePaths, format));
+auto Scene::parent(InstanceId id) const -> InstanceId {
+  return instances_[slot(id)].parent;
 }
 
-auto Scene::cubemap(std::string_view name) -> res::Cubemap & {
-  const auto resource = findCubemap(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Cubemap resource not found: {}", name);
+auto Scene::name(InstanceId id) const -> const std::string & {
+  return instances_[slot(id)].name;
+}
+
+auto Scene::mesh(InstanceId id) const -> const Mesh & {
+  return instances_[slot(id)].mesh.get();
+}
+
+auto Scene::material(InstanceId id) const
+    -> std::optional<std::reference_wrapper<const Material>> {
+  return instances_[slot(id)].material;
+}
+
+void Scene::localModel(InstanceId id, const glm::mat4 &value) {
+  instances_[slot(id)].model = value;
+}
+
+auto Scene::localModel(InstanceId id) const -> const glm::mat4 & {
+  return instances_[slot(id)].model;
+}
+
+auto Scene::model(InstanceId id) const -> glm::mat4 {
+  glm::mat4 world{1.0f};
+  while (id != 0) {
+    const auto &instance = instances_[slot(id)];
+    world = instance.model * world;
+    id = instance.parent;
   }
-  return resource->get();
+  return world;
 }
 
-auto Scene::cubemap(std::string_view name) const -> const res::Cubemap & {
-  const auto resource = findCubemap(name);
-  if (!resource) {
-    VULKGRAPH_SCENE_ERROR("Cubemap resource not found: {}", name);
+auto Scene::slot(InstanceId id) const -> size_t {
+  const auto found = slots_.find(id);
+  if (found == slots_.end()) {
+    VULKGRAPH_SCENE_ERROR("Unknown scene instance {}", id);
   }
-  return resource->get();
-}
-
-auto Scene::findCubemap(std::string_view name)
-    -> std::optional<std::reference_wrapper<res::Cubemap>> {
-  return findResource(cubemaps_, name);
-}
-
-auto Scene::findCubemap(std::string_view name) const
-    -> std::optional<std::reference_wrapper<const res::Cubemap>> {
-  return findResource(cubemaps_, name);
-}
-
-void Scene::destroyTexture(std::string_view name) {
-  textures_.erase(std::string(name));
-}
-
-void Scene::destroyCubemap(std::string_view name) {
-  cubemaps_.erase(std::string(name));
-}
-
-auto Scene::uniformBufferCount() const noexcept -> size_t {
-  return uniform_buffers_.size();
-}
-
-auto Scene::textureCount() const noexcept -> size_t { return textures_.size(); }
-
-auto Scene::cubemapCount() const noexcept -> size_t { return cubemaps_.size(); }
-
-auto Scene::listUniformBufferNames() const -> std::vector<std::string> {
-  return listResourceNames(uniform_buffers_);
-}
-
-auto Scene::listTextureNames() const -> std::vector<std::string> {
-  return listResourceNames(textures_);
-}
-
-auto Scene::listCubemapNames() const -> std::vector<std::string> {
-  return listResourceNames(cubemaps_);
-}
-
-auto Scene::listMeshNames() const -> std::vector<std::string> {
-  return listResourceNames(meshes_);
+  return found->second;
 }
 
 } // namespace vulkgraph::scene

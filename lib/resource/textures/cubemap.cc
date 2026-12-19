@@ -35,7 +35,8 @@ void Cubemap::create() {
 
   std::array<util::ImageData, 6> faces{};
   for (size_t face = 0; face < faces.size(); ++face) {
-    faces[face] = util::loadImage(desc_.facePaths[face], desc_.forceRgba);
+    faces[face] =
+        util::ImageLoader::load(desc_.facePaths[face], desc_.forceRgba);
     const auto &data = faces[face];
     if (data.width != data.height || data.width != faces.front().width ||
         data.height != faces.front().height ||
@@ -104,7 +105,8 @@ void Cubemap::upload(Image &image, const Buffer &staging,
                        nullptr, 1, &barrier);
 
   VkBufferImageCopy copy{};
-  copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, image.arrayLayers()};
+  copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0,
+                           image.arrayLayers()};
   copy.imageExtent = {image.width(), image.height(), 1};
   vkCmdCopyBufferToImage(commands.buffer(), staging.buffer(), image.image(),
                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);

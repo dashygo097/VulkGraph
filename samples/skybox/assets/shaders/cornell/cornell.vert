@@ -13,13 +13,11 @@ struct Exhibit {
     Material material;
 };
 
-layout(set = 0, binding = 0, std140) uniform FrameUBO {
+layout(set = 0, binding = 0, std140) uniform CameraUBO {
     mat4 viewProjection;
     mat4 skyFromClip;
-    mat4 lightViewProjection;
     vec4 eyeInScene;
-    vec4 lightPosition;
-} frame;
+} camera;
 
 layout(set = 0, binding = 1, std140) uniform ExhibitsUBO {
     Exhibit values[8];
@@ -38,5 +36,5 @@ void main() {
     vec4 local = model * vec4(position, 1.0);
     scenePosition = local.xyz;
     sceneNormal = transpose(inverse(mat3(model))) * normal;
-    gl_Position = frame.viewProjection * local;
+    gl_Position = camera.viewProjection * local;
 }

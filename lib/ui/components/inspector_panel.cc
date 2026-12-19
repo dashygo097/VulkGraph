@@ -3,10 +3,17 @@
 #include "texture_preview.hh"
 #include "vulkgraph/pipeline/graphics_pipeline.hh"
 #include "vulkgraph/pipeline/targets/offscreen.hh"
+#include "vulkgraph/resource/buffers/uniform_buffer.hh"
+#include "vulkgraph/resource/textures/cubemap.hh"
+#include "vulkgraph/resource/textures/texture2d.hh"
 #include "vulkgraph/ui/components/viewport_panel.hh"
+#include <ImGuizmo.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/matrix.hpp>
 #include <imgui.h>
 #include <string>
 #include <string_view>
@@ -14,13 +21,13 @@
 
 namespace vulkgraph::ui {
 
-InspectorPanel::InspectorPanel(const core::Device &device,
-                               const scene::Scene &scene,
-                               const util::AssetSystem &assetSystem,
+InspectorPanel::InspectorPanel(const core::Device &device, scene::Scene &scene,
+                               const scene::ResourceTree &resources,
+                               const util::FileSystem &fs,
                                const Selection &selection,
                                ViewportPanel &viewport)
     : UiComponent("Inspector", true, PanelRegion::Inspector), device_(device),
-      scene_(scene), asset_system_(assetSystem), selection_(selection),
+      scene_(scene), resources_(resources), fs_(fs), selection_(selection),
       viewport_(viewport) {}
 
 InspectorPanel::~InspectorPanel() = default;
@@ -43,13 +50,11 @@ auto InspectorPanel::relativePath(std::string_view path) const -> std::string {
     return {};
   }
   const std::filesystem::path source{path};
-  const auto appPath =
-      source.lexically_relative(asset_system_.appRoot());
+  const auto appPath = source.lexically_relative(fs_.appRoot());
   if (!appPath.empty() && *appPath.begin() != "..") {
     return appPath.generic_string();
   }
-  const auto userPath =
-      source.lexically_relative(asset_system_.userRoot());
+  const auto userPath = source.lexically_relative(fs_.userRoot());
   if (!userPath.empty() && *userPath.begin() != "..") {
     return userPath.generic_string();
   }
@@ -65,8 +70,7 @@ void InspectorPanel::render() {
   }
   if (selection_.type == SelectionType::None) {
     inspected_pass_.reset();
-    panelText("Select a resource or render pass to inspect.",
-              ImGuiCol_TextDisabled);
+    panelMessage("Select an instance, resource, or pass to inspect.");
     return;
   }
 
@@ -74,6 +78,16 @@ void InspectorPanel::render() {
   switch (selection_.type) {
   case SelectionType::Mesh:
     type = "Mesh";
+    break;
+  case SelectionType::Instance:
+    type = "Instance";
+    break;
+  case SelectionType::Material:
+    type = "Material";
+    break;
+  case SelectionType::Resource:
+    type =
+        resources_.find<scene::Prefab>(selection_.name) ? "Prefab" : "Resource";
     break;
   case SelectionType::UniformBuffer:
     type = "Uniform buffer";
@@ -90,14 +104,22 @@ void InspectorPanel::render() {
   case SelectionType::None:
     break;
   }
-  ImGui::TextDisabled("%s", type.data());
-  ImGui::PushFont(nullptr,
-                  ImGui::GetStyle().FontSizeBase * Theme::headingScale);
-  panelText(selection_.name);
-  ImGui::PopFont();
+  const std::string_view name = selection_.name;
+  const bool resource = selection_.type != SelectionType::Instance &&
+                        selection_.type != SelectionType::Pass;
+  const auto slash = resource && !name.empty() && name.front() == '/'
+                         ? name.rfind('/')
+                         : name.npos;
+  panelHeading(slash == name.npos ? name : name.substr(slash + 1), type);
+  if (slash != name.npos) {
+    panelText(name, ImGuiCol_TextDisabled);
+  }
   ImGui::Separator();
   ImGui::PushID(static_cast<int>(selection_.type));
-  ImGui::PushID(selection_.name.c_str());
+  const auto id = selection_.type == SelectionType::Instance
+                      ? std::to_string(selection_.instance)
+                      : selection_.name;
+  ImGui::PushID(id.c_str());
   if (selection_.type == SelectionType::Pass) {
     renderSelectedPass();
   } else {
@@ -109,75 +131,136 @@ void InspectorPanel::render() {
 }
 
 void InspectorPanel::renderResource() {
-  if (selection_.type == SelectionType::Mesh) {
-    const auto mesh = scene_.findMesh(selection_.name);
-    if (!mesh || !mesh->get().isValid()) {
-      ImGui::TextDisabled("State: unavailable");
+  if (selection_.type == SelectionType::Instance) {
+    const auto id = selection_.instance;
+    if (!scene_.contains(id)) {
+      panelMessage("Instance unavailable.");
       return;
     }
-
-    const auto vertexBuffer = mesh->get().vertexBufferBase();
-    const auto indexBuffer = mesh->get().indexBuffer();
-    if (!vertexBuffer || !indexBuffer) {
-      ImGui::TextDisabled("State: unavailable");
+    ImGui::SeparatorText("Transform");
+    if (!beginPropertyTable("##instance_transform")) {
       return;
     }
+    auto matrix = scene_.localModel(id);
+    glm::vec3 position{matrix[3]};
+    propertyRow("Position");
+    if (ImGui::DragFloat3("##position", glm::value_ptr(position), 0.01f)) {
+      matrix[3] = glm::vec4{position, matrix[3].w};
+      scene_.localModel(id, matrix);
+    }
+    const auto determinant = glm::determinant(glm::mat3{matrix});
+    const bool invertible = std::isfinite(determinant) && determinant != 0.0f;
+    if (invertible) {
+      glm::vec3 rotation{}, scale{};
+      ImGuizmo::DecomposeMatrixToComponents(
+          glm::value_ptr(matrix), glm::value_ptr(position),
+          glm::value_ptr(rotation), glm::value_ptr(scale));
+      propertyRow("Rotation");
+      const bool rotated =
+          ImGui::DragFloat3("##rotation", glm::value_ptr(rotation), 0.5f);
+      propertyRow("Scale");
+      const bool scaled =
+          ImGui::DragFloat3("##scale", glm::value_ptr(scale), 0.01f);
+      if (rotated || scaled) {
+        ImGuizmo::RecomposeMatrixFromComponents(
+            glm::value_ptr(position), glm::value_ptr(rotation),
+            glm::value_ptr(scale), glm::value_ptr(matrix));
+        scene_.localModel(id, matrix);
+      }
+    }
+    ImGui::EndTable();
+    if (!invertible) {
+      panelMessage("Rotation and scale require an invertible model basis.");
+    }
+    if (ImGui::Button("Reset transform")) {
+      scene_.reset(id);
+    }
+    return;
+  }
 
-    if (beginPropertyTable("##mesh_summary")) {
-      propertyRow("State", "Valid");
-      propertyRow("Vertices",
-                  std::to_string(vertexBuffer->get().vertexCount()));
-      propertyRow("Indices",
-                  std::to_string(indexBuffer->get().indices().size()));
+  if (selection_.type == SelectionType::Resource) {
+    return;
+  }
+
+  if (selection_.type == SelectionType::Material) {
+    if (!resources_.find<scene::Material>(selection_.name)) {
+      panelMessage("Material unavailable.");
+    }
+    return;
+  }
+
+  if (selection_.type == SelectionType::UniformBuffer) {
+    const auto buffer = resources_.find<res::UniformBuffer>(selection_.name);
+    const auto copies =
+        resources_.find<std::vector<res::UniformBuffer>>(selection_.name);
+    const auto count = buffer ? size_t{1} : copies ? copies->get().size() : 0;
+    if (count == 0) {
+      panelMessage("Uniform buffer unavailable.");
+    } else if (beginPropertyTable("##uniform_resource")) {
+      propertyRow("Copies", std::to_string(count));
+      const auto &first = buffer ? buffer->get() : copies->get().front();
+      const bool sameSize =
+          !copies || std::all_of(copies->get().begin(), copies->get().end(),
+                                 [&first](const auto &copy) {
+                                   return copy.size() == first.size();
+                                 });
+      propertyRow("Size", sameSize
+                              ? std::to_string(first.size()) + " bytes per copy"
+                              : "Varies by copy");
       ImGui::EndTable();
     }
-    if (ImGui::CollapsingHeader("Advanced")) {
+    return;
+  }
+
+  if (selection_.type == SelectionType::Mesh) {
+    const auto mesh = resources_.find<scene::Mesh>(selection_.name);
+    if (!mesh) {
+      panelMessage("Mesh unavailable.");
+      return;
+    }
+
+    const auto &vertexBuffer = mesh->get().vertexBuffer();
+    const auto &indexBuffer = mesh->get().indexBuffer();
+    const auto &sections = mesh->get().sections();
+    if (beginPropertyTable("##mesh_summary")) {
+      propertyRow("Vertices", std::to_string(vertexBuffer.vertexCount()));
+      propertyRow("Indices", std::to_string(indexBuffer.indices().size()));
+      if (!sections.empty()) {
+        propertyRow("Sections", std::to_string(sections.size()));
+      }
+      ImGui::EndTable();
+    }
+    if (!sections.empty() && ImGui::CollapsingHeader("Sections") &&
+        beginPropertyTable("##mesh_sections")) {
+      for (size_t i = 0; i < sections.size(); ++i) {
+        const auto &section = sections[i];
+        ImGui::PushID(static_cast<int>(i));
+        auto value = std::to_string(section.indexCount) + " indices";
+        if (!section.material.empty()) {
+          value += " · " + section.material;
+        }
+        propertyRow(section.name.empty() ? "Section" : section.name, value);
+        ImGui::PopID();
+      }
+      ImGui::EndTable();
+    }
+    if (vertexBuffer.vertexCount() != 0 &&
+        ImGui::CollapsingHeader("Advanced")) {
       if (beginPropertyTable("##mesh_advanced")) {
-        propertyRow("Vertex stride",
-                    std::to_string(vertexBuffer->get().stride()));
+        propertyRow("Vertex stride", std::to_string(vertexBuffer.stride()));
+        propertyRow("Index width",
+                    indexBuffer.indexType() == VK_INDEX_TYPE_UINT32 ? "32-bit"
+                                                                    : "16-bit");
         ImGui::EndTable();
       }
     }
     return;
   }
 
-  if (selection_.type == SelectionType::UniformBuffer) {
-    const auto uniformBuffer = scene_.findUniformBuffer(selection_.name);
-    if (!uniformBuffer) {
-      ImGui::TextDisabled("State: unavailable");
-      return;
-    }
-
-    const auto &value = uniformBuffer->get();
-    if (value.empty()) {
-      ImGui::TextDisabled("State: unavailable");
-      return;
-    }
-    const bool valid = std::all_of(
-        value.begin(), value.end(),
-        [](const res::UniformBuffer &buffer) { return buffer.isValid(); });
-    if (beginPropertyTable("##buffer_summary")) {
-      propertyRow("State", valid ? "Valid" : "Unavailable");
-      propertyRow("Buffer size",
-                  std::to_string(value.front().size()) + " bytes");
-      propertyRow("Frames", std::to_string(value.size()));
-      ImGui::EndTable();
-    }
-    if (ImGui::CollapsingHeader("Advanced") &&
-        beginPropertyTable("##buffer_advanced")) {
-      const auto mapped = std::count_if(
-          value.begin(), value.end(),
-          [](const res::UniformBuffer &buffer) { return buffer.isMapped(); });
-      propertyRow("Mapped frames", std::to_string(mapped));
-      ImGui::EndTable();
-    }
-    return;
-  }
-
   if (selection_.type == SelectionType::Texture) {
-    const auto texture = scene_.findTexture(selection_.name);
+    const auto texture = resources_.find<res::Texture2D>(selection_.name);
     if (!texture) {
-      ImGui::TextDisabled("State: unavailable");
+      panelMessage("Texture unavailable.");
       return;
     }
 
@@ -210,9 +293,9 @@ void InspectorPanel::renderResource() {
   }
 
   if (selection_.type == SelectionType::Cubemap) {
-    const auto cubemap = scene_.findCubemap(selection_.name);
+    const auto cubemap = resources_.find<res::Cubemap>(selection_.name);
     if (!cubemap) {
-      ImGui::TextDisabled("State: unavailable");
+      panelMessage("Cubemap unavailable.");
       return;
     }
 
@@ -255,7 +338,7 @@ void InspectorPanel::renderSelectedPass() {
     const auto pass = graph_->get().getPass<exec::Pass>(selection_.name);
     if (!pass) {
       inspected_pass_.reset();
-      ImGui::TextDisabled("State: unavailable");
+      panelMessage("Pass unavailable.");
       return;
     }
     bool previewable = false;
@@ -366,9 +449,33 @@ void InspectorPanel::renderSelectedPass() {
     }
   }
 
+  if (const auto descriptors =
+          pass.capability<exec::DescriptorSetsCapability>();
+      descriptors && ImGui::CollapsingHeader("Uniform buffers")) {
+    const auto &sets = descriptors->get().descriptorSets(frame_index_);
+    bool bound = false;
+    if (beginPropertyTable("##pass_uniforms")) {
+      for (size_t set = 0; set < sets.size(); ++set) {
+        for (const auto &[binding, info] :
+             sets[set].buffers(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)) {
+          propertyRow("Set " + std::to_string(set) + ", binding " +
+                          std::to_string(binding),
+                      info.range == VK_WHOLE_SIZE
+                          ? "Whole buffer"
+                          : std::to_string(info.range) + " bytes");
+          bound = true;
+        }
+      }
+      ImGui::EndTable();
+    }
+    if (!bound) {
+      panelMessage("No uniform buffer bindings.");
+    }
+  }
+
   if (ImGui::CollapsingHeader("Dependencies")) {
     if (entry.dependencies.empty()) {
-      ImGui::TextDisabled("None");
+      panelMessage("No dependencies.");
     } else if (beginPropertyTable("##pass_dependencies")) {
       for (size_t index = 0; index < entry.dependencies.size(); ++index) {
         propertyRow("Producer " + std::to_string(index + 1),
@@ -391,14 +498,13 @@ void InspectorPanel::renderSelectedPass() {
       ImGui::SeparatorText("Attachments");
       if (beginPropertyTable("##target_advanced")) {
         if (attachments.hasColor()) {
-          const bool sampled = (attachments.color().usage() &
-                                VK_IMAGE_USAGE_SAMPLED_BIT) != 0;
+          const bool sampled =
+              (attachments.color().usage() & VK_IMAGE_USAGE_SAMPLED_BIT) != 0;
           propertyRow("Color sampled", sampled ? "Yes" : "No");
         }
         if (attachments.hasDepthStencil()) {
-          const bool retained =
-              attachments.depthStencil().storeOp() ==
-              VK_ATTACHMENT_STORE_OP_STORE;
+          const bool retained = attachments.depthStencil().storeOp() ==
+                                VK_ATTACHMENT_STORE_OP_STORE;
           propertyRow("Depth/stencil retained", retained ? "Yes" : "No");
         }
         ImGui::EndTable();

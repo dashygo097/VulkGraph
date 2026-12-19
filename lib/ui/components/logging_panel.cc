@@ -1,4 +1,5 @@
 #include "vulkgraph/ui/components/logging_panel.hh"
+#include "panel_text.hh"
 #include "vulkgraph/logger.hh"
 #include <algorithm>
 #include <array>
@@ -69,16 +70,15 @@ void LoggingPanel::render() {
 
   ImGui::Separator();
 
-  if (!ImGui::BeginChild("LogScrollRegion", ImVec2(0, 0), ImGuiChildFlags_None,
-                         ImGuiWindowFlags_HorizontalScrollbar)) {
+  if (!ImGui::BeginChild("LogScrollRegion")) {
     ImGui::EndChild();
     return;
   }
   const bool wasAtBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
 
   if (messages.empty()) {
-    ImGui::TextDisabled("%s", hasMessages ? "No matching messages."
-                                          : "No log messages yet.");
+    panelMessage(hasMessages ? "No matching messages."
+                             : "No log messages yet.");
   }
 
   const auto &style = ImGui::GetStyle();
@@ -100,7 +100,7 @@ void LoggingPanel::render() {
       break;
     }
     ImGui::PushStyleColor(ImGuiCol_Text, color);
-    ImGui::TextUnformatted(message.text.c_str());
+    panelMessage(message.text, ImGuiCol_Text);
     ImGui::PopStyleColor();
   }
 

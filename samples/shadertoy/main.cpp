@@ -30,8 +30,6 @@ struct ShaderToyUBO {
 
 class ShaderToyApp : public RenderApplication {
 private:
-  static constexpr std::string_view kShaderToyUniformName{"shadertoy"};
-
   uint64_t shadertoy_pipeline_revision_{0};
   uint64_t shadertoy_frame_offset_{0};
   float shadertoy_time_offset_{0.0f};
@@ -110,8 +108,7 @@ private:
   }
 
   void createResources() override {
-    engine().scene().createUniformBuffer<ShaderToyUBO>(
-        std::string(kShaderToyUniformName), {});
+    engine().resources().createUniformBuffer<ShaderToyUBO>("shadertoy");
   }
 
   void buildGraph() override {
@@ -142,7 +139,7 @@ private:
         .sample(imagePass, bufferC, 0, 3)
         .sample(imagePass, bufferD, 0, 4);
 
-    auto &uniforms = engine().scene().uniformBuffer(kShaderToyUniformName);
+    const auto &uniforms = engine().resources().uniform("shadertoy");
     for (auto entry : {std::ref(bufferA), std::ref(bufferB), std::ref(bufferC),
                        std::ref(bufferD), std::ref(imagePass)}) {
       auto &pass = entry.get();
@@ -153,8 +150,6 @@ private:
   }
 
   void onDraw() override {
-    auto &shadertoyUBO = engine().scene().uniformBuffer(kShaderToyUniformName);
-
     const uint64_t revision = shadertoyPipelineRevision();
     if (revision != shadertoy_pipeline_revision_) {
       shadertoy_pipeline_revision_ = revision;
@@ -197,7 +192,8 @@ private:
       resolution = channelResolution;
     }
 
-    shadertoyUBO[engine().executor().frameSlot()].update(ubo);
+    auto &uniforms = engine().resources().uniform("shadertoy");
+    uniforms[engine().executor().frameSlot()].update(ubo);
   }
 
   void configure() override {

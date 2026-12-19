@@ -116,24 +116,18 @@ void CameraPanel::render() {
     if (beginPropertyTable("##camera_orientation")) {
       const auto front = camera_.front();
       const auto up = camera_.up();
-      propertyRow("Front");
-      ImGui::AlignTextToFramePadding();
-      panelText(
-          fmt::format("{:.2f}, {:.2f}, {:.2f}", front.x, front.y, front.z));
-      propertyRow("Up");
-      ImGui::AlignTextToFramePadding();
-      panelText(fmt::format("{:.2f}, {:.2f}, {:.2f}", up.x, up.y, up.z));
+      propertyRow("Front", fmt::format("{:.2f}, {:.2f}, {:.2f}", front.x,
+                                       front.y, front.z));
+      propertyRow("Up",
+                  fmt::format("{:.2f}, {:.2f}, {:.2f}", up.x, up.y, up.z));
       ImGui::EndTable();
     }
     ImGui::SeparatorText("Viewport");
     if (beginPropertyTable("##camera_viewport")) {
-      propertyRow("Position");
-      ImGui::AlignTextToFramePadding();
-      panelText(fmt::format("{:.1f}, {:.1f}", viewport_.x, viewport_.y));
-      propertyRow("Size");
-      ImGui::AlignTextToFramePadding();
-      panelText(
-          fmt::format("{:.1f} x {:.1f}", viewport_.width, viewport_.height));
+      propertyRow("Position",
+                  fmt::format("{:.1f}, {:.1f}", viewport_.x, viewport_.y));
+      propertyRow("Size", fmt::format("{:.1f} x {:.1f}", viewport_.width,
+                                      viewport_.height));
       propertyRow("Focused", viewport_focused_ ? "Yes" : "No");
       propertyRow("Hovered", viewport_hovered_ ? "Yes" : "No");
       ImGui::EndTable();

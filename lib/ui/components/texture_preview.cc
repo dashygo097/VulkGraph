@@ -3,12 +3,15 @@
 #include "shaders/ui.frag.hh"
 #include "shaders/ui.vert.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/resource/textures/cubemap.hh"
+#include "vulkgraph/resource/textures/texture2d.hh"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <glm/gtc/packing.hpp>
 #include <imgui_impl_vulkan.h>
 #include <imgui_internal.h>
+#include <spdlog/fmt/fmt.h>
 #include <string_view>
 #include <vulkan/vulkan.hpp>
 #include <vulkan/vulkan_format_traits.hpp>
@@ -16,8 +19,6 @@
 namespace vulkgraph::ui {
 namespace {
 
-// Readback is deliberately limited to unpacked formats. Compressed/packed
-// images are still viewable, but are not misinterpreted as RGBA byte arrays.
 auto texelFormat(VkFormat format) -> bool {
   const auto value = static_cast<vk::Format>(format);
   if (vk::isCompressed(value) || vk::planeCount(value) != 1 ||
@@ -94,9 +95,9 @@ TexturePreview::Frame::Frame(const core::Device &device)
 
 TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
                                uint32_t framesInFlight,
-                               const scene::Scene &scene,
+                               const scene::ResourceTree &resources,
                                const Selection &selection)
-    : device_(device), color_format_(colorFormat), scene_(scene),
+    : device_(device), color_format_(colorFormat), resources_(resources),
       selection_(selection), descriptor_pool_(device), nearest_sampler_(device),
       linear_sampler_(device), pipeline_(device) {
   static_assert(sizeof(DisplayUBO) == 32);
@@ -133,11 +134,12 @@ TexturePreview::~TexturePreview() { pipeline_.destroy(); }
 auto TexturePreview::image() const -> std::optional<Image> {
   std::optional<std::reference_wrapper<const res::Texture>> texture;
   if (selection_.type == SelectionType::Texture) {
-    if (const auto selected = scene_.findTexture(selection_.name)) {
+    if (const auto selected =
+            resources_.find<res::Texture2D>(selection_.name)) {
       texture = selected->get();
     }
   } else if (selection_.type == SelectionType::Cubemap) {
-    if (const auto selected = scene_.findCubemap(selection_.name)) {
+    if (const auto selected = resources_.find<res::Cubemap>(selection_.name)) {
       texture = selected->get();
     }
   }
@@ -192,10 +194,10 @@ auto TexturePreview::image() const -> std::optional<Image> {
 
 auto TexturePreview::originalView() const -> VkImageView {
   if (selection_.type == SelectionType::Texture) {
-    const auto texture = scene_.findTexture(selection_.name);
+    const auto texture = resources_.find<res::Texture2D>(selection_.name);
     return texture ? texture->get().imageView() : VK_NULL_HANDLE;
   }
-  const auto cubemap = scene_.findCubemap(selection_.name);
+  const auto cubemap = resources_.find<res::Cubemap>(selection_.name);
   return cubemap ? cubemap->get().imageView() : VK_NULL_HANDLE;
 }
 
@@ -414,7 +416,7 @@ void TexturePreview::controls(const Image &value, bool enlarged) {
       zoom_ = 1.0f / std::max(0.01f, ImGui::GetIO().DisplayFramebufferScale.x);
       pan_ = {};
     }
-    ImGui::TextDisabled("Wheel: zoom | Middle drag: pan | Click: sample");
+    panelMessage("Scroll to zoom, middle-drag to pan, or click to sample.");
   }
 }
 
@@ -645,11 +647,11 @@ void TexturePreview::draw(const pipe::Attachment &attachment, ImVec2 position,
 void TexturePreview::render() {
   const auto current = image();
   if (!current) {
-    ImGui::TextDisabled("Image unavailable.");
+    panelMessage("Image unavailable.");
     return;
   }
   if (const auto error = validate(*current); !error.empty()) {
-    panelText(error);
+    panelMessage(error);
     return;
   }
   const auto view = originalView();
@@ -690,10 +692,11 @@ void TexturePreview::render() {
        std::min(workSize.y * 0.85f, ImGui::GetFontSize() * 42.0f)},
       ImGuiCond_Appearing);
   if (ImGui::BeginPopup("Resource preview", ImGuiWindowFlags_NoSavedSettings)) {
-    panelText(selection_.name);
-    ImGui::TextDisabled(
-        "%u x %u | %s", current->image.width, current->image.height,
-        vk::to_string(static_cast<vk::Format>(current->view.format)).c_str());
+    panelHeading(
+        selection_.name,
+        fmt::format(
+            "{} x {} | {}", current->image.width, current->image.height,
+            vk::to_string(static_cast<vk::Format>(current->view.format))));
     ImGui::Separator();
     controls(*current, true);
     if (texel_ && completed_probe_ &&
@@ -702,17 +705,16 @@ void TexturePreview::render() {
         completed_probe_->view.baseArrayLayer ==
             current->view.baseArrayLayer + layer_) {
       const auto &probe = *completed_probe_;
-      ImGui::Text("Texel %u, %u: %.6g  %.6g  %.6g  %.6g", probe.x, probe.y,
-                  (*texel_)[0], (*texel_)[1], (*texel_)[2], (*texel_)[3]);
-      ImGui::TextDisabled("Raw normalized/float values, before swizzle and "
-                          "display conversion.");
+      panelText(fmt::format("Texel ({}, {}): {:.6g}  {:.6g}  {:.6g}  {:.6g}",
+                            probe.x, probe.y, (*texel_)[0], (*texel_)[1],
+                            (*texel_)[2], (*texel_)[3]));
+      panelMessage("Raw texel values before display conversion.");
     } else if ((current->image.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) == 0) {
-      ImGui::TextDisabled("Texel readback requires TRANSFER_SRC image usage.");
+      panelMessage("Texel readback requires TRANSFER_SRC image usage.");
     } else if (!texelFormat(current->view.format)) {
-      ImGui::TextDisabled(
-          "Texel readback is unavailable for this packed/compressed format.");
+      panelMessage("Texel readback is unavailable for this image format.");
     } else {
-      ImGui::TextDisabled("Click a texel to request asynchronous readback.");
+      panelMessage("Click the image to inspect a texel.");
     }
     ImGui::Separator();
     draw(*current, ImGui::GetContentRegionAvail(), true);

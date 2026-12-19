@@ -1,7 +1,7 @@
 #pragma once
 
 #include "vulkgraph/scene/geometry/vertex_input.hh"
-#include "vulkgraph/util/import/obj_loader.hh"
+#include "vulkgraph/util/import/data.hh"
 #include <cstddef>
 #include <map>
 #include <type_traits>
@@ -32,7 +32,7 @@ public:
   void update(const VertexImportDesc &desc);
 
   template <typename VBOType>
-  [[nodiscard]] auto pack(const std::vector<util::ObjVBO> &source) const
+  [[nodiscard]] auto pack(const std::vector<util::VertexData> &source) const
       -> std::vector<VBOType> {
     static_assert(std::is_standard_layout_v<VBOType>,
                   "Imported vertex data must have a standard layout");
@@ -55,7 +55,7 @@ private:
   size_t stride_{0};
 
   // helpers
-  void pack(const std::vector<util::ObjVBO> &source, std::byte *destination,
+  void pack(const std::vector<util::VertexData> &source, std::byte *destination,
             size_t stride) const;
 };
 

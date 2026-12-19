@@ -1,9 +1,11 @@
 #include "vulkgraph/ui/components/fps_panel.hh"
+#include "panel_text.hh"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <imgui.h>
 #include <numeric>
+#include <spdlog/fmt/fmt.h>
 #include <utility>
 
 namespace vulkgraph::ui {
@@ -13,13 +15,10 @@ constexpr float defaultTargetFps = 60.0f;
 constexpr float maximumFrameLimit = 500.0f;
 constexpr uint32_t fpsWindow = 12;
 
-void timingStat(const char *label, float milliseconds, bool singleLine) {
+void timingStat(std::string_view label, std::string_view value) {
   ImGui::TableNextColumn();
-  ImGui::TextDisabled("%s", label);
-  if (singleLine) {
-    ImGui::SameLine();
-  }
-  ImGui::Text("%.2f ms", milliseconds);
+  panelText(label, ImGuiCol_TextDisabled);
+  panelText(value);
 }
 
 } // namespace
@@ -253,9 +252,10 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
   }
 
   if (hoveredTime > 0.0f && ImGui::BeginTooltip()) {
-    ImGui::Text("%.2f ms", hoveredTime);
+    panelText(fmt::format("{:.2f} ms", hoveredTime));
     if (hoveredTime > budget) {
-      ImGui::TextDisabled("%.2f ms over budget", hoveredTime - budget);
+      panelText(fmt::format("{:.2f} ms over budget", hoveredTime - budget),
+                ImGuiCol_TextDisabled);
     }
     ImGui::EndTooltip();
   }
@@ -269,10 +269,8 @@ void FPSPanel::render() {
     return;
   }
 
-  ImGui::PushFont(nullptr,
-                  ImGui::GetStyle().FontSizeBase * Theme::headingScale);
   if (sample_count_ == 0) {
-    ImGui::TextDisabled("-- ms / frame");
+    panelHeading("-- ms", "Frame time");
   } else {
     const uint32_t count = std::min(sample_count_, fpsWindow);
     float total = 0.0f;
@@ -282,11 +280,11 @@ void FPSPanel::render() {
           FPS_PANEL_HISTORY_SIZE;
       total += frame_times_[index];
     }
-    ImGui::Text("%.2f ms / frame", total / static_cast<float>(count));
+    panelHeading(fmt::format("{:.2f} ms", total / static_cast<float>(count)),
+                 "Frame time");
     ImGui::SetItemTooltip("Average pace over the last %u sampled frames.",
                           count);
   }
-  ImGui::PopFont();
 
   const auto &style = ImGui::GetStyle();
   if (contentWidth >=
@@ -295,7 +293,7 @@ void FPSPanel::render() {
   }
   renderFrameLimit();
 
-  ImGui::TextUnformatted("Frame history");
+  panelText("Frame history");
   ImGui::SetItemTooltip("Bars show individual frame times. Marks above the "
                         "chart indicate frames beyond the scale. The budget "
                         "line uses a 60 FPS reference when uncapped.");
@@ -319,8 +317,7 @@ void FPSPanel::render() {
   }
 
   if (sample_count_ == 0) {
-    ImGui::TextDisabled(paused_ ? "History paused."
-                                : "Waiting for frame timings.");
+    panelMessage(paused_ ? "History paused." : "Waiting for frame timings.");
     return;
   }
 
@@ -334,22 +331,23 @@ void FPSPanel::render() {
   std::nth_element(samples.begin(), percentile, end);
   const float p95 = *percentile;
   const float ceiling = std::max(2.0f, std::ceil(p95 / budget)) * budget;
-  ImGui::TextDisabled(limit > 0.0f ? "Budget %.2f ms at %.0f FPS"
-                                   : "Reference %.2f ms at %.0f FPS",
-                      budget, targetFps);
+  panelText(fmt::format("{} {:.2f} ms at {:.0f} FPS",
+                        limit > 0.0f ? "Budget" : "Reference", budget,
+                        targetFps),
+            ImGuiCol_TextDisabled);
   renderHistory(budget, ceiling);
 
   if (selected_sample_) {
-    ImGui::SeparatorText("Selected frame");
-    ImGui::Text("%.2f ms", frame_times_[*selected_sample_]);
+    panelHeading(fmt::format("{:.2f} ms", frame_times_[*selected_sample_]),
+                 "Selected frame");
   }
   if (selected_sample_ || ImGui::CollapsingHeader("GPU pass times")) {
     const auto &profile =
         selected_sample_ ? profiles_[*selected_sample_] : latest();
     if (profile.gpuSamples.empty()) {
-      ImGui::TextDisabled(profile.empty() || profile.gpuTimestampsEnabled
-                              ? "Waiting for GPU timings"
-                              : "GPU timestamps are disabled or unavailable");
+      panelMessage(profile.empty() || profile.gpuTimestampsEnabled
+                       ? "Waiting for GPU timings."
+                       : "GPU timestamps are disabled or unavailable.");
     } else if (ImGui::BeginTable("##pass_times", 2, ImGuiTableFlags_RowBg)) {
       ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
       ImGui::TableSetupColumn(selected_sample_ ? "GPU ms" : "Avg GPU ms",
@@ -359,9 +357,9 @@ void FPSPanel::render() {
         const auto &pass = profile.gpuSamples[i];
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        ImGui::TextUnformatted(pass.name.c_str());
+        panelText(pass.name);
         ImGui::TableSetColumnIndex(1);
-        ImGui::Text("%.2f", pass.milliseconds);
+        panelText(fmt::format("{:.2f}", pass.milliseconds));
       }
       ImGui::EndTable();
     }
@@ -377,20 +375,15 @@ void FPSPanel::render() {
       [budget](float duration) -> bool { return duration > budget; });
 
   const bool wideStats = contentWidth >= fontSize * 40.0f;
-  const bool inlineStats = contentWidth >= fontSize * 18.0f;
   const int columns = wideStats ? 4 : contentWidth >= fontSize * 13.0f ? 2 : 1;
   if (ImGui::BeginTable("##frame_timing", columns,
                         ImGuiTableFlags_SizingStretchSame)) {
-    timingStat("Average", average, inlineStats);
-    timingStat("P95", p95, inlineStats);
+    timingStat("Average", fmt::format("{:.2f} ms", average));
+    timingStat("P95", fmt::format("{:.2f} ms", p95));
     ImGui::SetItemTooltip("95%% of recent frames finished within this time.");
-    timingStat("Peak", peak, inlineStats);
-    ImGui::TableNextColumn();
-    ImGui::TextDisabled("Over budget");
-    if (wideStats) {
-      ImGui::SameLine();
-    }
-    ImGui::Text("%td / %u", slowFrames, sample_count_);
+    timingStat("Peak", fmt::format("{:.2f} ms", peak));
+    timingStat("Over budget",
+               fmt::format("{} / {}", slowFrames, sample_count_));
     ImGui::SetItemTooltip("Frames taking longer than %.2f ms.", budget);
     ImGui::EndTable();
   }

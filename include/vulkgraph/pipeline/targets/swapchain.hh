@@ -22,6 +22,7 @@ public:
   explicit SwapchainTarget(const core::Device &device,
                            const core::Swapchain &swapchain)
       : device_(device), swapchain_(swapchain) {}
+  ~SwapchainTarget() = default;
 
   SwapchainTarget(const SwapchainTarget &) = delete;
   auto operator=(const SwapchainTarget &) -> SwapchainTarget & = delete;

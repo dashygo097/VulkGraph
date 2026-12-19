@@ -9,7 +9,7 @@
 #include "vulkgraph/resource/image.hh"
 #include "vulkgraph/resource/image_view.hh"
 #include "vulkgraph/resource/sampler.hh"
-#include "vulkgraph/scene/scene.hh"
+#include "vulkgraph/scene/resource_tree.hh"
 #include "vulkgraph/ui/selection.hh"
 #include <array>
 #include <cstdint>
@@ -21,18 +21,16 @@
 
 namespace vulkgraph::ui {
 
-// Inspector implementation. Does not own the inspected images.
 class TexturePreview final {
 public:
   TexturePreview(const core::Device &device, VkFormat colorFormat,
-                 uint32_t framesInFlight, const scene::Scene &scene,
+                 uint32_t framesInFlight, const scene::ResourceTree &resources,
                  const Selection &selection);
   ~TexturePreview();
 
   TexturePreview(const TexturePreview &) = delete;
   auto operator=(const TexturePreview &) -> TexturePreview & = delete;
 
-  // Called after the frame slot's fence has completed, outside rendering.
   void prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer);
   void render();
   void draw(const pipe::Attachment &attachment, ImVec2 position, ImVec2 size,
@@ -94,7 +92,7 @@ private:
 
   const core::Device &device_;
   const VkFormat color_format_;
-  const scene::Scene &scene_;
+  const scene::ResourceTree &resources_;
   const Selection &selection_;
 
   pipe::DescriptorPool descriptor_pool_;

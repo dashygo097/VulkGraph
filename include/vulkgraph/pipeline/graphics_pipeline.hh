@@ -1529,11 +1529,16 @@ public:
     [[nodiscard]] auto layout() const noexcept -> VkPipelineLayout {
       return layout_;
     }
+    [[nodiscard]] auto vertexBindings() const noexcept
+        -> const std::vector<VkVertexInputBindingDescription> & {
+      return vertex_bindings_;
+    }
 
   private:
     const core::Device &device_;
     VkPipeline pipeline_{VK_NULL_HANDLE};
     VkPipelineLayout layout_{VK_NULL_HANDLE};
+    std::vector<VkVertexInputBindingDescription> vertex_bindings_{};
   };
 
   explicit GraphicsPipeline(const core::Device &device);

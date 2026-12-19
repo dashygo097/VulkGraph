@@ -7,6 +7,36 @@
 
 namespace vulkgraph::scene {
 
+struct CanvasVBO {
+  glm::vec2 pos{};
+  glm::vec3 color{};
+
+  [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
+    desc.binding<CanvasVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(CanvasVBO, pos),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
+      -> VertexInputDesc {
+    VertexInputDesc desc{};
+    desc.binding<CanvasVBO>(binding);
+    desc.attribute(0, VK_FORMAT_R32G32_SFLOAT, offsetof(CanvasVBO, pos),
+                   binding);
+    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(CanvasVBO, color),
+                   binding);
+    return desc;
+  }
+
+  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
+    return {vertexInputDesc(),
+            {{0, VertexSemantic::Position}, {1, VertexSemantic::Color}}};
+  }
+};
+
 struct GeometryVBO {
   glm::vec3 pos{};
 
@@ -21,66 +51,6 @@ struct GeometryVBO {
 
   [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
     return {vertexInputDesc(), {{0, VertexSemantic::Position}}};
-  }
-};
-
-struct Shaped2DVBO {
-  glm::vec2 pos{};
-  glm::vec3 color{};
-
-  [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
-      -> VertexInputDesc {
-    VertexInputDesc desc{};
-    desc.binding<Shaped2DVBO>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped2DVBO, pos),
-                   binding);
-    return desc;
-  }
-
-  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> VertexInputDesc {
-    VertexInputDesc desc{};
-    desc.binding<Shaped2DVBO>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32_SFLOAT, offsetof(Shaped2DVBO, pos),
-                   binding);
-    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped2DVBO, color),
-                   binding);
-    return desc;
-  }
-
-  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
-    return {vertexInputDesc(),
-            {{0, VertexSemantic::Position}, {1, VertexSemantic::Color}}};
-  }
-};
-
-struct Shaped3DVBO {
-  glm::vec3 pos{};
-  glm::vec3 color{};
-
-  [[nodiscard]] static auto positionInputDesc(uint32_t binding = 0)
-      -> VertexInputDesc {
-    VertexInputDesc desc{};
-    desc.binding<Shaped3DVBO>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, pos),
-                   binding);
-    return desc;
-  }
-
-  [[nodiscard]] static auto vertexInputDesc(uint32_t binding = 0)
-      -> VertexInputDesc {
-    VertexInputDesc desc{};
-    desc.binding<Shaped3DVBO>(binding);
-    desc.attribute(0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, pos),
-                   binding);
-    desc.attribute(1, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Shaped3DVBO, color),
-                   binding);
-    return desc;
-  }
-
-  [[nodiscard]] static auto vertexImportDesc() -> VertexImportDesc {
-    return {vertexInputDesc(),
-            {{0, VertexSemantic::Position}, {1, VertexSemantic::Color}}};
   }
 };
 

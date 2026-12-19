@@ -63,15 +63,19 @@ auto main(int, char **) -> int {
   Executor executor{device, commandPool};
 
   // pass
-  const auto shaders = executableDir() / "assets" / "shaders";
+  FileSystem fs;
+  fs.update({});
+
   ComputePassDesc passDesc{};
   passDesc.storage(0, 0)
       .storage(0, 1)
       .shader("softmax",
 #ifdef VULKGRAPH_HAS_SLANG
-              ShaderModuleDesc::computeSlangFile(shaders / "softmax.slang"))
+              ShaderModuleDesc::computeSlangFile(
+                  fs.resolve("shaders/softmax.slang")))
 #else
-              ShaderModuleDesc::computeGlslFile(shaders / "softmax.comp"))
+              ShaderModuleDesc::computeGlslFile(
+                  fs.resolve("shaders/softmax.comp")))
 #endif
       .dispatchX(1);
 

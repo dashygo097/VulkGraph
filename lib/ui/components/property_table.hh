@@ -35,10 +35,9 @@ inline void propertyRow(std::string_view label) {
     ImGui::AlignTextToFramePadding();
   }
   panelText(label, ImGuiCol_TextDisabled);
-  if (stacked) {
-    ImGui::TableNextRow(0, ImGui::GetFrameHeight());
+  if (!stacked) {
+    ImGui::TableSetColumnIndex(1);
   }
-  ImGui::TableSetColumnIndex(stacked ? 0 : 1);
   ImGui::SetNextItemWidth(-1.0f);
 }
 

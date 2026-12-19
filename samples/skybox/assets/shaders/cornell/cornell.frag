@@ -13,13 +13,11 @@ struct Exhibit {
     Material material;
 };
 
-layout(set = 0, binding = 0, std140) uniform FrameUBO {
+layout(set = 0, binding = 0, std140) uniform CameraUBO {
     mat4 viewProjection;
     mat4 skyFromClip;
-    mat4 lightViewProjection;
     vec4 eyeInScene;
-    vec4 lightPosition;
-} frame;
+} camera;
 
 layout(set = 0, binding = 1, std140) uniform ExhibitsUBO {
     Exhibit values[8];
@@ -27,6 +25,11 @@ layout(set = 0, binding = 1, std140) uniform ExhibitsUBO {
 
 layout(set = 0, binding = 2) uniform sampler2D shadowDepth;
 layout(set = 0, binding = 3) uniform samplerCube environmentMap;
+
+layout(set = 0, binding = 4, std140) uniform LightUBO {
+    mat4 viewProjection;
+    vec4 position;
+} light;
 
 layout(location = 0) in vec3 scenePosition;
 layout(location = 1) in vec3 sceneNormal;
@@ -64,7 +67,7 @@ vec3 directLight(vec3 normal, vec3 view, vec3 light, vec3 albedo,
 }
 
 float shadowVisibility(vec3 normal) {
-    vec4 clip = frame.lightViewProjection *
+    vec4 clip = light.viewProjection *
             vec4(scenePosition + normal * 0.014, 1.0);
     if (clip.w <= 0.0) {
         return 1.0;
@@ -117,7 +120,7 @@ vec3 reflectedLight(vec3 direction, float roughness) {
 
 void main() {
     Material material = exhibits.values[exhibitIndex].material;
-    vec3 view = normalize(frame.eyeInScene.xyz - scenePosition);
+    vec3 view = normalize(camera.eyeInScene.xyz - scenePosition);
     vec3 flatNormal = cross(dFdx(scenePosition), dFdy(scenePosition));
     vec3 normal = dot(sceneNormal, sceneNormal) > 0.01 ? sceneNormal : flatNormal;
     normal *= inversesqrt(max(dot(normal, normal), 1e-20));
@@ -137,7 +140,7 @@ void main() {
         roughness = mix(roughness, 0.87, grout);
     }
 
-    vec3 toKey = frame.lightPosition.xyz - scenePosition;
+    vec3 toKey = light.position.xyz - scenePosition;
     vec3 keyDirection = normalize(toKey);
     float spot = smoothstep(0.54, 0.73, keyDirection.y);
     vec3 radiance = vec3(49.0, 39.0, 28.0) / (1.0 + dot(toKey, toKey));

@@ -8,7 +8,7 @@
 #include "vulkgraph/ui/theme.hh"
 #include "vulkgraph/ui/ui.hh"
 #include "vulkgraph/util/input/input_tracer.hh"
-#include "vulkgraph/util/io/asset.hh"
+#include "vulkgraph/util/io/filesystem.hh"
 #include "vulkgraph/util/serialization/snapshot.hh"
 #include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
@@ -24,7 +24,7 @@
 namespace vulkgraph::exec {
 
 struct RenderAppDesc {
-  util::AssetDesc asset{};
+  util::FileSystemDesc fs{};
   core::WindowDesc window{};
   RenderEngineDesc engine{};
   scene::CameraDesc camera{};
@@ -44,7 +44,7 @@ struct RenderAppDesc {
   }
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
-    return asset.isValid() && window.isValid() && engine.isValid() &&
+    return fs.isValid() && window.isValid() && engine.isValid() &&
            camera.isValid() && (!ui || ui->isValid());
   }
 };
@@ -74,8 +74,8 @@ public:
 protected:
   RenderAppDesc ctx{};
 
-  [[nodiscard]] auto assetSystem() -> util::AssetSystem &;
-  [[nodiscard]] auto assetSystem() const -> const util::AssetSystem &;
+  [[nodiscard]] auto fs() -> util::FileSystem &;
+  [[nodiscard]] auto fs() const -> const util::FileSystem &;
   [[nodiscard]] auto engine() -> RenderEngine &;
   [[nodiscard]] auto engine() const -> const RenderEngine &;
   [[nodiscard]] auto window() noexcept -> core::Window &;
@@ -91,7 +91,7 @@ protected:
 
   [[nodiscard]] auto resolve(std::string_view path) const
       -> std::filesystem::path {
-    return assetSystem().resolve(path);
+    return fs().resolve(path);
   }
 
   virtual void configure() {}
@@ -106,7 +106,7 @@ protected:
 
 private:
   // components
-  std::unique_ptr<util::AssetSystem> asset_system_{};
+  std::unique_ptr<util::FileSystem> fs_{};
   core::Window window_{};
   std::unique_ptr<RenderEngine> engine_{};
   std::unique_ptr<util::InputTracer> input_tracer_{};

@@ -20,6 +20,10 @@
 #include <utility>
 #include <vector>
 
+namespace vulkgraph::scene {
+class Mesh;
+}
+
 namespace vulkgraph::exec {
 
 class Executor {
@@ -53,13 +57,19 @@ public:
   void bindPipeline(const pipe::GraphicsPipeline &pipeline);
   void bindPipeline(const pipe::ComputePipeline &pipeline);
 
+  void bindVertices(const scene::Mesh &mesh);
   void bindVertexBuffer(uint32_t vertexBinding,
-                        const scene::IVertexBuffer &buffer,
+                        const scene::VertexBuffer &buffer,
                         VkDeviceSize offset = 0);
   void draw(uint32_t vertexCount, uint32_t instanceCount = 1,
             uint32_t firstVertex = 0, uint32_t firstInstance = 0);
   void drawIndexed(const scene::IndexBuffer &indexBuffer,
                    uint32_t instanceCount = 1, uint32_t firstInstance = 0);
+  void drawIndexed(const scene::IndexBuffer &indexBuffer, uint32_t firstIndex,
+                   uint32_t indexCount, uint32_t instanceCount,
+                   uint32_t firstInstance = 0);
+  void drawIndices(const scene::Mesh &mesh, uint32_t instanceCount = 1,
+                   uint32_t firstInstance = 0);
   void dispatch(uint32_t groupCountX, uint32_t groupCountY,
                 uint32_t groupCountZ);
 
@@ -101,6 +111,7 @@ private:
   const core::CommandPool &command_pool_;
   std::optional<std::reference_wrapper<Profiler>> profiler_{};
   std::vector<std::vector<std::shared_ptr<const void>>> pipelines_{};
+  std::shared_ptr<const pipe::GraphicsPipeline::Version> graphics_pipeline_{};
   std::vector<core::CommandBuffer> command_buffers_{};
   std::vector<VkImageMemoryBarrier> rendering_end_barriers_{};
 

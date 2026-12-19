@@ -1,24 +1,31 @@
 #pragma once
 
+#include "vulkgraph/util/import/data.hh"
 #include <cstdint>
 #include <filesystem>
-#include <glm/glm.hpp>
+#include <string>
 #include <vector>
 
 namespace vulkgraph::util {
 
-struct ObjVBO {
-  glm::vec3 pos{};
-  glm::vec3 color{1.0f};
-  glm::vec3 normal{};
-  glm::vec2 texCoord{};
+struct MeshSection {
+  std::string name;
+  std::string material;
+  uint32_t firstIndex{0};
+  uint32_t indexCount{0};
 };
 
 struct ObjMesh {
-  std::vector<ObjVBO> vertices{};
-  std::vector<uint16_t> indices{};
+  std::vector<VertexData> vertices{};
+  std::vector<uint32_t> indices{};
+  std::vector<MeshSection> sections{};
 };
 
-[[nodiscard]] auto loadObj(const std::filesystem::path &path) -> ObjMesh;
+class ObjLoader {
+public:
+  ObjLoader() = delete;
+
+  [[nodiscard]] static auto load(const std::filesystem::path &path) -> ObjMesh;
+};
 
 } // namespace vulkgraph::util

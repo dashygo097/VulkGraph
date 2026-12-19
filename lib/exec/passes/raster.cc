@@ -1,7 +1,9 @@
 #include "vulkgraph/exec/passes/raster.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/scene/scene.hh"
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace vulkgraph::exec {
@@ -15,11 +17,6 @@ RasterPass::~RasterPass() { destroy(); }
 
 void RasterPass::create() {
   validate(desc_);
-  for (const auto &[mesh, instances, firstInstance] : meshes_) {
-    const auto &source = mesh.get();
-    source.validate(desc_.pipeline.vertexBindings, instances,
-                    source.indexBuffer(), firstInstance);
-  }
 
   target_ = std::make_unique<pipe::OffscreenTarget>(device_);
   target_->update(desc_.target);
@@ -67,11 +64,6 @@ void RasterPass::update(const RasterPassDesc &desc) {
         name());
   }
   validate(desc);
-  for (const auto &[mesh, instances, firstInstance] : meshes_) {
-    const auto &source = mesh.get();
-    source.validate(desc.pipeline.vertexBindings, instances,
-                    source.indexBuffer(), firstInstance);
-  }
   const auto frames = executor_.framesInFlight();
   descriptor_sets_.clear();
   descriptor_pool_.update(
@@ -95,11 +87,13 @@ void RasterPass::resize(VkExtent2D extent) {
   desc_.target = desc_.target.resolve(extent);
 }
 
-auto RasterPass::mesh(const scene::IMesh &mesh, uint32_t instanceCount,
+auto RasterPass::mesh(const scene::Mesh &mesh, uint32_t instanceCount,
                       uint32_t firstInstance) -> RasterPass & {
-  const auto &bindings = pipeline_.valid() ? pipeline_.vertexBindings()
-                                           : desc_.pipeline.vertexBindings;
-  mesh.validate(bindings, instanceCount, mesh.indexBuffer(), firstInstance);
+  if (mesh.indexBuffer().buffer() == VK_NULL_HANDLE || instanceCount == 0) {
+    VULKGRAPH_EXEC_ERROR("RasterPass '{}' requires indexed geometry and "
+                         "at least one instance",
+                         name());
+  }
   const auto existing =
       std::find_if(meshes_.begin(), meshes_.end(),
                    [&mesh, firstInstance](const auto &entry) -> bool {
@@ -114,14 +108,24 @@ auto RasterPass::mesh(const scene::IMesh &mesh, uint32_t instanceCount,
   return *this;
 }
 
+auto RasterPass::scene(const scene::Scene &scene) noexcept -> RasterPass & {
+  scene_ = scene;
+  return *this;
+}
+
+void RasterPass::clear() noexcept {
+  meshes_.clear();
+  scene_.reset();
+}
+
 void RasterPass::record() {
   if (!target_ || !pipeline_.valid()) {
     VULKGRAPH_EXEC_ERROR("RasterPass '{}' recorded before create", name());
   }
 
   executor_.beginRendering(*target_);
-
   executor_.bindPipeline(pipeline_);
+
   const auto commands = executor_.commandBuffer();
   uint32_t setIndex = 0;
   for (auto &set : descriptorSets(executor_.frameSlot())) {
@@ -131,16 +135,27 @@ void RasterPass::record() {
                             pipeline_.layout(), setIndex++, 1, &handle, 0,
                             nullptr);
   }
-  const auto &bindings = pipeline_.vertexBindings();
+
   for (const auto &[mesh, instances, firstInstance] : meshes_) {
-    const auto &source = mesh.get();
-    const auto indices = source.indexBuffer();
-    source.validate(bindings, instances, indices, firstInstance);
-    for (const auto &binding : bindings) {
-      executor_.bindVertexBuffer(binding.binding,
-                                 source.stream(binding.binding)->get());
+    executor_.drawIndices(mesh.get(), instances, firstInstance);
+  }
+
+  if (scene_) {
+    const auto &scene = scene_->get();
+    const auto instances = scene.instances();
+    if (instances.size() > std::numeric_limits<uint32_t>::max()) {
+      VULKGRAPH_EXEC_ERROR("RasterPass '{}' has too many scene instances",
+                           name());
     }
-    executor_.drawIndexed(indices->get(), instances, firstInstance);
+    for (uint32_t first = 0; first < instances.size();) {
+      const auto &mesh = scene.mesh(instances[first]);
+      uint32_t end = first + 1;
+      while (end < instances.size() && &scene.mesh(instances[end]) == &mesh) {
+        ++end;
+      }
+      executor_.drawIndices(mesh, end - first, first);
+      first = end;
+    }
   }
 
   executor_.endRendering();

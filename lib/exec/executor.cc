@@ -6,6 +6,7 @@
 #include "vulkgraph/pipeline/targets/swapchain.hh"
 #include "vulkgraph/resource/buffer.hh"
 #include "vulkgraph/scene/geometry/index_buffer.hh"
+#include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/geometry/vertex_buffer.hh"
 #include <algorithm>
 #include <limits>
@@ -71,6 +72,7 @@ void Executor::submit(const VkSubmitInfo &synchronization) {
   auto &commands = command_buffers_[frame_slot_];
   commands.end();
   recording_ = false;
+  graphics_pipeline_.reset();
   commands.submit(synchronization);
   frame_slot_ = (frame_slot_ + 1) % framesInFlight();
 }
@@ -210,8 +212,7 @@ void Executor::beginRendering(const pipe::OffscreenTarget &target,
   auto outputLayout = VK_IMAGE_LAYOUT_UNDEFINED;
   if (target.hasColor() && (aspects & VK_IMAGE_ASPECT_COLOR_BIT) != 0) {
     const auto &attachment = target.color();
-    color =
-        attachment.renderingInfo(loadOp, {.color = target.colorClear()});
+    color = attachment.renderingInfo(loadOp, {.color = target.colorClear()});
     image = attachment.image();
     outputLayout = attachment.outputLayout();
   }
@@ -380,8 +381,10 @@ void Executor::bindPipeline(VkPipelineBindPoint point, VkPipeline pipeline,
 }
 
 void Executor::bindPipeline(const pipe::GraphicsPipeline &pipeline) {
+  auto version = pipeline.version();
   bindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.pipeline(),
-               pipeline.layout(), pipeline.version());
+               pipeline.layout(), version);
+  graphics_pipeline_ = std::move(version);
 }
 
 void Executor::bindPipeline(const pipe::ComputePipeline &pipeline) {
@@ -425,8 +428,34 @@ void Executor::setViewportAndScissor(VkExtent2D extent) {
   vkCmdSetScissor(commandBuffer(), 0, 1, &scissor);
 }
 
+void Executor::bindVertices(const scene::Mesh &mesh) {
+  ensureRecording("bindVertices");
+  if (!graphics_pipeline_) {
+    VULKGRAPH_EXEC_ERROR(
+        "Bind a graphics pipeline before binding mesh vertices");
+  }
+
+  const auto &bindings = graphics_pipeline_->vertexBindings();
+  if (bindings.empty()) {
+    return;
+  }
+  if (bindings.size() != 1 ||
+      bindings.front().inputRate != VK_VERTEX_INPUT_RATE_VERTEX) {
+    VULKGRAPH_EXEC_ERROR(
+        "Bind separate vertex and instance streams explicitly");
+  }
+
+  const auto &binding = bindings.front();
+  const auto &vertices = mesh.vertexBuffer();
+  if (vertices.stride() != binding.stride) {
+    VULKGRAPH_EXEC_ERROR("Mesh vertex stride does not match the pipeline");
+  }
+
+  bindVertexBuffer(binding.binding, vertices);
+}
+
 void Executor::bindVertexBuffer(uint32_t vertexBinding,
-                                const scene::IVertexBuffer &buffer,
+                                const scene::VertexBuffer &buffer,
                                 VkDeviceSize offset) {
   ensureRecording("bindVertexBuffer");
   if (vertexBinding >= device_.properties().limits.maxVertexInputBindings ||
@@ -452,25 +481,45 @@ void Executor::draw(uint32_t vertexCount, uint32_t instanceCount,
 
 void Executor::drawIndexed(const scene::IndexBuffer &indexBuffer,
                            uint32_t instanceCount, uint32_t firstInstance) {
+  drawIndexed(indexBuffer, 0,
+              static_cast<uint32_t>(indexBuffer.indices().size()),
+              instanceCount, firstInstance);
+}
+
+void Executor::drawIndexed(const scene::IndexBuffer &indexBuffer,
+                           uint32_t firstIndex, uint32_t indexCount,
+                           uint32_t instanceCount, uint32_t firstInstance) {
   ensureRecording("drawIndexed");
   if (!rendering_active_) {
     VULKGRAPH_EXEC_ERROR(
         "Executor::drawIndexed requires an active rendering scope");
   }
 
-  if (instanceCount == 0 || indexBuffer.indices().empty()) {
+  if (instanceCount == 0 || indexCount == 0) {
     return;
   }
 
-  if (indexBuffer.buffer() == VK_NULL_HANDLE ||
-      indexBuffer.indices().size() > std::numeric_limits<uint32_t>::max()) {
+  const auto count = indexBuffer.indices().size();
+  if (indexBuffer.buffer() == VK_NULL_HANDLE || firstIndex > count ||
+      indexCount > count - firstIndex) {
     VULKGRAPH_EXEC_ERROR("Invalid index buffer or index count");
   }
   vkCmdBindIndexBuffer(commandBuffer(), indexBuffer.buffer(), 0,
-                       VK_INDEX_TYPE_UINT16);
-  vkCmdDrawIndexed(commandBuffer(),
-                   static_cast<uint32_t>(indexBuffer.indices().size()),
-                   instanceCount, 0, 0, firstInstance);
+                       indexBuffer.indexType());
+  vkCmdDrawIndexed(commandBuffer(), indexCount, instanceCount, firstIndex, 0,
+                   firstInstance);
+}
+
+void Executor::drawIndices(const scene::Mesh &mesh, uint32_t instanceCount,
+                           uint32_t firstInstance) {
+  const auto &indices = mesh.indexBuffer();
+  if (!indices.indices().empty() &&
+      indices.maxIndex() >= mesh.vertexBuffer().vertexCount()) {
+    VULKGRAPH_EXEC_ERROR("Mesh index exceeds its vertex count");
+  }
+
+  bindVertices(mesh);
+  drawIndexed(indices, instanceCount, firstInstance);
 }
 
 void Executor::ensureRecording(std::string_view op) const {
