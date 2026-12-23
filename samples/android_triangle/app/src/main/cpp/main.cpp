@@ -14,7 +14,7 @@ namespace {
 
 using vulkgraph::exec::RasterPassDesc;
 using vulkgraph::res::ShaderModuleDesc;
-using vulkgraph::scene::Shaped2DVBO;
+using vulkgraph::scene::CanvasVBO;
 
 constexpr auto vertexShader = R"glsl(#version 450
 layout(location = 0) in vec2 position;
@@ -53,7 +53,7 @@ private:
   }
 
   void createResources() override {
-    engine().resources().createMesh<Shaped2DVBO>(
+    engine().resources().createMesh<CanvasVBO>(
         "triangle",
         {{{0.0f, -0.60f}, {1.0f, 0.15f, 0.25f}},
          {{0.62f, 0.48f}, {0.15f, 0.95f, 0.45f}},
@@ -63,7 +63,7 @@ private:
 
   void buildGraph() override {
     auto desc = RasterPassDesc::offscreen("triangle", VK_FORMAT_R8G8B8A8_UNORM,
-                                          Shaped2DVBO::vertexInputDesc());
+                                          CanvasVBO::vertexInputDesc());
     desc.clearColor(0.025f, 0.035f, 0.055f, 1.0f);
     desc.pipeline.noCull()
         .vertexShader(ShaderModuleDesc::vertexGlslSource(vertexShader))
