@@ -23,6 +23,17 @@ target_include_directories(shaderc_combined SYSTEM INTERFACE
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
 
+set(SPIRV_REFLECT_EXECUTABLE OFF)
+set(SPIRV_REFLECT_STATIC_LIB ON)
+set(SPIRV_REFLECT_INSTALL OFF)
+add_subdirectory(3rdparty/SPIRV-Reflect EXCLUDE_FROM_ALL)
+set_target_properties(spirv-reflect-static PROPERTIES
+  POSITION_INDEPENDENT_CODE ON
+  PUBLIC_HEADER ""
+  INTERFACE_INCLUDE_DIRECTORIES
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/SPIRV-Reflect>"
+)
+
 set(HAS_SLANG FALSE)
 if(ENABLE_SLANG)
   get_filename_component(vulkan_library_dir "${Vulkan_LIBRARY}" DIRECTORY)

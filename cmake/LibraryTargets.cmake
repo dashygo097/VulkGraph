@@ -33,6 +33,7 @@ target_link_libraries(vulkgraph
     ImGuiColorTextEdit
     imguizmo
     imgui
+    spirv-reflect-static
 )
 target_compile_definitions(vulkgraph PUBLIC VULKGRAPH_WINDOW_BACKEND_${WINDOW_BACKEND}=1)
 
@@ -59,6 +60,7 @@ install(TARGETS
   ImGuiColorTextEdit
   imguizmo
   shaderc_combined
+  spirv-reflect-static
   EXPORT vulkgraphTargets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
   LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
