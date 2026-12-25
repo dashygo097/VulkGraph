@@ -1,11 +1,15 @@
 #include "vulkgraph/logger.hh"
 #include "spdlog/common.h"
 #include <spdlog/pattern_formatter.h>
+
 #ifdef VULKGRAPH_WINDOW_BACKEND_ANDROID
 #include <spdlog/sinks/android_sink.h>
+
 #else
 #include <spdlog/sinks/basic_file_sink.h>
+
 #endif
+
 #include <vector>
 
 namespace vulkgraph {

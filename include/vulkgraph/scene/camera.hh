@@ -112,10 +112,26 @@ public:
   [[nodiscard]] auto pos() const noexcept -> glm::vec3 { return state_.pos; }
   [[nodiscard]] auto front() const noexcept -> glm::vec3 { return front_; }
   [[nodiscard]] auto up() const noexcept -> glm::vec3 { return up_; }
+
   [[nodiscard]] auto view() const -> glm::mat4 {
     return glm::lookAt(state_.pos, state_.pos + front_, up_);
   }
-  [[nodiscard]] auto proj() const -> glm::mat4;
+  [[nodiscard]] auto proj() const -> glm::mat4 {
+    const float aspect = state_.aspectRatio > 0.0f ? state_.aspectRatio : 1.0f;
+    glm::mat4 projection;
+    if (state_.projection == CameraProjection::Orthographic) {
+      const float halfHeight = state_.orthographicHeight * 0.5f;
+      const float halfWidth = halfHeight * aspect;
+      projection =
+          glm::orthoRH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight,
+                          state_.nearPlane, state_.farPlane);
+    } else {
+      projection = glm::perspectiveRH_ZO(glm::radians(state_.fov), aspect,
+                                         state_.nearPlane, state_.farPlane);
+    }
+    projection[1][1] *= -1.0f;
+    return projection;
+  }
 
   [[nodiscard]] auto isLocked() const noexcept -> bool { return state_.locked; }
 

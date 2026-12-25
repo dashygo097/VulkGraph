@@ -76,22 +76,6 @@ auto Camera::constrainedAspect(float outputRatio) const noexcept
   return std::nullopt;
 }
 
-auto Camera::proj() const -> glm::mat4 {
-  const float aspect = state_.aspectRatio > 0.0f ? state_.aspectRatio : 1.0f;
-  glm::mat4 projection;
-  if (state_.projection == CameraProjection::Orthographic) {
-    const float halfHeight = state_.orthographicHeight * 0.5f;
-    const float halfWidth = halfHeight * aspect;
-    projection = glm::orthoRH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight,
-                                 state_.nearPlane, state_.farPlane);
-  } else {
-    projection = glm::perspectiveRH_ZO(glm::radians(state_.fov), aspect,
-                                       state_.nearPlane, state_.farPlane);
-  }
-  projection[1][1] *= -1.0f;
-  return projection;
-}
-
 void Camera::track() {
   if (!created_) {
     VULKGRAPH_SCENE_ERROR("Camera tracked before create");
