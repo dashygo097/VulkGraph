@@ -6,6 +6,73 @@
 
 namespace vulkgraph::scene {
 
+auto Geometry::cube(float size)
+    -> std::pair<std::vector<util::VertexData>, std::vector<uint16_t>> {
+
+  if (!std::isfinite(size) || size <= 0.0f) {
+    VULKGRAPH_SCENE_ERROR("Invalid cube size");
+  }
+
+  std::vector<util::VertexData> vertices;
+  std::vector<uint16_t> indices;
+
+  vertices.reserve(24);
+  indices.reserve(36);
+
+  const float h = size * 0.5f;
+
+  const auto addFace = [&](const glm::vec3 &normal, const glm::vec3 &a,
+                           const glm::vec3 &b, const glm::vec3 &c,
+                           const glm::vec3 &d) -> void {
+    const auto base = static_cast<uint16_t>(vertices.size());
+
+    const std::array<glm::vec3, 4> positions = {a, b, c, d};
+    const std::array<glm::vec2, 4> texCoords = {
+        glm::vec2{0.0f, 0.0f},
+        glm::vec2{1.0f, 0.0f},
+        glm::vec2{1.0f, 1.0f},
+        glm::vec2{0.0f, 1.0f},
+    };
+
+    for (uint32_t i = 0; i < 4; ++i) {
+      util::VertexData vertex;
+      vertex.pos = positions[i];
+      vertex.normal = normal;
+      vertex.texCoord = texCoords[i];
+      vertices.push_back(vertex);
+    }
+
+    indices.insert(indices.end(), {
+                                      base,
+                                      static_cast<uint16_t>(base + 1),
+                                      static_cast<uint16_t>(base + 2),
+                                      base,
+                                      static_cast<uint16_t>(base + 2),
+                                      static_cast<uint16_t>(base + 3),
+                                  });
+  };
+
+  // +X
+  addFace({1, 0, 0}, {h, h, h}, {h, h, -h}, {h, -h, -h}, {h, -h, h});
+
+  // -X
+  addFace({-1, 0, 0}, {-h, h, -h}, {-h, h, h}, {-h, -h, h}, {-h, -h, -h});
+
+  // +Y
+  addFace({0, 1, 0}, {-h, h, -h}, {h, h, -h}, {h, h, h}, {-h, h, h});
+
+  // -Y
+  addFace({0, -1, 0}, {-h, -h, h}, {h, -h, h}, {h, -h, -h}, {-h, -h, -h});
+
+  // +Z
+  addFace({0, 0, 1}, {-h, h, h}, {h, h, h}, {h, -h, h}, {-h, -h, h});
+
+  // -Z
+  addFace({0, 0, -1}, {h, h, -h}, {-h, h, -h}, {-h, -h, -h}, {h, -h, -h});
+
+  return {std::move(vertices), std::move(indices)};
+}
+
 auto Geometry::uvSphere(float radius, uint32_t segments, uint32_t rings)
     -> std::pair<std::vector<util::VertexData>, std::vector<uint16_t>> {
   constexpr auto vertexLimit =

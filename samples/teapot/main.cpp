@@ -27,10 +27,10 @@ private:
 
     const auto placement =
         glm::translate(glm::mat4{1.0f}, {0.0f, -1.4f, -7.0f});
-    resources.createPrefab(
-        "teapot", {.name = "teapot",
-                   .mesh = "teapot",
-                   .model = glm::scale(placement, glm::vec3{0.04f})});
+    resources.createPrefab("teapot",
+                           {.name = "teapot",
+                            .mesh = "teapot",
+                            .model = glm::scale(placement, glm::vec3{0.04f})});
 
     teapot_ = engine().scene().add("teapot");
     resources.createUniformBuffer<CameraUBO>("camera");
