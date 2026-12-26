@@ -43,8 +43,9 @@ public:
   [[nodiscard]] auto tryResolve(std::string_view path,
                                 std::error_code &error) const
       -> std::optional<std::filesystem::path>;
-  [[nodiscard]] auto list(std::string_view directory, std::error_code &error)
-      const -> std::vector<DirectoryEntry>;
+  [[nodiscard]] auto list(std::string_view directory,
+                          std::error_code &error) const
+      -> std::vector<DirectoryEntry>;
   [[nodiscard]] auto createDirectory(std::string_view directory,
                                      const std::filesystem::path &name,
                                      std::error_code &error) const -> bool;

@@ -64,27 +64,23 @@ private:
                            VK_FORMAT_R8G8B8A8_SRGB));
 
     resources.create<Material>(
-        "concrete",
-        ExhibitMaterial{.baseColor = {0.60f, 0.64f, 0.70f, 1.0f},
-                        .emission = glm::vec4{0.0f},
-                        .roughness = 0.54f});
+        "concrete", ExhibitMaterial{.baseColor = {0.60f, 0.64f, 0.70f, 1.0f},
+                                    .emission = glm::vec4{0.0f},
+                                    .roughness = 0.54f});
     resources.create<Material>(
-        "light",
-        ExhibitMaterial{.baseColor = {1.0f, 0.91f, 0.72f, 1.0f},
-                        .emission = {7.0f, 5.4f, 3.3f, 0.0f},
-                        .roughness = 0.75f});
+        "light", ExhibitMaterial{.baseColor = {1.0f, 0.91f, 0.72f, 1.0f},
+                                 .emission = {7.0f, 5.4f, 3.3f, 0.0f},
+                                 .roughness = 0.75f});
     resources.create<Material>(
-        "copper",
-        ExhibitMaterial{.baseColor = {0.95f, 0.46f, 0.20f, 1.0f},
-                        .emission = glm::vec4{0.0f},
-                        .roughness = 0.32f,
-                        .metallic = 1.0f});
+        "copper", ExhibitMaterial{.baseColor = {0.95f, 0.46f, 0.20f, 1.0f},
+                                  .emission = glm::vec4{0.0f},
+                                  .roughness = 0.32f,
+                                  .metallic = 1.0f});
     resources.create<Material>(
-        "steel",
-        ExhibitMaterial{.baseColor = {0.70f, 0.84f, 0.95f, 1.0f},
-                        .emission = glm::vec4{0.0f},
-                        .roughness = 0.14f,
-                        .metallic = 1.0f});
+        "steel", ExhibitMaterial{.baseColor = {0.70f, 0.84f, 0.95f, 1.0f},
+                                 .emission = glm::vec4{0.0f},
+                                 .roughness = 0.14f,
+                                 .metallic = 1.0f});
 
     addCornell("Floor", "floor", "concrete", false);
     addCornell("Left wall", "left", "concrete", false);
@@ -141,10 +137,9 @@ private:
     const auto mesh = "cornell/" + filename;
     resources.loadMesh<SurfaceVBO>(
         mesh, resolve("objects/cornellbox/" + filename + ".obj"));
-    resources.createPrefab(
-        mesh, {.name = std::string(name),
-               .mesh = mesh,
-               .material = std::string(material)});
+    resources.createPrefab(mesh, {.name = std::string(name),
+                                  .mesh = mesh,
+                                  .material = std::string(material)});
     const auto instance = engine().scene().add(mesh);
     if (castsShadow) {
       shadow_casters_.insert(instance);

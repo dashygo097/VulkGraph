@@ -20,7 +20,7 @@ public:
   virtual void create() = 0;
   virtual void destroy() noexcept = 0;
   virtual void record() = 0;
-  virtual void resize(VkExtent2D) {}
+  virtual void resize(VkExtent2D extent) {}
 
   [[nodiscard]] virtual auto requiredQueueFlags() const noexcept
       -> VkQueueFlags = 0;
