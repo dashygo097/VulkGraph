@@ -8,7 +8,7 @@ namespace vulkgraph::ui {
 enum class SelectionType {
   None,
   Mesh,
-  Instance,
+  Node,
   Material,
   Resource,
   UniformBuffer,

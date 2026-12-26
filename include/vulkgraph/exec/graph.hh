@@ -8,7 +8,7 @@
 #include "vulkgraph/exec/passes/present.hh"
 #include "vulkgraph/exec/passes/raster.hh"
 #include "vulkgraph/exec/passes/ui.hh"
-#include "vulkgraph/resource/buffer.hh"
+#include "vulkgraph/res/buffer.hh"
 #include <functional>
 #include <map>
 #include <memory>

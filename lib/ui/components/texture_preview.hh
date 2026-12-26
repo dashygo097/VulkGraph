@@ -1,14 +1,14 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/pipeline/descriptors/pool.hh"
-#include "vulkgraph/pipeline/descriptors/set.hh"
-#include "vulkgraph/pipeline/graphics_pipeline.hh"
-#include "vulkgraph/resource/buffer.hh"
-#include "vulkgraph/resource/buffers/uniform_buffer.hh"
-#include "vulkgraph/resource/image.hh"
-#include "vulkgraph/resource/image_view.hh"
-#include "vulkgraph/resource/sampler.hh"
+#include "vulkgraph/pipe/descriptors/pool.hh"
+#include "vulkgraph/pipe/descriptors/set.hh"
+#include "vulkgraph/pipe/graphics_pipeline.hh"
+#include "vulkgraph/res/buffer.hh"
+#include "vulkgraph/res/buffers/uniform_buffer.hh"
+#include "vulkgraph/res/image.hh"
+#include "vulkgraph/res/image_view.hh"
+#include "vulkgraph/res/sampler.hh"
 #include "vulkgraph/scene/resource_tree.hh"
 #include "vulkgraph/ui/selection.hh"
 #include <array>

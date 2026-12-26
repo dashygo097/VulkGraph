@@ -25,14 +25,7 @@ struct alignas(16) VectorOpsParams {
   uint32_t iterations{0};
 };
 
-struct TimingStats {
-  double minMs{0.0};
-  double meanMs{0.0};
-  double medianMs{0.0};
-  double maxMs{0.0};
-};
-
-auto timingStats(std::vector<double> samples) -> TimingStats {
+auto timingStats(std::vector<double> samples) -> ProfileSample {
   if (samples.empty()) {
     return {};
   }
@@ -44,11 +37,13 @@ auto timingStats(std::vector<double> samples) -> TimingStats {
     median = (samples[(samples.size() / 2) - 1] + median) * 0.5;
   }
 
-  return TimingStats{
-      .minMs = samples.front(),
-      .meanMs = sum / static_cast<double>(samples.size()),
-      .medianMs = median,
-      .maxMs = samples.back(),
+  return ProfileSample{
+      .name = "cpu",
+      .milliseconds = sum / static_cast<double>(samples.size()),
+      .minMilliseconds = samples.front(),
+      .medianMilliseconds = median,
+      .maxMilliseconds = samples.back(),
+      .captureCount = 1,
   };
 }
 
@@ -173,10 +168,10 @@ private:
     std::cout << std::fixed << std::setprecision(6);
     std::cout << "captures:       " << MeasuredRuns << " profiled, "
               << WarmupRuns << " warmup\n";
-    std::cout << "cpu vector_ops: min=" << cpuStats.minMs
-              << " ms, mean=" << cpuStats.meanMs
-              << " ms, median=" << cpuStats.medianMs
-              << " ms, max=" << cpuStats.maxMs << " ms\n";
+    std::cout << "cpu vector_ops: min=" << cpuStats.minMilliseconds
+              << " ms, mean=" << cpuStats.milliseconds
+              << " ms, median=" << cpuStats.medianMilliseconds
+              << " ms, max=" << cpuStats.maxMilliseconds << " ms\n";
 
     const auto gpuSample =
         std::find_if(report.gpuSamples.begin(), report.gpuSamples.end(),
@@ -190,8 +185,10 @@ private:
                 << " ms, median=" << gpuSample->medianMilliseconds
                 << " ms, max=" << gpuSample->maxMilliseconds << " ms\n";
       std::cout << "gpu speedup:    mean="
-                << cpuStats.meanMs / gpuSample->milliseconds << "x, median="
-                << cpuStats.medianMs / gpuSample->medianMilliseconds << "x\n";
+                << cpuStats.milliseconds / gpuSample->milliseconds
+                << "x, median="
+                << cpuStats.medianMilliseconds / gpuSample->medianMilliseconds
+                << "x\n";
     } else {
       std::cout << "gpu dispatch:   unavailable\n";
       std::cout << "gpu speedup:    unavailable\n";

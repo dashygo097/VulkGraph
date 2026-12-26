@@ -33,7 +33,7 @@ enum class ThemeColor : uint8_t {
   Number,
   String,
   Constant,
-  Instance,
+  Node,
   Mesh,
   Prefab,
   Material,

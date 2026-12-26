@@ -140,8 +140,7 @@ void UI::create() {
         device_, scene_, resources_, fs_, selection_, *viewport_panel_);
     graph_panel_ = std::make_unique<ExecGraphPanel>(selection_, onSelect);
     filesystem_panel_ = std::make_unique<FileSystemPanel>(fs_);
-    camera_panel_ = std::make_unique<CameraPanel>(
-        camera_, viewport_, viewport_focused_, viewport_hovered_);
+    camera_panel_ = std::make_unique<CameraPanel>(camera_, viewport_);
     scene_panel_ = std::make_unique<ScenePanel>(scene_, selection_);
     fps_panel_ = std::make_unique<FPSPanel>(timer_);
     shader_editor_ = std::make_unique<ShaderEditor>(font_.editor());
@@ -494,33 +493,9 @@ auto UI::viewportAcceptsInput() const -> bool {
   if (imgui.ActiveId != 0 && !viewportOwnsDrag) {
     return false;
   }
-  ImRect image(
-      ImVec2{viewport_.x, viewport_.y},
-      ImVec2{viewport_.x + viewport_.width, viewport_.y + viewport_.height});
-  image.ClipWith(window->InnerClipRect);
-  const auto cursor = input_.cursorPosition();
-  const auto origin = ImGui::GetMainViewport()->Pos;
-  const ImVec2 pointer{origin.x + static_cast<float>(cursor.x),
-                       origin.y + static_cast<float>(cursor.y)};
-  // ImGui may defer cursor events while processing a key or button transition.
-  const bool hovered = imgui.HoveredWindow == window && image.Contains(pointer);
+
   const bool focused = imgui.NavWindow == window;
-  const bool keyboardOnly =
-      focused && !ImGui::IsMousePosValid(&io.MousePos) &&
-      !input_.isMouseButtonDown(util::mouseButton::left) &&
-      input_.scrollOffset().y == 0.0;
-  if (!hovered && !keyboardOnly) {
-    return false;
-  }
-  if (io.MouseDown[ImGuiMouseButton_Left] && !viewportOwnsDrag &&
-      !(hovered && io.MouseClicked[ImGuiMouseButton_Left])) {
-    return false;
-  }
-  if (imgui.NavCursorVisible && imgui.NavWindow && !focused &&
-      !io.MouseClicked[ImGuiMouseButton_Left]) {
-    return false;
-  }
-  return true;
+  return focused;
 }
 
 void UI::render(VkCommandBuffer commandBuffer) {

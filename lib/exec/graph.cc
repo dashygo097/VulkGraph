@@ -8,7 +8,7 @@
 #include "vulkgraph/exec/passes/raster.hh"
 #include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/pipeline/descriptors/set.hh"
+#include "vulkgraph/pipe/descriptors/set.hh"
 #include <algorithm>
 #include <queue>
 #include <unordered_map>

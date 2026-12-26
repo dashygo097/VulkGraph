@@ -206,7 +206,7 @@ auto Theme::color(ThemeColor role, ThemeColorSpace target) const -> ImVec4 {
   case ThemeColor::Constant:
     ink = rgb(dark_ ? 0xffcb6b : 0x725000);
     break;
-  case ThemeColor::Instance:
+  case ThemeColor::Node:
     ink = rgb(dark_ ? 0x9bc0f4 : 0x173e76);
     break;
   case ThemeColor::Mesh:

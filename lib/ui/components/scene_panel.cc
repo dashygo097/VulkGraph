@@ -10,17 +10,17 @@ ScenePanel::ScenePanel(const scene::Scene &scene, Selection &selection)
     : UiComponent("Scene"), scene_(scene), selection_(selection) {}
 
 void ScenePanel::render() {
-  if (selection_.type == SelectionType::Instance &&
+  if (selection_.type == SelectionType::Node &&
       !scene_.contains(selection_.instance)) {
     selection_ = {};
   }
   ImGui::SetNextItemWidth(-1.0f);
-  if (ImGui::InputTextWithHint("##instance_filter", "Filter instances...",
+  if (ImGui::InputTextWithHint("##node_filter", "Filter nodes...",
                                filter_.InputBuf, sizeof(filter_.InputBuf))) {
     filter_.Build();
   }
-  if (ImGui::BeginChild("##instance_list")) {
-    std::set<scene::InstanceId> visible;
+  if (ImGui::BeginChild("##node_list")) {
+    std::set<scene::NodeId> visible;
     if (filter_.IsActive()) {
       for (const auto id : scene_.instances()) {
         const auto &name = scene_.name(id);
@@ -33,9 +33,9 @@ void ScenePanel::render() {
     }
     const auto roots = scene_.children();
     if (roots.empty()) {
-      panelMessage("No scene instances.");
+      panelMessage("No scene nodes.");
     } else if (filter_.IsActive() && visible.empty()) {
-      panelMessage("No matching instances.");
+      panelMessage("No matching nodes.");
     } else {
       tree(roots, visible);
     }
@@ -43,8 +43,8 @@ void ScenePanel::render() {
   ImGui::EndChild();
 }
 
-void ScenePanel::tree(const std::vector<scene::InstanceId> &nodes,
-                      const std::set<scene::InstanceId> &visible) {
+void ScenePanel::tree(const std::vector<scene::NodeId> &nodes,
+                      const std::set<scene::NodeId> &visible) {
   const auto &style = ImGui::GetStyle();
   const float em = ImGui::GetFontSize();
   const float gap = style.ItemInnerSpacing.x * 0.5f;
@@ -61,7 +61,7 @@ void ScenePanel::tree(const std::vector<scene::InstanceId> &nodes,
     const auto &name = scene_.name(id);
     const auto key = std::to_string(id);
     const bool selected =
-        selection_.type == SelectionType::Instance && selection_.instance == id;
+        selection_.type == SelectionType::Node && selection_.instance == id;
     const auto children = scene_.children(id);
     const bool branch = !children.empty();
     ImGuiTreeNodeFlags flags =
@@ -83,10 +83,10 @@ void ScenePanel::tree(const std::vector<scene::InstanceId> &nodes,
     const bool expanded =
         ImGui::TreeNodeEx(key.c_str(), flags, "%s", " ") && branch;
     if (ImGui::IsItemClicked() || ImGui::IsItemActivated()) {
-      selection_ = {SelectionType::Instance, name, id};
+      selection_ = {SelectionType::Node, name, id};
     }
-    treeLabel(name, icons::instance, ImGui::GetColorU32(instance_color_),
-              origin, branch);
+    treeLabel(name, icons::node, ImGui::GetColorU32(node_color_), origin,
+              branch);
     if (expanded) {
       tree(children, visible);
       ImGui::TreePop();
@@ -96,7 +96,7 @@ void ScenePanel::tree(const std::vector<scene::InstanceId> &nodes,
 }
 
 void ScenePanel::applyTheme(const Theme &theme, ThemeColorSpace target) {
-  instance_color_ = theme.color(ThemeColor::Instance, target);
+  node_color_ = theme.color(ThemeColor::Node, target);
 }
 
 } // namespace vulkgraph::ui

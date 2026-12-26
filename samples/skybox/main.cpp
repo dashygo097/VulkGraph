@@ -272,10 +272,9 @@ private:
     shadow.clear();
 
     const auto &selection = ui().selection();
-    const auto selected =
-        selection.type == vulkgraph::ui::SelectionType::Instance
-            ? selection.instance
-            : InstanceId{0};
+    const auto selected = selection.type == vulkgraph::ui::SelectionType::Node
+                              ? selection.instance
+                              : NodeId{0};
     const auto instances = scene.instances();
     std::array<Exhibit, ExhibitCapacity> exhibits{};
     bool highlighted = false;
@@ -312,7 +311,7 @@ private:
   }
 
   // state
-  std::set<InstanceId> shadow_casters_{};
+  std::set<NodeId> shadow_casters_{};
 };
 
 VULKGRAPH_APP_RUN(SkyboxApp)

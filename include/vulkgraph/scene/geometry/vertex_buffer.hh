@@ -1,7 +1,7 @@
 #pragma once
 
 #include "vulkgraph/core/command/pool.hh"
-#include "vulkgraph/resource/buffer.hh"
+#include "vulkgraph/res/buffer.hh"
 #include <limits>
 #include <optional>
 #include <type_traits>

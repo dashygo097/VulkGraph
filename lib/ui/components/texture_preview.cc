@@ -3,8 +3,8 @@
 #include "shaders/ui.frag.hh"
 #include "shaders/ui.vert.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/resource/textures/cubemap.hh"
-#include "vulkgraph/resource/textures/texture2d.hh"
+#include "vulkgraph/res/textures/cubemap.hh"
+#include "vulkgraph/res/textures/texture2d.hh"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

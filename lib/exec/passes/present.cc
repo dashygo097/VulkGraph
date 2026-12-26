@@ -4,10 +4,10 @@
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/presentation.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/pipeline/descriptors/pool.hh"
-#include "vulkgraph/pipeline/descriptors/set.hh"
-#include "vulkgraph/pipeline/graphics_pipeline.hh"
-#include "vulkgraph/pipeline/targets/swapchain.hh"
+#include "vulkgraph/pipe/descriptors/pool.hh"
+#include "vulkgraph/pipe/descriptors/set.hh"
+#include "vulkgraph/pipe/graphics_pipeline.hh"
+#include "vulkgraph/pipe/targets/swapchain.hh"
 #include <utility>
 
 namespace vulkgraph::exec {

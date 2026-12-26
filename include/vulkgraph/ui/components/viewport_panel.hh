@@ -54,7 +54,7 @@ public:
     return input_item_id_;
   }
   [[nodiscard]] auto capturesInput() const noexcept -> bool {
-    return transform_instance_ != 0 || blocked_until_release_ ||
+    return transform_node_ != 0 || blocked_until_release_ ||
            transform_controls_hovered_;
   }
 
@@ -73,7 +73,7 @@ private:
   const Selection &selection_;
   ImGuiID input_item_id_{0};
   int transform_operation_;
-  uint64_t transform_instance_{0};
+  uint64_t transform_node_{0};
   glm::vec4 translation_plane_{};
   bool input_blocked_{false};
   bool blocked_until_release_{false};

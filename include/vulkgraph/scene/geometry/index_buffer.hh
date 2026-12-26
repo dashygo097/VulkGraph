@@ -2,7 +2,7 @@
 
 #include "vulkgraph/core/command/pool.hh"
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/resource/buffer.hh"
+#include "vulkgraph/res/buffer.hh"
 #include <optional>
 #include <type_traits>
 #include <utility>

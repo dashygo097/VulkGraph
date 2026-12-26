@@ -4,10 +4,10 @@
 #include "vulkgraph/exec/capability.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/pipeline/compute_pipeline.hh"
-#include "vulkgraph/pipeline/descriptors/pool.hh"
-#include "vulkgraph/pipeline/descriptors/set.hh"
-#include "vulkgraph/resource/shader/module.hh"
+#include "vulkgraph/pipe/compute_pipeline.hh"
+#include "vulkgraph/pipe/descriptors/pool.hh"
+#include "vulkgraph/pipe/descriptors/set.hh"
+#include "vulkgraph/res/shader/module.hh"
 #include <memory>
 #include <string>
 #include <utility>

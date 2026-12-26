@@ -2,7 +2,7 @@
 
 namespace vulkgraph::ui::icons {
 
-inline constexpr char instance[] = "\uE065";
+inline constexpr char node[] = "\uE065";
 inline constexpr char mesh[] = "\uE191";
 inline constexpr char prefab[] = "\uE2AC";
 inline constexpr char material[] = "\uE5A0";

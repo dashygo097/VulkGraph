@@ -1,11 +1,11 @@
 #include "vulkgraph/ui/components/inspector_panel.hh"
 #include "property_table.hh"
 #include "texture_preview.hh"
-#include "vulkgraph/pipeline/graphics_pipeline.hh"
-#include "vulkgraph/pipeline/targets/offscreen.hh"
-#include "vulkgraph/resource/buffers/uniform_buffer.hh"
-#include "vulkgraph/resource/textures/cubemap.hh"
-#include "vulkgraph/resource/textures/texture2d.hh"
+#include "vulkgraph/pipe/graphics_pipeline.hh"
+#include "vulkgraph/pipe/targets/offscreen.hh"
+#include "vulkgraph/res/buffers/uniform_buffer.hh"
+#include "vulkgraph/res/textures/cubemap.hh"
+#include "vulkgraph/res/textures/texture2d.hh"
 #include "vulkgraph/ui/components/viewport_panel.hh"
 #include <ImGuizmo.h>
 #include <algorithm>
@@ -79,8 +79,8 @@ void InspectorPanel::render() {
   case SelectionType::Mesh:
     type = "Mesh";
     break;
-  case SelectionType::Instance:
-    type = "Instance";
+  case SelectionType::Node:
+    type = "Node";
     break;
   case SelectionType::Material:
     type = "Material";
@@ -105,7 +105,7 @@ void InspectorPanel::render() {
     break;
   }
   const std::string_view name = selection_.name;
-  const bool resource = selection_.type != SelectionType::Instance &&
+  const bool resource = selection_.type != SelectionType::Node &&
                         selection_.type != SelectionType::Pass;
   const auto slash = resource && !name.empty() && name.front() == '/'
                          ? name.rfind('/')
@@ -116,7 +116,7 @@ void InspectorPanel::render() {
   }
   ImGui::Separator();
   ImGui::PushID(static_cast<int>(selection_.type));
-  const auto id = selection_.type == SelectionType::Instance
+  const auto id = selection_.type == SelectionType::Node
                       ? std::to_string(selection_.instance)
                       : selection_.name;
   ImGui::PushID(id.c_str());
@@ -131,10 +131,10 @@ void InspectorPanel::render() {
 }
 
 void InspectorPanel::renderResource() {
-  if (selection_.type == SelectionType::Instance) {
+  if (selection_.type == SelectionType::Node) {
     const auto id = selection_.instance;
     if (!scene_.contains(id)) {
-      panelMessage("Instance unavailable.");
+      panelMessage("Node unavailable.");
       return;
     }
     ImGui::SeparatorText("Transform");

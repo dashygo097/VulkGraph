@@ -5,21 +5,11 @@
 
 namespace vulkgraph::scene {
 
-struct SceneInstance {
-  InstanceId id;
-  InstanceId parent;
-  std::string name;
-  std::reference_wrapper<const Mesh> mesh;
-  std::optional<std::reference_wrapper<const Material>> material;
-  glm::mat4 initialModel;
-  glm::mat4 model;
-};
-
 Scene::Scene(const ResourceTree &resources) noexcept : resources_(resources) {}
 
 Scene::~Scene() = default;
 
-auto Scene::add(std::string_view prefab, InstanceId parent) -> InstanceId {
+auto Scene::add(std::string_view prefab, NodeId parent) -> NodeId {
   if (parent != 0 && !contains(parent)) {
     VULKGRAPH_SCENE_ERROR("Cannot add a scene instance to parent {}", parent);
   }
@@ -52,7 +42,7 @@ auto Scene::add(std::string_view prefab, InstanceId parent) -> InstanceId {
   return id;
 }
 
-void Scene::reparent(InstanceId instance, InstanceId parent) {
+void Scene::reparent(NodeId instance, NodeId parent) {
   auto &child = instances_[slot(instance)];
   for (auto ancestor = parent; ancestor != 0;
        ancestor = this->parent(ancestor)) {
@@ -69,11 +59,11 @@ void Scene::reparent(InstanceId instance, InstanceId parent) {
   }
 }
 
-void Scene::remove(InstanceId id) {
+void Scene::remove(NodeId id) {
   if (!contains(id)) {
     return;
   }
-  std::vector<InstanceId> removed{id};
+  std::vector<NodeId> removed{id};
   for (size_t index = 0; index < removed.size(); ++index) {
     const auto parent = removed[index];
     for (auto child = children_.lower_bound({parent, 0});
@@ -95,17 +85,17 @@ void Scene::remove(InstanceId id) {
   }
 }
 
-void Scene::reset(InstanceId id) {
+void Scene::reset(NodeId id) {
   auto &instance = instances_[slot(id)];
   instance.model = instance.initialModel;
 }
 
-auto Scene::contains(InstanceId id) const -> bool {
+auto Scene::contains(NodeId id) const -> bool {
   return slots_.find(id) != slots_.end();
 }
 
-auto Scene::instances() const -> std::vector<InstanceId> {
-  std::vector<InstanceId> result;
+auto Scene::instances() const -> std::vector<NodeId> {
+  std::vector<NodeId> result;
   result.reserve(instances_.size());
   for (const auto &entry : slots_) {
     result.push_back(entry.first);
@@ -113,8 +103,8 @@ auto Scene::instances() const -> std::vector<InstanceId> {
   return result;
 }
 
-auto Scene::children(InstanceId parent) const -> std::vector<InstanceId> {
-  std::vector<InstanceId> result;
+auto Scene::children(NodeId parent) const -> std::vector<NodeId> {
+  std::vector<NodeId> result;
   for (auto child = children_.lower_bound({parent, 0});
        child != children_.end() && child->first == parent; ++child) {
     result.push_back(child->second);
@@ -122,32 +112,32 @@ auto Scene::children(InstanceId parent) const -> std::vector<InstanceId> {
   return result;
 }
 
-auto Scene::parent(InstanceId id) const -> InstanceId {
+auto Scene::parent(NodeId id) const -> NodeId {
   return instances_[slot(id)].parent;
 }
 
-auto Scene::name(InstanceId id) const -> const std::string & {
+auto Scene::name(NodeId id) const -> const std::string & {
   return instances_[slot(id)].name;
 }
 
-auto Scene::mesh(InstanceId id) const -> const Mesh & {
+auto Scene::mesh(NodeId id) const -> const Mesh & {
   return instances_[slot(id)].mesh.get();
 }
 
-auto Scene::material(InstanceId id) const
+auto Scene::material(NodeId id) const
     -> std::optional<std::reference_wrapper<const Material>> {
   return instances_[slot(id)].material;
 }
 
-void Scene::localModel(InstanceId id, const glm::mat4 &value) {
+void Scene::localModel(NodeId id, const glm::mat4 &value) {
   instances_[slot(id)].model = value;
 }
 
-auto Scene::localModel(InstanceId id) const -> const glm::mat4 & {
+auto Scene::localModel(NodeId id) const -> const glm::mat4 & {
   return instances_[slot(id)].model;
 }
 
-auto Scene::model(InstanceId id) const -> glm::mat4 {
+auto Scene::model(NodeId id) const -> glm::mat4 {
   glm::mat4 world{1.0f};
   while (id != 0) {
     const auto &instance = instances_[slot(id)];
@@ -157,7 +147,7 @@ auto Scene::model(InstanceId id) const -> glm::mat4 {
   return world;
 }
 
-auto Scene::slot(InstanceId id) const -> size_t {
+auto Scene::slot(NodeId id) const -> size_t {
   const auto found = slots_.find(id);
   if (found == slots_.end()) {
     VULKGRAPH_SCENE_ERROR("Unknown scene instance {}", id);

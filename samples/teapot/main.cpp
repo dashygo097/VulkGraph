@@ -97,7 +97,7 @@ private:
     };
   }
 
-  InstanceId teapot_{0};
+  NodeId teapot_{};
 };
 
 VULKGRAPH_APP_RUN(TeapotApp)

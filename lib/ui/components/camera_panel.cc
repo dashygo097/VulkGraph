@@ -20,12 +20,9 @@ auto angleField(const char *label, float &degrees, float minimum, float maximum)
 
 } // namespace
 
-CameraPanel::CameraPanel(scene::Camera &camera, const VkViewport &viewport,
-                         const bool &viewportFocused,
-                         const bool &viewportHovered)
+CameraPanel::CameraPanel(scene::Camera &camera, const VkViewport &viewport)
     : UiComponent("Camera", true, PanelRegion::Inspector), camera_(camera),
-      viewport_(viewport), viewport_focused_(viewportFocused),
-      viewport_hovered_(viewportHovered) {}
+      viewport_(viewport) {}
 
 void CameraPanel::render() {
   auto camera = camera_.snapshot();
@@ -128,8 +125,6 @@ void CameraPanel::render() {
                   fmt::format("{:.1f}, {:.1f}", viewport_.x, viewport_.y));
       propertyRow("Size", fmt::format("{:.1f} x {:.1f}", viewport_.width,
                                       viewport_.height));
-      propertyRow("Focused", viewport_focused_ ? "Yes" : "No");
-      propertyRow("Hovered", viewport_hovered_ ? "Yes" : "No");
       ImGui::EndTable();
     }
   }

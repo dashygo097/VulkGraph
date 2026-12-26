@@ -7,6 +7,7 @@
 #include <vulkan/vulkan_core.h>
 
 namespace vulkgraph::core {
+
 Device::Device(const Instance &instance) : instance_(instance) {}
 
 Device::Device(const Instance &instance, const Surface &surface)

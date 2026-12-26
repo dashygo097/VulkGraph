@@ -1,6 +1,6 @@
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/resource/texture.hh"
+#include "vulkgraph/res/texture.hh"
 #include <algorithm>
 
 namespace vulkgraph::exec {

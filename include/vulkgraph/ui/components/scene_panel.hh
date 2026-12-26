@@ -14,8 +14,8 @@ public:
 
 private:
   void render() override;
-  void tree(const std::vector<scene::InstanceId> &nodes,
-            const std::set<scene::InstanceId> &visible);
+  void tree(const std::vector<scene::NodeId> &nodes,
+            const std::set<scene::NodeId> &visible);
   void applyTheme(const Theme &theme, ThemeColorSpace target) override;
 
   // dependencies
@@ -24,7 +24,7 @@ private:
 
   // components
   ImGuiTextFilter filter_{};
-  ImVec4 instance_color_{};
+  ImVec4 node_color_{};
 };
 
 } // namespace vulkgraph::ui

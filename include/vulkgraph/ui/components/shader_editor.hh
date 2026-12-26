@@ -4,8 +4,8 @@
 #include "vulkgraph/exec/capability.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/pipeline/graphics_pipeline.hh"
-#include "vulkgraph/resource/shader/module.hh"
+#include "vulkgraph/pipe/graphics_pipeline.hh"
+#include "vulkgraph/res/shader/module.hh"
 #include "vulkgraph/ui/components/ui_component.hh"
 #include <filesystem>
 #include <functional>

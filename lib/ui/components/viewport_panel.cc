@@ -81,10 +81,10 @@ void ViewportPanel::prepare(uint32_t frame, VkDescriptorSet texture,
   } else if (input_blocked_) {
     blocked_until_release_ = true;
   }
-  if (transform_instance_ != 0 &&
+  if (transform_node_ != 0 &&
       (!held || blocked_until_release_ || viewport_.width <= 0.0f ||
-       selection_.type != SelectionType::Instance ||
-       selection_.instance != transform_instance_)) {
+       selection_.type != SelectionType::Node ||
+       selection_.instance != transform_node_)) {
     cancelTransform();
     blocked_until_release_ = held;
   }
@@ -247,7 +247,7 @@ void ViewportPanel::drawOutput() {
     }
     hovered_ = ImGui::IsItemHovered() && !transform_controls_hovered_;
     if (!input_blocked_ && !blocked_until_release_ &&
-        (hovered_ || transform_instance_ != 0) && !ImGui::IsAnyItemActive() &&
+        (hovered_ || transform_node_ != 0) && !ImGui::IsAnyItemActive() &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       auto *window = ImGui::GetCurrentWindow();
       ImGui::SetActiveID(inputId, window);
@@ -266,12 +266,12 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
                                   ImVec2 size) {
   const auto id = selection_.instance;
   const bool selected = output_.empty() &&
-                        selection_.type == SelectionType::Instance &&
+                        selection_.type == SelectionType::Node &&
                         scene_.contains(id);
   const bool popup = ImGui::IsPopupOpen(
       nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
   if (!selected || input_blocked_ || popup || blocked_until_release_) {
-    if (transform_instance_ != 0) {
+    if (transform_node_ != 0) {
       cancelTransform();
       blocked_until_release_ = ImGui::IsMouseDown(ImGuiMouseButton_Left);
     }
@@ -287,7 +287,6 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
       camera_.snapshot().projection == scene::CameraProjection::Orthographic;
   auto projection = camera_.proj();
   projection[0][0] = -projection[1][1] / (size.x / size.y);
-  // ImGuizmo converts Y-up clip coordinates to screen coordinates itself.
   if (!flip_y_) {
     projection[1][1] *= -1.0f;
   }
@@ -296,14 +295,14 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   if (!(clip.w > 0.0f && clip.z >= (orthographic ? 0.0f : 0.001f) &&
         clip.z <= clip.w) ||
       !std::isfinite(determinant) || determinant == 0.0f) {
-    if (transform_instance_ != 0) {
+    if (transform_node_ != 0) {
       cancelTransform();
       blocked_until_release_ = ImGui::IsMouseDown(ImGuiMouseButton_Left);
     }
     return;
   }
 
-  const bool dragging = transform_instance_ != 0;
+  const bool dragging = transform_node_ != 0;
   const auto operation = static_cast<ImGuizmo::OPERATION>(transform_operation_);
   if (dragging && operation == ImGuizmo::TRANSLATE) {
     glm::vec3 rayOrigin{}, rayDirection{};
@@ -351,9 +350,8 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   const bool changed =
       ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
                            operation, ImGuizmo::WORLD, glm::value_ptr(model));
-  transform_instance_ = ImGuizmo::IsUsing() ? selection_.instance : 0;
-  if (!dragging && transform_instance_ != 0 &&
-      operation == ImGuizmo::TRANSLATE) {
+  transform_node_ = ImGuizmo::IsUsing() ? selection_.instance : 0;
+  if (!dragging && transform_node_ != 0 && operation == ImGuizmo::TRANSLATE) {
     const auto handle = ImGuizmo::GetActiveHandleType();
     auto normal = camera_.front();
     if (handle >= ImGuizmo::MT_MOVE_X && handle <= ImGuizmo::MT_MOVE_XY) {
@@ -388,12 +386,12 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
 }
 
 void ViewportPanel::cancelTransform() noexcept {
-  if (transform_instance_ != 0) {
+  if (transform_node_ != 0) {
     ImGuizmo::PushID(this);
     ImGuizmo::Enable(false);
     ImGuizmo::Enable(true);
     ImGuizmo::PopID();
-    transform_instance_ = 0;
+    transform_node_ = 0;
   }
 }
 

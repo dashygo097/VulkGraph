@@ -1,10 +1,10 @@
 #pragma once
 
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/pipeline/descriptors/set.hh"
-#include "vulkgraph/pipeline/graphics_pipeline.hh"
-#include "vulkgraph/pipeline/targets/offscreen.hh"
-#include "vulkgraph/resource/buffers/uniform_buffer.hh"
+#include "vulkgraph/pipe/descriptors/set.hh"
+#include "vulkgraph/pipe/graphics_pipeline.hh"
+#include "vulkgraph/pipe/targets/offscreen.hh"
+#include "vulkgraph/res/buffers/uniform_buffer.hh"
 #include <cstdint>
 #include <functional>
 #include <optional>

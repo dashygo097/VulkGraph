@@ -1,7 +1,7 @@
 #pragma once
 
-#include "vulkgraph/resource/buffer.hh"
-#include "vulkgraph/resource/texture.hh"
+#include "vulkgraph/res/buffer.hh"
+#include "vulkgraph/res/texture.hh"
 #include <functional>
 #include <optional>
 #include <string>

@@ -1,9 +1,9 @@
 #include "vulkgraph/ui/components/resources_panel.hh"
 #include "../icons.hh"
 #include "panel_text.hh"
-#include "vulkgraph/resource/buffers/uniform_buffer.hh"
-#include "vulkgraph/resource/textures/cubemap.hh"
-#include "vulkgraph/resource/textures/texture2d.hh"
+#include "vulkgraph/res/buffers/uniform_buffer.hh"
+#include "vulkgraph/res/textures/cubemap.hh"
+#include "vulkgraph/res/textures/texture2d.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/material.hh"
 #include <algorithm>
