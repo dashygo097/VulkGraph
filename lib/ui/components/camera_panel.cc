@@ -1,4 +1,5 @@
 #include "vulkgraph/ui/components/camera_panel.hh"
+#include "panel_text.hh"
 #include "property_table.hh"
 #include <imgui.h>
 #include <spdlog/fmt/fmt.h>
@@ -56,8 +57,8 @@ void CameraPanel::render() {
   if (beginPropertyTable("##camera_lens")) {
     propertyRow("Projection");
     int projection = static_cast<int>(camera.projection);
-    if (ImGui::Combo("##projection", &projection,
-                     "Perspective\0Orthographic\0")) {
+    if (panelCombo("##projection", projection,
+                   {"Perspective", "Orthographic"})) {
       camera.projection = static_cast<scene::CameraProjection>(projection);
       changed = true;
     }

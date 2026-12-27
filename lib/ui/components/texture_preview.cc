@@ -283,8 +283,7 @@ void TexturePreview::createPipeline() {
   }
 }
 
-void TexturePreview::prepare(uint32_t frameIndex,
-                             VkCommandBuffer commandBuffer) {
+void TexturePreview::beginFrame(uint32_t frameIndex) {
   frame_index_ = frameIndex;
   next_attachment_ = 0;
   auto &frame = *frames_.at(frameIndex);
@@ -302,6 +301,9 @@ void TexturePreview::prepare(uint32_t frameIndex,
     }
     frame.probe.reset();
   }
+}
+
+void TexturePreview::record(VkCommandBuffer commandBuffer) {
   if (!requested_probe_) {
     return;
   }
@@ -317,6 +319,7 @@ void TexturePreview::prepare(uint32_t frameIndex,
       !texelFormat(probe.view.format)) {
     return;
   }
+  auto &frame = *frames_.at(frame_index_);
   if (!frame.readback.isValid()) {
     frame.readback.update(16, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -325,7 +328,8 @@ void TexturePreview::prepare(uint32_t frameIndex,
   }
   VkImageMemoryBarrier barrier{};
   barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-  barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  barrier.srcAccessMask =
+      VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
   barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
   barrier.oldLayout = current->layout;
   barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -368,7 +372,7 @@ void TexturePreview::controls(const Image &value, bool enlarged) {
   const float width = ImGui::GetFontSize() * 7.0f;
   if (value.view.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT) {
     ImGui::SetNextItemWidth(width);
-    ImGui::Combo("Channel", &channel_, "RGBA\0RGB\0R\0G\0B\0A\0");
+    panelCombo("Channel", channel_, {"RGBA", "RGB", "R", "G", "B", "A"});
   }
   if (value.view.levelCount > 1) {
     ImGui::SetNextItemWidth(width);
@@ -380,7 +384,7 @@ void TexturePreview::controls(const Image &value, bool enlarged) {
   }
   ImGui::SetNextItemWidth(width);
   if (value.cubemap && value.view.layerCount == 6) {
-    if (ImGui::Combo("Face", &layer_, "+X\0-X\0+Y\0-Y\0+Z\0-Z\0")) {
+    if (panelCombo("Face", layer_, {"+X", "-X", "+Y", "-Y", "+Z", "-Z"})) {
       pan_ = {};
     }
   } else if (value.view.layerCount > 1) {

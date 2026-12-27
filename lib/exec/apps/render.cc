@@ -18,6 +18,7 @@ auto RenderApplication::fs() -> util::FileSystem & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::fs() requested before initialization");
   }
+
   return *fs_;
 }
 
@@ -26,6 +27,7 @@ auto RenderApplication::fs() const -> const util::FileSystem & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::fs() requested before initialization");
   }
+
   return *fs_;
 }
 
@@ -34,6 +36,7 @@ auto RenderApplication::engine() -> RenderEngine & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::engine() requested before initialization");
   }
+
   return *engine_;
 }
 
@@ -42,6 +45,7 @@ auto RenderApplication::engine() const -> const RenderEngine & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::engine() requested before initialization");
   }
+
   return *engine_;
 }
 
@@ -56,6 +60,7 @@ auto RenderApplication::inputTracer() -> util::InputTracer & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::inputTracer() requested before initialization");
   }
+
   return *input_tracer_;
 }
 
@@ -64,6 +69,7 @@ auto RenderApplication::inputTracer() const -> const util::InputTracer & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::inputTracer() requested before initialization");
   }
+
   return *input_tracer_;
 }
 
@@ -72,6 +78,7 @@ auto RenderApplication::camera() -> scene::Camera & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::camera() requested before initialization");
   }
+
   return *camera_;
 }
 
@@ -80,6 +87,7 @@ auto RenderApplication::camera() const -> const scene::Camera & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::camera() requested before initialization");
   }
+
   return *camera_;
 }
 
@@ -88,6 +96,7 @@ auto RenderApplication::timer() -> util::Timer & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::timer() requested before initialization");
   }
+
   return *timer_;
 }
 
@@ -96,6 +105,7 @@ auto RenderApplication::timer() const -> const util::Timer & {
     VULKGRAPH_EXEC_ERROR(
         "RenderApplication::timer() requested before initialization");
   }
+
   return *timer_;
 }
 
@@ -103,6 +113,7 @@ auto RenderApplication::ui() -> ui::UI & {
   if (!ui_) {
     VULKGRAPH_EXEC_ERROR("UI requested before initialization");
   }
+
   return *ui_;
 }
 
@@ -110,6 +121,7 @@ auto RenderApplication::ui() const -> const ui::UI & {
   if (!ui_) {
     VULKGRAPH_EXEC_ERROR("UI requested before initialization");
   }
+
   return *ui_;
 }
 
@@ -130,6 +142,7 @@ void RenderApplication::run() {
 
 void RenderApplication::initVulkan() {
   configure();
+
   if (!ctx.isValid()) {
     VULKGRAPH_EXEC_ERROR("invalid app config");
   }
@@ -148,6 +161,7 @@ void RenderApplication::initVulkan() {
 
   // timer and camera
   timer_ = std::make_unique<util::Timer>();
+
   camera_ = std::make_unique<scene::Camera>(*timer_, *input_tracer_);
   camera_->update(ctx.camera);
 
@@ -178,12 +192,23 @@ void RenderApplication::initVulkan() {
       ui_->restore(*saved->ui);
     }
   }
+
   buildGraph();
-  engine_->create(ui_ ? std::optional{std::ref(*ui_)} : std::nullopt);
+
+  if (ui_) {
+    auto &graph = engine_->graph();
+    auto &pass = graph.ui("ui", {}, engine_->presentation(), *ui_);
+    engine_->create(pass);
+    ui_->bindGraph(graph, engine_->output(), pass);
+    ui_pass_ = pass;
+  } else {
+    engine_->create();
+  }
 }
 
 void RenderApplication::mainLoop() {
   timer_->start();
+
   while (!window_.shouldClose() && !shouldClose()) {
     timer_->beginFrame();
     input_tracer_->beginFrame();
@@ -192,10 +217,39 @@ void RenderApplication::mainLoop() {
     if (window_.shouldClose()) {
       break;
     }
+
     input_tracer_->update();
 
     timer_->sample();
-    if (engine_->beginFrame(timer_->frameCount() + 1, std::ref(*camera_))) {
+
+    if (engine_->beginFrame(timer_->frameCount() + 1)) {
+      const auto extent = engine_->swapchain().extent2D();
+      const float outputRatio =
+          static_cast<float>(extent.width) / extent.height;
+      const auto constraint = camera_->constrainedAspect(outputRatio);
+
+      if (ui_) {
+        if (const auto completed = engine_->completedFrame()) {
+          ui_->profile(completed, engine_->completedProfile());
+        }
+
+        ui_->viewportAspect(constraint.value_or(0.0f));
+        const auto frame = engine_->executor().frameSlot();
+        const auto &sets = ui_pass_->get().descriptorSets(frame);
+
+        ui_->prepare(frame, sets.front().set());
+      }
+
+      if (constraint || !ui_) {
+        camera_->aspect(constraint.value_or(outputRatio));
+      } else if (const float aspect = ui_->viewportAspect(); aspect > 0.0f) {
+        camera_->aspect(aspect);
+      }
+
+      if (!ui_ || ui_->viewportAcceptsInput()) {
+        camera_->track();
+      }
+
       onDraw();
       engine_->endFrame();
     }
@@ -209,12 +263,15 @@ void RenderApplication::mainLoop() {
 auto RenderApplication::snapshot() const -> RenderAppSnapshot {
   RenderAppSnapshot saved;
   saved.window = window_.snapshot();
+
   if (camera_ && camera_->valid()) {
     saved.camera = camera_->snapshot();
   }
+
   if (ui_) {
     saved.ui = ui().snapshot();
   }
+
   return saved;
 }
 
@@ -224,7 +281,9 @@ auto RenderApplication::loadSnapshot() const
   if (!std::filesystem::exists(path)) {
     return std::nullopt;
   }
+
   auto saved = snapshot();
+
   if (ctx.ui) {
     ui::Theme theme;
     theme.update(ctx.ui->theme);
@@ -235,10 +294,12 @@ auto RenderApplication::loadSnapshot() const
                               .viewportFlipY = ctx.ui->viewportFlipY,
                               .font = font.snapshot()};
   }
+
   if (!saved.load(path)) {
     VULKGRAPH_EXEC_WARN("Failed to load snapshot: {}", path.string());
     return std::nullopt;
   }
+
   return saved;
 }
 

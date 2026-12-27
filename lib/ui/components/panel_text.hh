@@ -2,8 +2,10 @@
 
 #include "vulkgraph/ui/theme.hh"
 #include <algorithm>
+#include <cmath>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -80,74 +82,125 @@ inline void panelHeading(std::string_view title,
   ImGui::PopFont();
 }
 
-inline void treeLabel(std::string_view name, const char *icon, ImU32 color,
-                      ImVec2 origin, bool branch, float trailingWidth = 0.0f) {
-  if (!ImGui::IsItemVisible()) {
-    return;
-  }
-  const auto &style = ImGui::GetStyle();
-  const auto end = ImGui::GetItemRectMax();
-  const float arrowWidth = branch ? ImGui::GetFontSize() * 0.8f : 0.0f;
-  const ImVec2 glyph{origin.x + arrowWidth + style.FramePadding.x,
-                     origin.y + style.FramePadding.y};
-  const ImVec2 label{glyph.x + ImGui::CalcTextSize(icon).x +
-                         style.ItemInnerSpacing.x * 0.5f,
-                     glyph.y};
-  auto *draw = ImGui::GetWindowDrawList();
-  draw->AddText(glyph, color, icon);
+inline constexpr float treeIndentScale = 0.5f;
 
-  const auto line = name.substr(0, name.find('\n'));
-  const auto size = ImGui::CalcTextSize(line.data(), line.data() + line.size());
-  const float right = end.x - style.FramePadding.x - trailingWidth;
-  if (label.x < right) {
-    ImGui::RenderTextEllipsis(draw, label, {right, end.y}, right, line.data(),
-                              line.data() + line.size(), &size);
-  }
-  if (label.x + size.x > right || line.size() != name.size()) {
-    ImGui::SetItemTooltip("%.*s", static_cast<int>(name.size()), name.data());
-  }
+inline auto rowTextY(float center) -> float {
+  const auto &cap = *ImGui::GetFontBaked()->FindGlyph('H');
+  return std::round(center - (cap.Y0 + cap.Y1) * 0.5f);
 }
 
-inline auto resourceRow(std::string_view name, bool selected,
-                        std::string_view icon, ImU32 iconColor = 0) -> bool {
-  const auto position = ImGui::GetCursorScreenPos();
-  const auto width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-  const auto size = ImGui::CalcTextSize(name.data(), name.data() + name.size());
-  ImGui::PushID(name.data(), name.data() + name.size());
-  if (selected) {
-    ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
-                          ImGui::GetStyleColorVec4(ImGuiCol_Header));
-  }
-  const bool activated =
-      ImGui::Selectable("##resource", selected, 0, {width, size.y});
-  if (selected) {
-    ImGui::PopStyleColor();
-  }
-  if (ImGui::IsItemVisible()) {
-    const ImVec2 end{position.x + width, position.y + size.y};
-    const auto glyph =
-        ImGui::CalcTextSize(icon.data(), icon.data() + icon.size());
-    const float iconWidth = std::max(ImGui::GetFontSize(), glyph.x);
-    const ImVec2 label{position.x + iconWidth +
-                           ImGui::GetStyle().ItemInnerSpacing.x,
-                       position.y};
-    auto *draw = ImGui::GetWindowDrawList();
-    draw->PushClipRect(position, end, true);
-    draw->AddText({position.x + (iconWidth - glyph.x) * 0.5f, position.y},
-                  iconColor ? iconColor
-                            : ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                  icon.data(), icon.data() + icon.size());
-    if (label.x < end.x) {
-      ImGui::RenderTextEllipsis(draw, label, end, end.x, name.data(),
-                                name.data() + name.size(), &size);
-    }
-    draw->PopClipRect();
-    if (label.x + size.x > end.x) {
-      ImGui::SetItemTooltip("%.*s", static_cast<int>(name.size()), name.data());
-    }
-  }
+inline auto panelSelectable(const char *label, bool selected) -> bool {
+  const float x = ImGui::GetCursorScreenPos().x;
+  const char *end = ImGui::FindRenderedTextEnd(label);
+  const auto size = ImGui::CalcTextSize(label, end);
+  ImGui::PushID(label);
+  const bool pressed =
+      ImGui::Selectable("##option", selected,
+                        ImGuiSelectableFlags_SpanAvailWidth, {size.x, size.y});
   ImGui::PopID();
-  return activated;
+  if (ImGui::IsItemVisible()) {
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    const float right = max.x - ImGui::GetStyle().ItemSpacing.x * 0.5f;
+    if (x < right) {
+      ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),
+                                {x, rowTextY((min.y + max.y) * 0.5f)},
+                                {right, max.y}, right, label, end, &size);
+    }
+  }
+  return pressed;
+}
+
+inline auto panelCombo(const char *label, int &current,
+                       std::initializer_list<const char *> items) -> bool {
+  const char *preview = current >= 0 && current < static_cast<int>(items.size())
+                            ? items.begin()[current]
+                            : nullptr;
+  if (!ImGui::BeginCombo(label, preview)) {
+    return false;
+  }
+
+  bool changed = false;
+  int index = 0;
+  for (const auto *item : items) {
+    const bool selected = index == current;
+    if (panelSelectable(item, selected)) {
+      changed = !selected;
+      current = index;
+    }
+    if (selected) {
+      ImGui::SetItemDefaultFocus();
+    }
+    ++index;
+  }
+  ImGui::EndCombo();
+  return changed;
+}
+
+inline auto treeRow(const char *id, std::string_view name, const char *icon,
+                    ImU32 iconColor, ImGuiTreeNodeFlags flags,
+                    std::string_view detail = {}) -> bool {
+  const auto &style = ImGui::GetStyle();
+  const float em = ImGui::GetFontSize();
+  const float gap = style.ItemInnerSpacing.x;
+  const ImVec2 padding{gap * 0.5f, style.FramePadding.y * 0.5f};
+  const float start = ImGui::GetCursorScreenPos().x;
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, padding);
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                      {style.ItemSpacing.x, style.ItemInnerSpacing.y});
+  const bool open = ImGui::TreeNodeEx(
+      id,
+      flags | ImGuiTreeNodeFlags_SpanFullWidth |
+          ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_OpenOnArrow |
+          ImGuiTreeNodeFlags_DrawLinesNone |
+          ImGuiTreeNodeFlags_NavLeftJumpsToParent,
+      "%s", " ");
+  ImGui::PopStyleVar(2);
+  if (!ImGui::IsItemVisible()) {
+    return open;
+  }
+
+  const auto min = ImGui::GetItemRectMin();
+  const auto max = ImGui::GetItemRectMax();
+  const float center = (min.y + max.y) * 0.5f;
+  const float y = rowTextY(center);
+  const float column = start + em + padding.x * 2.0f;
+  unsigned int codepoint = 0;
+  ImTextCharFromUtf8(&codepoint, icon, nullptr);
+  const auto &glyph =
+      *ImGui::GetFontBaked()->FindGlyph(static_cast<ImWchar>(codepoint));
+  const ImVec2 iconPosition{
+      std::round(column + (em - glyph.X0 - glyph.X1) * 0.5f),
+      std::round(center - (glyph.Y0 + glyph.Y1) * 0.5f)};
+  const ImVec2 label{column + em + gap, y};
+  float right = max.x - padding.x;
+  auto *draw = ImGui::GetWindowDrawList();
+  draw->PushClipRect(min, max, true);
+  draw->AddText(iconPosition, iconColor, icon);
+  if (!detail.empty()) {
+    const float width =
+        ImGui::CalcTextSize(detail.data(), detail.data() + detail.size()).x;
+    if (right - label.x >= width + gap + em * 5.0f) {
+      draw->AddText({right - width, y},
+                    ImGui::GetColorU32(ImGuiCol_TextDisabled), detail.data(),
+                    detail.data() + detail.size());
+      right -= width + gap * 2.0f;
+    }
+  }
+
+  const auto line = name.substr(0, name.find('\n'));
+  const char *begin = line.empty() ? "" : line.data();
+  const auto size = ImGui::CalcTextSize(begin, begin + line.size());
+  if (label.x < right && !line.empty()) {
+    ImGui::RenderTextEllipsis(draw, label, {right, max.y}, right, begin,
+                              begin + line.size(), &size);
+  }
+  draw->PopClipRect();
+  if (!name.empty() &&
+      (label.x + size.x > right || line.size() != name.size())) {
+    ImGui::SetItemTooltip("%.*s", static_cast<int>(name.size()), name.data());
+  }
+  return open;
 }
 
 } // namespace vulkgraph::ui

@@ -17,8 +17,8 @@ public:
   Pass(const Pass &) = delete;
   auto operator=(const Pass &) -> Pass & = delete;
 
-  virtual void create() = 0;
-  virtual void destroy() noexcept = 0;
+  void create();
+  void destroy() noexcept;
   virtual void record() = 0;
   virtual void resize(VkExtent2D extent) {}
 
@@ -69,33 +69,27 @@ public:
     return dependencies_;
   }
 
-  void lockConfiguration(bool locked) noexcept {
-    configuration_locked_ = locked;
+  [[nodiscard]] auto buffers() const noexcept
+      -> const std::vector<std::pair<res::BufferSlice, VkMemoryBarrier2>> & {
+    return buffers_;
   }
-  void validateResources() const;
-  [[nodiscard]] auto readsFrom(const Pass &producer) const noexcept -> bool;
-  void validateWriteOrder(const Pass &other) const;
-  [[nodiscard]] auto memoryDependency(const Pass &source) const noexcept
-      -> VkMemoryBarrier2;
-  [[nodiscard]] auto
-  memoryDependency(const res::BufferSlice &readback) const noexcept
-      -> VkMemoryBarrier2;
+  [[nodiscard]] auto textures() const noexcept
+      -> const std::vector<std::pair<std::reference_wrapper<const res::Texture>,
+                                     VkMemoryBarrier2>> & {
+    return textures_;
+  }
 
 protected:
   explicit Pass(std::string name) noexcept : name_(std::move(name)) {}
   void ensureConfigurable() const;
 
 private:
+  virtual void onCreate() = 0;
+  virtual void onDestroy() noexcept = 0;
+
   auto addAccess(const res::BufferSlice &slice, VkMemoryBarrier2 scope)
       -> Pass &;
   auto addAccess(const res::Texture &texture, VkMemoryBarrier2 scope) -> Pass &;
-  [[nodiscard]] auto
-  bufferDependency(const res::BufferSlice &slice,
-                   const VkMemoryBarrier2 &scope) const noexcept
-      -> VkMemoryBarrier2;
-  static void mergeDependency(VkMemoryBarrier2 &barrier,
-                              const VkMemoryBarrier2 &source,
-                              const VkMemoryBarrier2 &destination) noexcept;
 
   const std::string name_;
   std::vector<std::reference_wrapper<const Pass>> dependencies_{};
@@ -105,7 +99,7 @@ private:
       textures_{};
 
   // states
-  bool configuration_locked_{false};
+  bool created_{false};
 };
 
 } // namespace vulkgraph::exec

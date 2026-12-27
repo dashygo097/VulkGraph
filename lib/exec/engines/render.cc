@@ -1,7 +1,5 @@
 #include "vulkgraph/exec/engines/render.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/scene/camera.hh"
-#include "vulkgraph/ui/ui.hh"
 
 namespace vulkgraph::exec {
 
@@ -21,37 +19,38 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
     VULKGRAPH_EXEC_ERROR("invalid render engine config");
   }
 
-  auto instanceDesc = desc.instance;
-  instanceDesc.presentation = true;
   instance_ = std::make_unique<core::Instance>();
-  instance_->update(instanceDesc);
+  instance_->update(desc.instance);
 
   surface_ = std::make_unique<core::Surface>(*instance_, window_);
 
   device_ = std::make_unique<core::Device>(*instance_, *surface_);
   device_->update(desc.device);
-  if (!device_->supportsGraphics() || !device_->supportsPresent()) {
-    VULKGRAPH_EXEC_ERROR(
-        "render engine requires graphics and present queue support");
+
+  if (!device_->enablePresent()) {
+    VULKGRAPH_EXEC_ERROR("render engine requires present queue to be {}",
+                         device_->ignorePresent() ? "supported and enabled"
+                                                  : "enabled");
   }
 
   swapchain_ = std::make_unique<core::Swapchain>(*surface_, *device_);
   auto swapchainDesc = desc.swapchain;
+
   if (swapchainDesc.extent.width == 0 || swapchainDesc.extent.height == 0) {
-    swapchainDesc.extent = {window_.width(), window_.height()};
+    swapchainDesc.extent = window_.extent2D();
   }
+
   swapchain_->update(swapchainDesc);
 
   (void)window_.consumeFramebufferResized();
 
-  auto commandPoolDesc = desc.commandPool;
-  commandPoolDesc.queueRole = core::CommandQueueRole::Graphics;
   command_pool_ = std::make_unique<core::CommandPool>(*device_);
-  command_pool_->update(commandPoolDesc);
+  command_pool_->update(desc.commandPool);
 
   for (uint32_t slot = 0; slot < desc.framesInFlight; ++slot) {
-    profilers_.push_back(
-        std::make_unique<Profiler>(*device_, *command_pool_, desc.profiler));
+    auto profiler = std::make_unique<Profiler>(*device_, *command_pool_);
+    profiler->update(desc.profiler);
+    profilers_.push_back(std::move(profiler));
   }
 
   executor_ =
@@ -74,6 +73,7 @@ void RenderEngine::output(const Pass &source) {
   if (created_ || output_source_) {
     VULKGRAPH_EXEC_ERROR("Set the render engine output once, before create");
   }
+
   const auto producer = graph().getPass<Pass>(source.name());
   if (!producer || &producer->get() != &source ||
       !source.capability<RenderTargetCapability>()) {
@@ -81,63 +81,55 @@ void RenderEngine::output(const Pass &source) {
         "Presentation source '{}' must be a render target in the graph",
         source.name());
   }
+
   output_source_ = source;
 }
 
+auto RenderEngine::output() const -> const Pass & {
+  if (!output_source_) {
+    VULKGRAPH_EXEC_ERROR("Select a render engine output before create");
+  }
+
+  return output_source_->get();
+}
+
 void RenderEngine::create(
-    std::optional<std::reference_wrapper<ui::UI>> editor) {
+    std::optional<std::reference_wrapper<Pass>> presenter) {
   auto &renderGraph = graph();
   if (created_) {
     VULKGRAPH_EXEC_ERROR("RenderEngine is already created");
   }
-  if (!output_source_) {
-    VULKGRAPH_EXEC_ERROR("Select a render engine output before create");
-  }
+  const auto &source = output();
   if (output_pass_) {
-    if (editor.has_value() != editor_.has_value() ||
-        (editor && &editor->get() != &editor_->get())) {
+    if (presenter && &presenter->get() != &output_pass_->get()) {
       VULKGRAPH_EXEC_ERROR("The render engine output is already configured");
     }
   } else {
-    editor_ = editor;
-    Pass &output = editor_ ? static_cast<Pass &>(renderGraph.ui(
-                                 "ui", {}, *presentation_, editor_->get()))
-                           : renderGraph.present("present", {}, *presentation_);
-    renderGraph.sample(output, output_source_->get(), 0, 0);
-    output_pass_ = output;
+    Pass &target = presenter
+                       ? presenter->get()
+                       : renderGraph.present("present", {}, *presentation_);
+    renderGraph.sample(target, source, 0, 0);
+    output_pass_ = target;
   }
 
   renderGraph.create();
-  try {
-    if (editor_) {
-      editor_->get().bindGraph(renderGraph, output_source_->get(),
-                               output_pass_->get());
-    }
-  } catch (...) {
-    renderGraph.destroy();
-    throw;
-  }
   created_ = true;
 }
 
-auto RenderEngine::beginFrame(
-    uint64_t frame, std::optional<std::reference_wrapper<scene::Camera>> camera)
-    -> bool {
-  if (!created_ || frame_start_) {
+auto RenderEngine::beginFrame(uint64_t frame) -> bool {
+  if (!created_ || record_timer_) {
     VULKGRAPH_EXEC_ERROR(
         "Begin a frame on a created render engine with no active frame");
   }
+
   if (window_.consumeFramebufferResized()) {
     resize();
   }
+
   if (window_.shouldClose()) {
     return false;
   }
 
-  profiler_slot_ = executor_->frameSlot();
-  executor_->waitForFrame();
-  completed_profile_ = profiler().collect();
-  executor_->setProfiler(profiler());
   const auto result = presentation_->acquire();
   switch (result) {
   case VK_SUCCESS:
@@ -157,8 +149,15 @@ auto RenderEngine::beginFrame(
   }
 
   acquired_suboptimal_ = result == VK_SUBOPTIMAL_KHR;
+  profiler_slot_ = executor_->frameSlot();
+  completed_profile_ = profiler().collect();
+  executor_->setProfiler(profiler());
+  executor_->beginRecording();
   frame_number_ = frame ? frame : frame_number_ + 1;
+
   const auto [submittedFrame, recordMs] = submitted_timings_[profiler_slot_];
+  completed_frame_ = submittedFrame;
+
   if (submittedFrame) {
     completed_profile_.cpuSamples.push_back(
         {.name = "Record", .milliseconds = recordMs});
@@ -168,51 +167,27 @@ auto RenderEngine::beginFrame(
                              sample.milliseconds);
       }
     }
-    if (editor_) {
-      editor_->get().profile(submittedFrame, completed_profile_);
-    }
   }
 
-  frame_start_ = std::chrono::steady_clock::now();
-  const auto extent = swapchain_->extent2D();
-  const float outputRatio = static_cast<float>(extent.width) / extent.height;
-  const auto constraint =
-      camera ? camera->get().constrainedAspect(outputRatio) : std::nullopt;
-  float viewportRatio = outputRatio;
-  if (editor_) {
-    auto &editor = editor_->get();
-    editor.viewportAspect(constraint.value_or(0.0f));
-    static_cast<UiPass &>(output_pass_->get()).prepare();
-    const auto &viewport = editor.viewport();
-    viewportRatio =
-        viewport.height > 0.0f ? viewport.width / viewport.height : 0.0f;
-  }
-  if (camera) {
-    if (const float ratio = constraint.value_or(viewportRatio); ratio > 0.0f) {
-      camera->get().aspect(ratio);
-    }
-    if (!editor_ || editor_->get().viewportAcceptsInput()) {
-      camera->get().track();
-    }
-  }
+  record_timer_.emplace();
   return true;
 }
 
 void RenderEngine::endFrame() {
-  if (!frame_start_) {
+  if (!record_timer_) {
     VULKGRAPH_EXEC_ERROR("Begin a render engine frame before ending it");
   }
+
   profiler().beginScope(executor_->commandBuffer(), "render_graph");
   graph_->record();
   profiler().endScope(executor_->commandBuffer());
-  const double milliseconds =
-      std::chrono::duration<double, std::milli>(
-          std::chrono::steady_clock::now() - *frame_start_)
-          .count();
+
+  record_timer_->sample();
+  const double milliseconds = record_timer_->elapsedMilliseconds();
 
   const auto result = presentation_->present();
   submitted_timings_[profiler_slot_] = {frame_number_, milliseconds};
-  frame_start_.reset();
+  record_timer_.reset();
 
   switch (result) {
   case VK_SUCCESS:
@@ -237,14 +212,19 @@ void RenderEngine::endFrame() {
 
 void RenderEngine::resize() {
   window_.waitUntilDrawable();
+
   (void)window_.consumeFramebufferResized();
+
   if (window_.shouldClose()) {
     return;
   }
 
   device_->waitIdle();
+
   swapchain_->recreate({window_.width(), window_.height()});
+
   presentation_->update();
+
   graph_->resize(swapchain_->extent2D());
 }
 

@@ -8,7 +8,6 @@
 #include "vulkgraph/pipe/descriptors/pool.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/res/shader/module.hh"
-#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -113,8 +112,8 @@ private:
     return VK_QUEUE_COMPUTE_BIT;
   }
 
-  void create() override;
-  void destroy() noexcept override;
+  void onCreate() override;
+  void onDestroy() noexcept override;
   void record() override;
 
   // dependencies

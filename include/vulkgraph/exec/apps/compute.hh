@@ -1,7 +1,6 @@
 #pragma once
 
 #include "vulkgraph/exec/engines/compute.hh"
-#include "vulkgraph/logger.hh"
 #include "vulkgraph/util/io/filesystem.hh"
 #include <cstdint>
 #include <filesystem>
@@ -21,7 +20,7 @@ struct ComputeAppDesc {
 
 class ComputeApplication {
 public:
-  ComputeApplication() = default;
+  explicit ComputeApplication() = default;
   virtual ~ComputeApplication() = default;
 
   ComputeApplication(const ComputeApplication &) = delete;
@@ -55,6 +54,7 @@ private:
   std::unique_ptr<util::Timer> timer_{};
   ComputeEngine engine_{};
 
+  // helpers
   void initialize();
 };
 

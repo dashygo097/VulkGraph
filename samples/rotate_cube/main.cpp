@@ -159,6 +159,8 @@ auto main(int, char **) -> int {
     if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
       break;
     }
+    executor.beginRecording();
+
     const auto frameSlot = executor.frameSlot();
 
     const auto placement = glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});

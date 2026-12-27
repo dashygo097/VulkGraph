@@ -10,7 +10,6 @@
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/swapchain.hh"
 #include <string>
-#include <vector>
 
 namespace vulkgraph::exec {
 
@@ -23,7 +22,7 @@ public:
   explicit PresentPass(std::string name, Executor &executor,
                        const core::Device &device,
                        const Presentation &presentation);
-  ~PresentPass() override = default;
+  ~PresentPass() override;
 
   void update(const PresentPassDesc &desc);
 
@@ -33,8 +32,8 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void create() override;
-  void destroy() noexcept override;
+  void onCreate() override;
+  void onDestroy() noexcept override;
   void record() override;
   void resize(VkExtent2D framebuffer) override;
 

@@ -14,28 +14,22 @@ void ComputeEngine::update(const ComputeEngineDesc &desc) {
   if (instance_) {
     VULKGRAPH_EXEC_ERROR("ComputeEngine has already been initialized");
   }
+
   if (!desc.isValid()) {
     VULKGRAPH_EXEC_ERROR("invalid compute engine config");
   }
 
-  auto instanceDesc = desc.instance;
-  instanceDesc.presentation = false;
   instance_ = std::make_unique<core::Instance>();
-  instance_->update(instanceDesc);
+  instance_->update(desc.instance);
 
   device_ = std::make_unique<core::Device>(*instance_);
   device_->update(desc.device);
-  if (!device_->supportsCompute()) {
-    VULKGRAPH_EXEC_ERROR("compute engine requires compute queue support");
-  }
 
-  auto commandPoolDesc = desc.commandPool;
-  commandPoolDesc.queueRole = core::CommandQueueRole::Compute;
   command_pool_ = std::make_unique<core::CommandPool>(*device_);
-  command_pool_->update(commandPoolDesc);
+  command_pool_->update(desc.commandPool);
 
-  profiler_ =
-      std::make_unique<Profiler>(*device_, *command_pool_, desc.profiler);
+  profiler_ = std::make_unique<Profiler>(*device_, *command_pool_);
+  profiler_->update(desc.profiler);
 
   executor_ =
       std::make_unique<Executor>(*device_, *command_pool_, desc.framesInFlight);
@@ -49,6 +43,7 @@ void ComputeEngine::create() {
   if (!graph_) {
     VULKGRAPH_EXEC_ERROR("ComputeEngine must be updated before create");
   }
+
   graph_->create();
 }
 
@@ -56,10 +51,13 @@ void ComputeEngine::submit() {
   if (!graph_) {
     VULKGRAPH_EXEC_ERROR("ComputeEngine must be updated before submit");
   }
+
   executor_->clearProfiler();
   executor_->waitForFrame();
   executor_->beginRecording();
+
   graph_->record();
+
   executor_->submit();
 }
 
@@ -67,6 +65,7 @@ void ComputeEngine::wait() {
   if (!executor_) {
     VULKGRAPH_EXEC_ERROR("ComputeEngine must be updated before wait");
   }
+
   executor_->waitForPendingSubmissions();
 }
 
@@ -126,6 +125,7 @@ auto ComputeEngine::execute(bool capture) -> ProfileReport {
 
     executor_->submitAndWait();
     double submitWaitMs = 0.0;
+
     if (capture) {
       timer_->sample();
       submitWaitMs = timer_->elapsedMilliseconds();

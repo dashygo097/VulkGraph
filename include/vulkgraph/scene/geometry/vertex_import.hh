@@ -2,10 +2,13 @@
 
 #include "vulkgraph/scene/geometry/vertex_input.hh"
 #include "vulkgraph/util/import/data.hh"
+#include <algorithm>
 #include <cstddef>
 #include <map>
+#include <string_view>
 #include <type_traits>
 #include <vector>
+#include <vulkan/vulkan_format_traits.hpp>
 
 namespace vulkgraph::scene {
 
@@ -24,6 +27,86 @@ struct VertexImportDesc {
       -> VertexImportDesc & {
     attributes.insert_or_assign(location, semantic);
     return *this;
+  }
+
+  [[nodiscard]] auto isValid() const noexcept -> bool {
+    if (!input.isValid() || attributes.empty()) {
+      return false;
+    }
+    const auto binding = std::find_if(
+        input.bindings.begin(), input.bindings.end(),
+        [](const auto &value) -> bool { return value.binding == 0; });
+    if (binding == input.bindings.end() ||
+        binding->inputRate != VK_VERTEX_INPUT_RATE_VERTEX) {
+      return false;
+    }
+
+    for (const auto &mapping : attributes) {
+      switch (mapping.second) {
+      case VertexSemantic::Position:
+      case VertexSemantic::Color:
+      case VertexSemantic::Normal:
+      case VertexSemantic::TexCoord:
+        break;
+      default:
+        return false;
+      }
+      const auto location = mapping.first;
+      const auto attribute = std::find_if(
+          input.attributes.begin(), input.attributes.end(),
+          [location](const auto &value) -> bool {
+            return value.location == location && value.binding == 0;
+          });
+      if (attribute == input.attributes.end() ||
+          attribute->format < VK_FORMAT_R8_UNORM ||
+          attribute->format > VK_FORMAT_R64G64B64A64_SFLOAT) {
+        return false;
+      }
+
+      const auto format = static_cast<vk::Format>(attribute->format);
+      const auto components = vk::componentCount(format);
+      const auto bits = vk::componentBits(format, 0);
+      const std::string_view numeric = vk::componentNumericFormat(format, 0);
+      if (vk::packed(format) != 0 || components == 0 || components > 4 ||
+          (bits != 8 && bits != 16 && bits != 32 && bits != 64)) {
+        return false;
+      }
+      const bool supported =
+          (numeric == "SFLOAT" && bits >= 16) ||
+          ((numeric == "UNORM" || numeric == "SNORM") && bits <= 16) ||
+          ((numeric == "UINT" || numeric == "SINT") && bits <= 32);
+      if (!supported) {
+        return false;
+      }
+
+      for (uint32_t index = 0; index < components; ++index) {
+        const std::string_view channel = vk::componentName(format, index);
+        if (vk::componentBits(format, index) != bits ||
+            vk::componentNumericFormat(format, index) != numeric ||
+            channel.size() != 1 ||
+            std::string_view("RGBA").find(channel) == std::string_view::npos) {
+          return false;
+        }
+      }
+
+      const auto bytes = vk::blockSize(format);
+      if (bytes > binding->stride - attribute->offset) {
+        return false;
+      }
+      for (const auto &other : input.attributes) {
+        if (other.location >= location ||
+            attributes.count(other.location) == 0) {
+          continue;
+        }
+        const auto otherBytes =
+            vk::blockSize(static_cast<vk::Format>(other.format));
+        if (attribute->offset < other.offset + otherBytes &&
+            other.offset < attribute->offset + bytes) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 };
 

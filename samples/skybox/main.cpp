@@ -280,9 +280,10 @@ private:
     bool highlighted = false;
     for (uint32_t index = 0; index < instances.size(); ++index) {
       const auto id = instances[index];
-      exhibits.at(index) = {scene.model(id),
-                            scene.material(id)->get().data<ExhibitMaterial>()};
-      const auto &mesh = scene.mesh(id);
+      const auto &node = scene.node(id);
+      exhibits.at(index) = {node.worldTransform(),
+                            node.material()->get().data<ExhibitMaterial>()};
+      const auto &mesh = node.mesh();
       if (shadow_casters_.find(id) != shadow_casters_.end()) {
         shadow.mesh(mesh, 1, index);
       }

@@ -92,6 +92,7 @@ public:
   [[nodiscard]] auto framesInFlight() const noexcept -> uint32_t;
   [[nodiscard]] auto commandBuffer() const -> VkCommandBuffer;
 
+  // FIXME: beyond responsibility boundry
   [[nodiscard]] auto device() const noexcept -> const core::Device & {
     return device_;
   }

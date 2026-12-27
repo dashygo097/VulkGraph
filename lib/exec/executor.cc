@@ -66,7 +66,7 @@ void Executor::submit(const VkSubmitInfo &synchronization) {
     VULKGRAPH_EXEC_ERROR("End dynamic rendering before submitting commands");
   }
   if (profiler_) {
-    profiler_->get().endFrame(commandBuffer());
+    profiler_->get().endFrame();
   }
 
   auto &commands = command_buffers_[frame_slot_];

@@ -13,21 +13,24 @@
 namespace vulkgraph::exec {
 
 struct ComputeEngineDesc {
-  core::InstanceDesc instance{};
+  core::InstanceDesc instance{.presentation = false};
   core::DeviceDesc device{};
   core::CommandPoolDesc commandPool{core::CommandQueueRole::Compute};
   ProfilerDesc profiler{};
+
   uint32_t framesInFlight{1};
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
-    return instance.isValid() && device.isValid() && commandPool.isValid() &&
+    return instance.isValid() && !instance.presentation && device.isValid() &&
+           commandPool.isValid() &&
+           commandPool.queueRole == core::CommandQueueRole::Compute &&
            profiler.isValid() && framesInFlight > 0;
   }
 };
 
 class ComputeEngine {
 public:
-  ComputeEngine() = default;
+  explicit ComputeEngine() = default;
   ~ComputeEngine();
 
   ComputeEngine(const ComputeEngine &) = delete;
@@ -65,6 +68,7 @@ private:
   std::unique_ptr<Graph> graph_{};
   std::unique_ptr<util::Timer> timer_{};
 
+  // helpers
   [[nodiscard]] auto execute(bool capture) -> ProfileReport;
 };
 

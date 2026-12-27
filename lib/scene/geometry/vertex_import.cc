@@ -29,40 +29,16 @@ template <typename T> auto integer(float value) -> T {
 } // namespace
 
 void VertexImporter::update(const VertexImportDesc &desc) {
-  if (!desc.input.isValid() || desc.attributes.empty()) {
-    VULKGRAPH_SCENE_ERROR(
-        "Vertex import requires a valid input layout and attributes");
+  if (!desc.isValid()) {
+    VULKGRAPH_SCENE_ERROR("Invalid vertex import descriptor");
   }
+
   const auto binding = std::find_if(
       desc.input.bindings.begin(), desc.input.bindings.end(),
       [](const auto &input) -> bool { return input.binding == 0; });
-  if (binding == desc.input.bindings.end() ||
-      binding->inputRate != VK_VERTEX_INPUT_RATE_VERTEX) {
-    VULKGRAPH_SCENE_ERROR(
-        "Vertex import requires a per-vertex stream at binding 0");
-  }
-  for (const auto &mapping : desc.attributes) {
-    const auto location = mapping.first;
-    switch (mapping.second) {
-    case VertexSemantic::Position:
-    case VertexSemantic::Color:
-    case VertexSemantic::Normal:
-    case VertexSemantic::TexCoord:
-      break;
-    default:
-      VULKGRAPH_SCENE_ERROR("Unsupported imported vertex semantic");
-    }
-    const auto attribute =
-        std::find_if(desc.input.attributes.begin(), desc.input.attributes.end(),
-                     [location](const auto &input) -> bool {
-                       return input.location == location && input.binding == 0;
-                     });
-    if (attribute == desc.input.attributes.end()) {
-      VULKGRAPH_SCENE_ERROR(
-          "Vertex import location {} is missing from binding 0", location);
-    }
-  }
+
   auto next = desc;
+
   desc_ = std::move(next);
   stride_ = binding->stride;
 }
@@ -81,71 +57,27 @@ void VertexImporter::pack(const std::vector<util::VertexData> &source,
       continue;
     }
 
-    if (attribute.format < VK_FORMAT_R8_UNORM ||
-        attribute.format > VK_FORMAT_R64G64B64A64_SFLOAT) {
-      VULKGRAPH_SCENE_ERROR("Unsupported vertex import format {}",
-                            static_cast<int>(attribute.format));
-    }
     const auto format = static_cast<vk::Format>(attribute.format);
     const auto components = vk::componentCount(format);
     const auto bits = vk::componentBits(format, 0);
     const std::string_view numeric = vk::componentNumericFormat(format, 0);
-    if (vk::packed(format) != 0 || components == 0 || components > 4 ||
-        (bits != 8 && bits != 16 && bits != 32 && bits != 64)) {
-      VULKGRAPH_SCENE_ERROR(
-          "Vertex import requires unpacked numeric components");
-    }
 
-    Encoding encoding;
-    if (numeric == "SFLOAT" && bits >= 16) {
-      encoding = Encoding::Float;
-    } else if (numeric == "UNORM" && bits <= 16) {
+    auto encoding = Encoding::Float;
+    if (numeric == "UNORM") {
       encoding = Encoding::UNorm;
-    } else if (numeric == "SNORM" && bits <= 16) {
+    } else if (numeric == "SNORM") {
       encoding = Encoding::SNorm;
-    } else if (numeric == "UINT" && bits <= 32) {
+    } else if (numeric == "UINT") {
       encoding = Encoding::UInt;
-    } else if (numeric == "SINT" && bits <= 32) {
+    } else if (numeric == "SINT") {
       encoding = Encoding::SInt;
-    } else {
-      VULKGRAPH_SCENE_ERROR(
-          "Unsupported vertex import numeric format {} / {} bits", numeric,
-          bits);
     }
 
     const size_t componentBytes = bits / 8;
     std::array<uint8_t, 4> channels{};
     for (uint32_t index = 0; index < components; ++index) {
-      if (vk::componentBits(format, index) != bits ||
-          numeric != vk::componentNumericFormat(format, index)) {
-        VULKGRAPH_SCENE_ERROR("Vertex import requires uniform component types");
-      }
-      const std::string_view name = vk::componentName(format, index);
-      const auto channel = std::string_view("RGBA").find(name);
-      if (name.size() != 1 || channel == std::string_view::npos) {
-        VULKGRAPH_SCENE_ERROR("Unsupported vertex import component {}", name);
-      }
-      channels[index] = static_cast<uint8_t>(channel);
-    }
-    const auto bytes = components * componentBytes;
-    if (bytes > stride - attribute.offset) {
-      VULKGRAPH_SCENE_ERROR(
-          "Imported attribute at offset {} exceeds vertex stride {}",
-          attribute.offset, stride);
-    }
-    for (const auto &other : desc_.input.attributes) {
-      if (other.location >= attribute.location ||
-          desc_.attributes.count(other.location) == 0) {
-        continue;
-      }
-      const auto otherBytes =
-          vk::blockSize(static_cast<vk::Format>(other.format));
-      if (attribute.offset < static_cast<size_t>(other.offset) + otherBytes &&
-          other.offset < attribute.offset + bytes) {
-        VULKGRAPH_SCENE_ERROR(
-            "Imported vertex attributes at locations {} and {} overlap",
-            attribute.location, other.location);
-      }
+      channels[index] = static_cast<uint8_t>(
+          std::string_view("RGBA").find(vk::componentName(format, index)));
     }
 
     for (size_t index = 0; index < source.size(); ++index) {

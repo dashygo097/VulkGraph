@@ -33,7 +33,7 @@
 
 namespace vulkgraph::ui {
 
-enum LayoutMode : int {
+enum class LayoutMode {
   FullScreen,
   Standard,
 };
@@ -99,8 +99,8 @@ public:
     }
   }
 
-  void viewport(const VkViewport &viewport) noexcept { viewport_ = viewport; }
   void viewportAspect(float ratio) noexcept;
+  [[nodiscard]] auto viewportAspect() const noexcept -> float;
 
   void requestViewportFocus() noexcept { viewport_focus_requested_ = true; }
 
@@ -135,8 +135,8 @@ public:
   void addPanel(std::unique_ptr<UiComponent> panel);
   [[nodiscard]] auto viewportAcceptsInput() const -> bool;
   void profile(uint64_t frame, exec::ProfileReport report);
-  void prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer,
-               VkDescriptorSet viewportTexture);
+  void prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture);
+  void recordReadback(VkCommandBuffer commandBuffer);
   void render(VkCommandBuffer commandBuffer);
 
 private:
@@ -144,14 +144,14 @@ private:
   void destroy() noexcept;
 
   // dependencies
-  core::Window &window_;
   const core::Instance &instance_;
   const core::Device &device_;
-  scene::Scene &scene_;
   const scene::ResourceTree &resources_;
   const util::FileSystem &fs_;
-  scene::Camera &camera_;
   const util::InputTracer &input_;
+  core::Window &window_;
+  scene::Scene &scene_;
+  scene::Camera &camera_;
   util::Timer &timer_;
 
   // components
@@ -200,7 +200,6 @@ private:
 #endif
 
   // helpers
-  void beginFrame();
   void updateTheme();
   void select(Selection selection);
   void renderFullScreen();

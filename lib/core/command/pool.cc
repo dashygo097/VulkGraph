@@ -19,25 +19,28 @@ void CommandPool::update(const CommandPoolDesc &desc) {
   VkQueue queue = VK_NULL_HANDLE;
   switch (desc.queueRole) {
   case CommandQueueRole::Graphics:
-    if (!device_.supportsGraphics()) {
-      VULKGRAPH_CORE_ERROR(
-          "Cannot create graphics command pool: unsupported queue");
+    if (!device_.enableGraphics()) {
+      VULKGRAPH_CORE_ERROR("Cannot create graphics command pool: queue {}",
+                           device_.supportGraphics() ? "disabled"
+                                                     : "unsupported");
     }
     family = device_.graphicsFamily();
     queue = device_.graphicsQueue();
     break;
   case CommandQueueRole::Compute:
-    if (!device_.supportsCompute()) {
-      VULKGRAPH_CORE_ERROR(
-          "Cannot create compute command pool: unsupported queue");
+    if (!device_.enableCompute()) {
+      VULKGRAPH_CORE_ERROR("Cannot create compute command pool: queue {}",
+                           device_.supportCompute() ? "disabled"
+                                                    : "unsupported");
     }
     family = device_.computeFamily();
     queue = device_.computeQueue();
     break;
   case CommandQueueRole::Transfer:
-    if (!device_.supportsTransfer()) {
-      VULKGRAPH_CORE_ERROR(
-          "Cannot create transfer command pool: unsupported queue");
+    if (!device_.enableTransfer()) {
+      VULKGRAPH_CORE_ERROR("Cannot create transfer command pool: queue {}",
+                           device_.supportTransfer() ? "disabled"
+                                                     : "unsupported");
     }
     family = device_.transferFamily();
     queue = device_.transferQueue();

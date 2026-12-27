@@ -33,7 +33,10 @@ void ResourcesPanel::render() {
     }
     auto current = paths.cbegin();
     ImGui::PushID("virtual_resources");
+    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing,
+                        ImGui::GetFontSize() * treeIndentScale);
     renderDirectory(current, paths.cend(), "/");
+    ImGui::PopStyleVar();
     ImGui::PopID();
   }
   ImGui::EndChild();
@@ -42,9 +45,6 @@ void ResourcesPanel::render() {
 void ResourcesPanel::renderDirectory(
     std::vector<std::string>::const_iterator &current,
     std::vector<std::string>::const_iterator end, std::string_view directory) {
-  const auto flags = ImGuiTreeNodeFlags_SpanAvailWidth |
-                     ImGuiTreeNodeFlags_DefaultOpen |
-                     ImGuiTreeNodeFlags_OpenOnArrow;
   while (current != end &&
          std::string_view(*current).substr(0, directory.size()) == directory) {
     const auto &path = *current;
@@ -54,8 +54,9 @@ void ResourcesPanel::renderDirectory(
       const auto child =
           std::string_view(path).substr(0, directory.size() + separator + 1);
       const std::string name(relative.substr(0, separator));
-      if (ImGui::TreeNodeEx(name.c_str(), flags, "%s  %s", icons::folder,
-                            name.c_str())) {
+      if (treeRow(name.c_str(), name, icons::folder,
+                  ImGui::GetColorU32(ImGuiCol_TextDisabled),
+                  ImGuiTreeNodeFlags_DefaultOpen)) {
         renderDirectory(current, end, child);
         ImGui::TreePop();
       } else {
@@ -67,8 +68,8 @@ void ResourcesPanel::renderDirectory(
       continue;
     }
     auto type = SelectionType::Resource;
-    std::string_view icon = icons::file;
-    ImU32 color = 0;
+    const char *icon = icons::file;
+    ImU32 color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
     if (resources_.find<scene::Mesh>(path)) {
       type = SelectionType::Mesh;
       icon = icons::mesh;
@@ -94,10 +95,14 @@ void ResourcesPanel::renderDirectory(
       icon = icons::cubemap;
       color = ImGui::GetColorU32(texture_color_);
     }
+    ImGuiTreeNodeFlags flags =
+        ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+    if (selection_.type == type && selection_.name == path) {
+      flags |= ImGuiTreeNodeFlags_Selected;
+    }
     ImGui::PushID(path.c_str());
-    if (resourceRow(relative,
-                    selection_.type == type && selection_.name == path, icon,
-                    color)) {
+    treeRow("##resource", relative, icon, color, flags);
+    if (ImGui::IsItemClicked() || ImGui::IsItemActivated()) {
       selection_ = {type, path};
     }
     ImGui::PopID();

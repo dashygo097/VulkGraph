@@ -15,7 +15,7 @@ RasterPass::RasterPass(std::string name, Executor &executor,
 
 RasterPass::~RasterPass() { destroy(); }
 
-void RasterPass::create() {
+void RasterPass::onCreate() {
   validate(desc_);
 
   target_ = std::make_unique<pipe::OffscreenTarget>(device_);
@@ -44,7 +44,7 @@ void RasterPass::create() {
   pipeline_.update(pipeline);
 }
 
-void RasterPass::destroy() noexcept {
+void RasterPass::onDestroy() noexcept {
   pipeline_.destroy();
   for (auto &sets : descriptor_sets_) {
     for (auto &set : sets) {
@@ -148,9 +148,10 @@ void RasterPass::record() {
                            name());
     }
     for (uint32_t first = 0; first < instances.size();) {
-      const auto &mesh = scene.mesh(instances[first]);
+      const auto &mesh = scene.node(instances[first]).mesh();
       uint32_t end = first + 1;
-      while (end < instances.size() && &scene.mesh(instances[end]) == &mesh) {
+      while (end < instances.size() &&
+             &scene.node(instances[end]).mesh() == &mesh) {
         ++end;
       }
       executor_.drawIndices(mesh, end - first, first);

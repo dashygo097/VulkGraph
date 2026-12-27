@@ -24,7 +24,7 @@ public:
 
   void submit(const VkSubmitInfo &synchronization = {});
   [[nodiscard]] auto wait() noexcept -> VkResult;
-  void submitAndWait();
+  void submitAndWait(const VkSubmitInfo &synchronization = {});
 
   void reset(VkCommandBufferResetFlags flags = 0);
   void destroy() noexcept;

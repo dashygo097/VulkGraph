@@ -12,7 +12,7 @@ ComputePass::ComputePass(std::string name, Executor &executor,
 
 ComputePass::~ComputePass() { destroy(); }
 
-void ComputePass::create() {
+void ComputePass::onCreate() {
   validate(desc_);
 
   if (!descriptor_pool_.valid() && !desc_.descriptorLayouts.empty()) {
@@ -37,7 +37,7 @@ void ComputePass::create() {
   pipeline_.update(pipeline);
 }
 
-void ComputePass::destroy() noexcept {
+void ComputePass::onDestroy() noexcept {
   pipeline_.destroy();
   for (auto &sets : descriptor_sets_) {
     for (auto &set : sets) {

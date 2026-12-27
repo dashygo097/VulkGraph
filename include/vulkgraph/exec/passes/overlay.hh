@@ -93,8 +93,8 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void create() override;
-  void destroy() noexcept override;
+  void onCreate() override;
+  void onDestroy() noexcept override;
   void record() override;
 
   // dependencies

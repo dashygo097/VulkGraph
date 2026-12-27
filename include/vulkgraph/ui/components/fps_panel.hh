@@ -4,7 +4,6 @@
 #include "vulkgraph/ui/components/ui_component.hh"
 #include "vulkgraph/util/time/timer.hh"
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <optional>
 
@@ -38,7 +37,7 @@ private:
   std::array<uint64_t, FPS_PANEL_HISTORY_SIZE> frame_numbers_{};
   exec::ProfileReport displayed_profile_{};
   uint64_t displayed_frame_{0};
-  std::chrono::steady_clock::time_point next_refresh_{};
+  std::optional<util::Timer> refresh_timer_{};
   std::optional<uint32_t> selected_sample_{};
   uint32_t next_sample_{0};
   uint32_t sample_count_{0};

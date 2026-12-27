@@ -36,7 +36,7 @@ void FPSPanel::clear() {
   selected_sample_.reset();
   displayed_profile_ = {};
   displayed_frame_ = 0;
-  next_refresh_ = {};
+  refresh_timer_.reset();
   frame_numbers_.fill(0);
   next_sample_ = 0;
   sample_count_ = 0;
@@ -52,10 +52,13 @@ void FPSPanel::report(uint64_t frame, exec::ProfileReport report) {
     if (paused_) {
       return;
     }
-    const auto now = std::chrono::steady_clock::now();
-    if (now < next_refresh_) {
-      return;
+    if (refresh_timer_) {
+      refresh_timer_->sample();
+      if (refresh_timer_->elapsedMilliseconds() < 1000.0) {
+        return;
+      }
     }
+    refresh_timer_.emplace();
 
     std::vector<exec::ProfileReport> reports;
     for (size_t i = 0; i < profiles_.size(); ++i) {
@@ -79,7 +82,6 @@ void FPSPanel::report(uint64_t frame, exec::ProfileReport report) {
     apply(displayed_profile_.cpuSamples, average.cpuSamples);
     apply(displayed_profile_.gpuSamples, average.gpuSamples);
     displayed_frame_ = frame;
-    next_refresh_ = now + std::chrono::seconds{1};
   }
 }
 
@@ -124,13 +126,13 @@ void FPSPanel::renderFrameLimit() {
   ImGui::SetNextItemWidth(
       std::min(ImGui::GetContentRegionAvail().x, ImGui::GetFontSize() * 9.0f));
   if (ImGui::BeginCombo("##frame_limit", limitLabel)) {
-    if (ImGui::Selectable("Uncapped", limit <= 0.0f)) {
+    if (panelSelectable("Uncapped", limit <= 0.0f)) {
       timer_.maxFPS(0.0f);
     }
     for (const int preset : {30, 60, 90, 120, 144, 240}) {
       char label[32];
       std::snprintf(label, sizeof(label), "%d FPS", preset);
-      if (ImGui::Selectable(label, limit == static_cast<float>(preset))) {
+      if (panelSelectable(label, limit == static_cast<float>(preset))) {
         max_fps_edit_ = static_cast<float>(preset);
         timer_.maxFPS(max_fps_edit_);
       }
@@ -308,7 +310,7 @@ void FPSPanel::render() {
   if (ImGui::SmallButton(actionLabel)) {
     paused_ = !paused_;
     displayed_frame_ = timer_.frameCount();
-    next_refresh_ = {};
+    refresh_timer_.reset();
   }
   ImGui::SetItemTooltip("Hold the history while you inspect slow frames.");
   ImGui::SameLine();

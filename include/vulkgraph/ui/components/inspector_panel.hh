@@ -34,6 +34,11 @@ public:
   void bindGraph(const exec::Graph &graph, const exec::Pass &output);
   void unbindGraph() noexcept;
   void frame(uint32_t index) noexcept { frame_index_ = index; }
+  void viewportAspect(float ratio) noexcept {
+    if (ratio > 0.0f) {
+      viewport_aspect_ = ratio;
+    }
+  }
 
 private:
   void render() override;
@@ -49,6 +54,7 @@ private:
   std::optional<std::reference_wrapper<TexturePreview>> texture_preview_{};
   ViewportPanel &viewport_;
   uint32_t frame_index_{0};
+  float viewport_aspect_{0.0f};
   std::optional<std::reference_wrapper<const exec::Graph>> graph_{};
   std::string_view output_name_{};
 

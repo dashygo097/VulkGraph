@@ -44,9 +44,6 @@ public:
 
   void flipY(bool flip) noexcept { flip_y_ = flip; }
   void aspect(float ratio) noexcept { canvas_aspect_ = ratio; }
-  [[nodiscard]] auto displayAspect() const noexcept -> float {
-    return canvas_aspect_ > 0.0f ? canvas_aspect_ : displayed_aspect_;
-  }
   [[nodiscard]] auto flipY() const noexcept -> bool { return flip_y_; }
   void renderFullscreen();
 
@@ -92,7 +89,6 @@ private:
   std::string output_{};
   VkImageAspectFlagBits aspect_{VK_IMAGE_ASPECT_COLOR_BIT};
   float canvas_aspect_{0.0f};
-  float displayed_aspect_{0.0f};
 };
 
 } // namespace vulkgraph::ui

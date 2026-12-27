@@ -3,6 +3,7 @@
 #include "vulkgraph/core/command/pool.hh"
 #include "vulkgraph/core/device.hh"
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,7 +16,10 @@ struct ProfilerDesc {
   uint32_t maxScopes{64};
   bool logReport{true};
 
-  [[nodiscard]] auto isValid() const noexcept -> bool { return maxScopes > 0; }
+  [[nodiscard]] auto isValid() const noexcept -> bool {
+    return maxScopes > 0 &&
+           maxScopes <= std::numeric_limits<uint32_t>::max() / 2;
+  }
 };
 
 struct ProfileSample {
@@ -45,15 +49,18 @@ struct ProfileScope;
 
 class Profiler {
 public:
-  Profiler(const core::Device &device, const core::CommandPool &commandPool,
-           const ProfilerDesc &desc);
+  explicit Profiler(const core::Device &device,
+                    const core::CommandPool &commandPool) noexcept;
   ~Profiler();
 
   Profiler(const Profiler &) = delete;
   auto operator=(const Profiler &) -> Profiler & = delete;
 
+  void update(const ProfilerDesc &desc);
+
   void beginFrame(VkCommandBuffer commandBuffer);
-  void endFrame(VkCommandBuffer commandBuffer);
+  void endFrame();
+
   void
   beginScope(VkCommandBuffer commandBuffer, std::string_view name,
              VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
@@ -62,7 +69,9 @@ public:
       VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
 
   [[nodiscard]] auto collect() -> ProfileReport;
-  [[nodiscard]] auto enabled() const noexcept -> bool { return enabled_; }
+  [[nodiscard]] auto enabled() const noexcept -> bool {
+    return query_pool_ != VK_NULL_HANDLE;
+  }
   [[nodiscard]] auto logReport() const noexcept -> bool {
     return desc_.logReport;
   }
@@ -75,19 +84,16 @@ private:
   // components
   ProfilerDesc desc_{};
   VkQueryPool query_pool_{VK_NULL_HANDLE};
-  std::vector<ProfileScope> scopes_;
 
   // states
+  std::vector<ProfileScope> scopes_{};
   std::vector<size_t> scope_stack_{};
   uint32_t next_query_{0};
   uint32_t timestamp_valid_bits_{0};
   float timestamp_period_{0.0F};
-  bool enabled_{false};
   bool frame_active_{false};
 
   // helpers
-  void create();
-  void destroy() noexcept;
   [[nodiscard]] auto queryCount() const noexcept -> uint32_t;
   [[nodiscard]] auto timestampDelta(uint64_t begin, uint64_t end) const
       -> uint64_t;

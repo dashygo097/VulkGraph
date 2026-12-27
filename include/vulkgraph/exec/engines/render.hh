@@ -12,7 +12,7 @@
 #include "vulkgraph/exec/profiler.hh"
 #include "vulkgraph/scene/resource_tree.hh"
 #include "vulkgraph/scene/scene.hh"
-#include <chrono>
+#include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -20,23 +20,23 @@
 #include <utility>
 #include <vector>
 
-namespace vulkgraph::scene {
-class Camera;
-}
-
 namespace vulkgraph::exec {
 
 struct RenderEngineDesc {
-  core::InstanceDesc instance{};
+  core::InstanceDesc instance{.presentation = true};
   core::DeviceDesc device{};
   core::SwapchainDesc swapchain{};
-  core::CommandPoolDesc commandPool{};
+  core::CommandPoolDesc commandPool{.queueRole =
+                                        core::CommandQueueRole::Graphics};
   ProfilerDesc profiler{.enableGpuTimestamps = true};
+
   uint32_t framesInFlight{2};
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
-    return instance.isValid() && device.isValid() && swapchain.isValid() &&
-           commandPool.isValid() && profiler.isValid() && framesInFlight > 0;
+    return instance.isValid() && instance.presentation && device.isValid() &&
+           swapchain.isValid() && commandPool.isValid() &&
+           commandPool.queueRole == core::CommandQueueRole::Graphics &&
+           profiler.isValid() && framesInFlight > 0;
   }
 };
 
@@ -48,19 +48,23 @@ public:
   RenderEngine(const RenderEngine &) = delete;
   auto operator=(const RenderEngine &) -> RenderEngine & = delete;
 
+  void create(std::optional<std::reference_wrapper<Pass>> presenter = {});
   void update(const RenderEngineDesc &desc);
+
   void output(const Pass &source);
-  void create(std::optional<std::reference_wrapper<ui::UI>> editor = {});
-  [[nodiscard]] auto
-  beginFrame(uint64_t frame = 0,
-             std::optional<std::reference_wrapper<scene::Camera>> camera = {})
-      -> bool;
+  [[nodiscard]] auto output() const -> const Pass &;
+
+  [[nodiscard]] auto beginFrame(uint64_t frame = 0) -> bool;
   void endFrame();
+
   void waitIdle() const;
 
   [[nodiscard]] auto completedProfile() const noexcept
       -> const ProfileReport & {
     return completed_profile_;
+  }
+  [[nodiscard]] auto completedFrame() const noexcept -> uint64_t {
+    return completed_frame_;
   }
 
   [[nodiscard]] auto instance() -> core::Instance &;
@@ -88,8 +92,6 @@ public:
   [[nodiscard]] auto graph() const -> const Graph &;
 
 private:
-  void resize();
-
   // dependencies
   core::Window &window_;
 
@@ -108,14 +110,18 @@ private:
   std::unique_ptr<Presentation> presentation_{};
   std::unique_ptr<Graph> graph_{};
 
+  // states
   std::optional<std::reference_wrapper<const Pass>> output_source_{};
   std::optional<std::reference_wrapper<Pass>> output_pass_{};
-  std::optional<std::reference_wrapper<ui::UI>> editor_{};
   std::vector<std::pair<uint64_t, double>> submitted_timings_{};
-  std::optional<std::chrono::steady_clock::time_point> frame_start_{};
+  std::optional<util::Timer> record_timer_{};
   uint64_t frame_number_{0};
+  uint64_t completed_frame_{0};
   bool acquired_suboptimal_{false};
   bool created_{false};
+
+  // helpers
+  void resize();
 };
 
 } // namespace vulkgraph::exec

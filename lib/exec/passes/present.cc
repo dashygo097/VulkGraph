@@ -19,6 +19,8 @@ PresentPass::PresentPass(std::string name, Executor &executor,
       target_(device, presentation.swapchain()), descriptor_pool_(device),
       pipeline_(device) {}
 
+PresentPass::~PresentPass() { destroy(); }
+
 void PresentPass::update(const PresentPassDesc &desc) {
   ensureConfigurable();
   if (pipeline_.valid()) {
@@ -42,7 +44,7 @@ void PresentPass::update(const PresentPassDesc &desc) {
   desc_ = desc;
 }
 
-void PresentPass::create() {
+void PresentPass::onCreate() {
   if (descriptor_sets_.empty()) {
     VULKGRAPH_EXEC_ERROR("PresentPass '{}' must be configured before create",
                          name());
@@ -71,7 +73,7 @@ void PresentPass::create() {
   }
 }
 
-void PresentPass::destroy() noexcept {
+void PresentPass::onDestroy() noexcept {
   pipeline_.destroy();
   for (auto &sets : descriptor_sets_) {
     for (auto &set : sets) {
@@ -84,7 +86,7 @@ void PresentPass::destroy() noexcept {
 
 void PresentPass::resize(VkExtent2D) {
   if (pipeline_.colorFormats().front() != target_.format()) {
-    create();
+    onCreate();
   }
 }
 

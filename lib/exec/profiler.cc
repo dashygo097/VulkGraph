@@ -83,18 +83,23 @@ void ProfileReport::log() const {
 }
 
 Profiler::Profiler(const core::Device &device,
-                   const core::CommandPool &commandPool,
-                   const ProfilerDesc &desc)
-    : device_(device), command_pool_(commandPool), desc_(desc) {
-  create();
+                   const core::CommandPool &commandPool) noexcept
+    : device_(device), command_pool_(commandPool) {}
+
+Profiler::~Profiler() {
+  if (enabled()) {
+    vkDestroyQueryPool(device_.device(), query_pool_, nullptr);
+  }
 }
 
-Profiler::~Profiler() { destroy(); }
-
-void Profiler::create() {
-  if (!desc_.isValid()) {
-    VULKGRAPH_EXEC_ERROR("ProfilerDesc is invalid");
+void Profiler::update(const ProfilerDesc &desc) {
+  if (enabled()) {
+    VULKGRAPH_EXEC_ERROR("Profiler is already initialized");
   }
+  if (!desc.isValid()) {
+    VULKGRAPH_EXEC_ERROR("Invalid profiler descriptor");
+  }
+  desc_ = desc;
 
   if (!desc_.enableGpuTimestamps) {
     VULKGRAPH_EXEC_DEBUG("Device profiler disabled by config");
@@ -140,24 +145,13 @@ void Profiler::create() {
     return;
   }
 
-  enabled_ = true;
   VULKGRAPH_EXEC_DEBUG(
       "Device profiler enabled: maxScopes={}, timestampPeriod={} ns",
       desc_.maxScopes, timestamp_period_);
 }
 
-void Profiler::destroy() noexcept {
-  if (query_pool_ != VK_NULL_HANDLE) {
-    vkDestroyQueryPool(device_.device(), query_pool_, nullptr);
-    query_pool_ = VK_NULL_HANDLE;
-  }
-
-  enabled_ = false;
-  frame_active_ = false;
-}
-
 void Profiler::beginFrame(VkCommandBuffer commandBuffer) {
-  if (!enabled_) {
+  if (!enabled()) {
     return;
   }
 
@@ -173,8 +167,8 @@ void Profiler::beginFrame(VkCommandBuffer commandBuffer) {
   vkCmdResetQueryPool(commandBuffer, query_pool_, 0, queryCount());
 }
 
-void Profiler::endFrame(VkCommandBuffer) {
-  if (!enabled_) {
+void Profiler::endFrame() {
+  if (!enabled()) {
     return;
   }
 
@@ -192,7 +186,7 @@ void Profiler::endFrame(VkCommandBuffer) {
 
 void Profiler::beginScope(VkCommandBuffer commandBuffer, std::string_view name,
                           VkPipelineStageFlagBits stage) {
-  if (!enabled_) {
+  if (!enabled()) {
     return;
   }
 
@@ -227,7 +221,7 @@ void Profiler::beginScope(VkCommandBuffer commandBuffer, std::string_view name,
 
 void Profiler::endScope(VkCommandBuffer commandBuffer,
                         VkPipelineStageFlagBits stage) {
-  if (!enabled_) {
+  if (!enabled()) {
     return;
   }
 
@@ -257,9 +251,9 @@ void Profiler::endScope(VkCommandBuffer commandBuffer,
 
 auto Profiler::collect() -> ProfileReport {
   ProfileReport report{};
-  report.gpuTimestampsEnabled = enabled_;
+  report.gpuTimestampsEnabled = enabled();
 
-  if (!enabled_ || scopes_.empty()) {
+  if (!enabled() || scopes_.empty()) {
     return report;
   }
 

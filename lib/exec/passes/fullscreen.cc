@@ -12,7 +12,7 @@ FullscreenPass::FullscreenPass(std::string name, Executor &executor,
 
 FullscreenPass::~FullscreenPass() { destroy(); }
 
-void FullscreenPass::create() {
+void FullscreenPass::onCreate() {
   validate(desc_);
 
   target_ = std::make_unique<pipe::OffscreenTarget>(device_);
@@ -41,7 +41,7 @@ void FullscreenPass::create() {
   pipeline_.update(pipeline);
 }
 
-void FullscreenPass::destroy() noexcept {
+void FullscreenPass::onDestroy() noexcept {
   pipeline_.destroy();
   for (auto &sets : descriptor_sets_) {
     for (auto &set : sets) {

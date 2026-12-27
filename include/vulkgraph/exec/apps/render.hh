@@ -2,10 +2,7 @@
 
 #include "vulkgraph/core/window.hh"
 #include "vulkgraph/exec/engines/render.hh"
-#include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/logger.hh"
 #include "vulkgraph/scene/camera.hh"
-#include "vulkgraph/ui/theme.hh"
 #include "vulkgraph/ui/ui.hh"
 #include "vulkgraph/util/input/input_tracer.hh"
 #include "vulkgraph/util/io/filesystem.hh"
@@ -19,15 +16,14 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace vulkgraph::exec {
 
 struct RenderAppDesc {
   util::FileSystemDesc fs{};
   core::WindowDesc window{};
-  RenderEngineDesc engine{};
   scene::CameraDesc camera{};
+  RenderEngineDesc engine{};
   std::optional<ui::UiDesc> ui{};
 
   [[nodiscard]] static auto
@@ -106,13 +102,14 @@ protected:
 
 private:
   // components
-  std::unique_ptr<util::FileSystem> fs_{};
   core::Window window_{};
+  std::unique_ptr<util::FileSystem> fs_{};
   std::unique_ptr<RenderEngine> engine_{};
   std::unique_ptr<util::InputTracer> input_tracer_{};
   std::unique_ptr<util::Timer> timer_{};
   std::unique_ptr<scene::Camera> camera_{};
   std::unique_ptr<ui::UI> ui_{};
+  std::optional<std::reference_wrapper<UiPass>> ui_pass_{};
 
   // helpers
   void initVulkan();

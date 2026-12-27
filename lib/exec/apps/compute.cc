@@ -5,6 +5,7 @@ namespace vulkgraph::exec {
 
 void ComputeApplication::run() {
   initialize();
+
   try {
     auto report = engine_.execute();
     if (ctx.engine.profiler.logReport) {
@@ -19,6 +20,7 @@ void ComputeApplication::run() {
 
 void ComputeApplication::benchmark(uint32_t warmupRuns, uint32_t measuredRuns) {
   initialize();
+
   try {
     auto report = engine_.benchmark(warmupRuns, measuredRuns);
     if (ctx.engine.profiler.logReport) {
@@ -33,16 +35,21 @@ void ComputeApplication::benchmark(uint32_t warmupRuns, uint32_t measuredRuns) {
 
 void ComputeApplication::initialize() {
   configure();
+
   if (!ctx.isValid()) {
     VULKGRAPH_EXEC_ERROR("invalid compute app config");
   }
 
   fs_ = std::make_unique<util::FileSystem>();
   fs_->update(ctx.fs);
+
   timer_ = std::make_unique<util::Timer>();
   engine_.update(ctx.engine);
+
   createResources();
+
   buildGraph();
+
   engine_.create();
 }
 
@@ -51,6 +58,7 @@ auto ComputeApplication::fs() -> util::FileSystem & {
     VULKGRAPH_EXEC_ERROR(
         "ComputeApplication::fs() requested before initialization");
   }
+
   return *fs_;
 }
 
@@ -59,6 +67,7 @@ auto ComputeApplication::fs() const -> const util::FileSystem & {
     VULKGRAPH_EXEC_ERROR(
         "ComputeApplication::fs() requested before initialization");
   }
+
   return *fs_;
 }
 
@@ -73,6 +82,7 @@ auto ComputeApplication::timer() -> util::Timer & {
     VULKGRAPH_EXEC_ERROR(
         "ComputeApplication::timer() requested before initialization");
   }
+
   return *timer_;
 }
 
@@ -81,6 +91,7 @@ auto ComputeApplication::timer() const -> const util::Timer & {
     VULKGRAPH_EXEC_ERROR(
         "ComputeApplication::timer() requested before initialization");
   }
+
   return *timer_;
 }
 

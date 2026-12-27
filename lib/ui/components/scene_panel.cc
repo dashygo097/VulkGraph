@@ -1,7 +1,6 @@
 #include "vulkgraph/ui/components/scene_panel.hh"
 #include "../icons.hh"
 #include "panel_text.hh"
-#include <algorithm>
 #include <string>
 
 namespace vulkgraph::ui {
@@ -23,7 +22,7 @@ void ScenePanel::render() {
     std::set<scene::NodeId> visible;
     if (filter_.IsActive()) {
       for (const auto id : scene_.instances()) {
-        const auto &name = scene_.name(id);
+        const auto &name = scene_.node(id).name();
         if (filter_.PassFilter(name.c_str())) {
           for (auto node = id; node != 0 && visible.insert(node).second;
                node = scene_.parent(node)) {
@@ -37,7 +36,10 @@ void ScenePanel::render() {
     } else if (filter_.IsActive() && visible.empty()) {
       panelMessage("No matching nodes.");
     } else {
+      ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing,
+                          ImGui::GetFontSize() * treeIndentScale);
       tree(roots, visible);
+      ImGui::PopStyleVar();
     }
   }
   ImGui::EndChild();
@@ -45,29 +47,17 @@ void ScenePanel::render() {
 
 void ScenePanel::tree(const std::vector<scene::NodeId> &nodes,
                       const std::set<scene::NodeId> &visible) {
-  const auto &style = ImGui::GetStyle();
-  const float em = ImGui::GetFontSize();
-  const float gap = style.ItemInnerSpacing.x * 0.5f;
-  const float indent =
-      std::clamp(ImGui::GetContentRegionAvail().x - em * 5.0f, 0.0f,
-                 std::min(style.IndentSpacing, em * 0.8f));
-  ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, indent);
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                      ImVec2(gap, style.FramePadding.y));
   for (const auto id : nodes) {
     if (filter_.IsActive() && visible.find(id) == visible.end()) {
       continue;
     }
-    const auto &name = scene_.name(id);
+    const auto &name = scene_.node(id).name();
     const auto key = std::to_string(id);
     const bool selected =
         selection_.type == SelectionType::Node && selection_.instance == id;
     const auto children = scene_.children(id);
     const bool branch = !children.empty();
-    ImGuiTreeNodeFlags flags =
-        ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_FramePadding |
-        ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DrawLinesNone |
-        ImGuiTreeNodeFlags_NavLeftJumpsToParent;
+    ImGuiTreeNodeFlags flags = 0;
     if (branch) {
       flags |= ImGuiTreeNodeFlags_DefaultOpen;
     } else {
@@ -79,20 +69,16 @@ void ScenePanel::tree(const std::vector<scene::NodeId> &nodes,
     if (branch && filter_.IsActive()) {
       ImGui::SetNextItemOpen(true);
     }
-    const auto origin = ImGui::GetCursorScreenPos();
-    const bool expanded =
-        ImGui::TreeNodeEx(key.c_str(), flags, "%s", " ") && branch;
+    const bool expanded = treeRow(key.c_str(), name, icons::node,
+                                  ImGui::GetColorU32(node_color_), flags);
     if (ImGui::IsItemClicked() || ImGui::IsItemActivated()) {
       selection_ = {SelectionType::Node, name, id};
     }
-    treeLabel(name, icons::node, ImGui::GetColorU32(node_color_), origin,
-              branch);
-    if (expanded) {
+    if (expanded && branch) {
       tree(children, visible);
       ImGui::TreePop();
     }
   }
-  ImGui::PopStyleVar(2);
 }
 
 void ScenePanel::applyTheme(const Theme &theme, ThemeColorSpace target) {

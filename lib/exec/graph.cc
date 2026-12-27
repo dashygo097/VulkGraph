@@ -144,13 +144,6 @@ auto Graph::readback(const res::BufferSlice &slice) -> Graph & {
 }
 
 void Graph::compile() {
-  if (state_ == State::Created) {
-    VULKGRAPH_EXEC_ERROR("Destroy the graph before recompiling it");
-  }
-  if (state_ == State::Compiled) {
-    return;
-  }
-
   const size_t passCount = passes_.size();
   std::unordered_map<std::string, size_t> indices{};
   indices.reserve(passCount);
@@ -172,7 +165,19 @@ void Graph::compile() {
           "Pass '{}' requires queue flags {:#x}, queue provides {:#x}",
           pass->name(), flags, executor_.queueFlags());
     }
-    pass->validateResources();
+    for (const auto &[slice, scope] : pass->buffers()) {
+      if (!slice.valid()) {
+        VULKGRAPH_EXEC_ERROR("Pass '{}' refers to an invalid buffer range",
+                             pass->name());
+      }
+    }
+    for (const auto &[texture, scope] : pass->textures()) {
+      if (!texture.get().hasImage() ||
+          texture.get().layout() == VK_IMAGE_LAYOUT_UNDEFINED) {
+        VULKGRAPH_EXEC_ERROR("Pass '{}' refers to an invalid texture",
+                             pass->name());
+      }
+    }
   }
 
   std::vector<std::vector<size_t>> dependencies(passCount);
@@ -225,22 +230,75 @@ void Graph::compile() {
     }
   }
 
-  for (size_t first = 0; first < passCount; ++first) {
-    if (explicitOrder[first][first]) {
-      VULKGRAPH_EXEC_ERROR(
-          "Graph contains an explicit dependency cycle at '{}'",
-          passes_[first]->name());
+  const auto overlaps = [](const res::BufferSlice &a,
+                           const res::BufferSlice &b) noexcept -> bool {
+    return a.buffer() == b.buffer() && a.offset() < b.offset() + b.size() &&
+           b.offset() < a.offset() + a.size();
+  };
+  const auto mergeAccess =
+      [](VkMemoryBarrier2 &barrier, const VkMemoryBarrier2 &source,
+         const VkMemoryBarrier2 &destination) noexcept -> void {
+    if ((source.srcStageMask | destination.srcStageMask) == 0) {
+      return;
     }
-    for (size_t second = first + 1; second < passCount; ++second) {
-      if (explicitOrder[first][second] || explicitOrder[second][first]) {
-        continue;
+    barrier.srcStageMask |= source.srcStageMask | source.dstStageMask;
+    barrier.srcAccessMask |= source.srcAccessMask | source.dstAccessMask;
+    barrier.dstStageMask |= destination.srcStageMask | destination.dstStageMask;
+    barrier.dstAccessMask |=
+        destination.srcAccessMask | destination.dstAccessMask;
+  };
+
+  std::vector<VkMemoryBarrier2> barriers(passCount + 1);
+  for (size_t from = 0; from < passCount; ++from) {
+    const auto &source = *passes_[from];
+    if (explicitOrder[from][from]) {
+      VULKGRAPH_EXEC_ERROR(
+          "Graph contains an explicit dependency cycle at '{}'", source.name());
+    }
+    for (size_t to = 0; to < passCount; ++to) {
+      const auto &destination = *passes_[to];
+      const bool unordered =
+          from != to && !explicitOrder[from][to] && !explicitOrder[to][from];
+      bool reads = false;
+      for (const auto &[input, access] : destination.buffers()) {
+        for (const auto &[output, previous] : source.buffers()) {
+          if (!overlaps(input, output)) {
+            continue;
+          }
+          if (unordered && from < to && access.srcStageMask &&
+              previous.srcStageMask) {
+            VULKGRAPH_EXEC_ERROR(
+                "Passes '{}' and '{}' both write buffer {} at overlapping "
+                "ranges [{}, {}) and [{}, {}); declare their order with "
+                "dependsOn()",
+                source.name(), destination.name(),
+                reinterpret_cast<const void *>(output.buffer()),
+                output.offset(), output.offset() + output.size(),
+                input.offset(), input.offset() + input.size());
+          }
+          reads |= access.dstStageMask && previous.srcStageMask;
+          mergeAccess(barriers[to], previous, access);
+        }
       }
-      passes_[first]->validateWriteOrder(*passes_[second]);
-      if (passes_[second]->readsFrom(*passes_[first])) {
-        addDependency(first, second);
+      for (const auto &[input, access] : destination.textures()) {
+        for (const auto &[output, previous] : source.textures()) {
+          if (input.get().image() != output.get().image()) {
+            continue;
+          }
+          if (unordered && from < to && access.srcStageMask &&
+              previous.srcStageMask) {
+            VULKGRAPH_EXEC_ERROR(
+                "Passes '{}' and '{}' both write image {}; declare their "
+                "order with dependsOn()",
+                source.name(), destination.name(),
+                reinterpret_cast<const void *>(output.get().image()));
+          }
+          reads |= access.dstStageMask && previous.srcStageMask;
+          mergeAccess(barriers[to], previous, access);
+        }
       }
-      if (passes_[first]->readsFrom(*passes_[second])) {
-        addDependency(second, first);
+      if (unordered && reads) {
+        addDependency(from, to);
       }
     }
   }
@@ -276,28 +334,6 @@ void Graph::compile() {
     VULKGRAPH_EXEC_ERROR("Graph contains a dependency cycle");
   }
 
-  const auto mergeBarrier = [](VkMemoryBarrier2 &barrier,
-                               const VkMemoryBarrier2 &dependency) -> void {
-    barrier.srcStageMask |= dependency.srcStageMask;
-    barrier.srcAccessMask |= dependency.srcAccessMask;
-    barrier.dstStageMask |= dependency.dstStageMask;
-    barrier.dstAccessMask |= dependency.dstAccessMask;
-  };
-
-  std::vector<VkMemoryBarrier2> barriers(passCount + 1);
-  for (size_t current = 0; current < ordered.size(); ++current) {
-    const auto consumer = ordered[current];
-    for (size_t previous = 0; previous < ordered.size(); ++previous) {
-      const auto producer = ordered[previous];
-      const auto dependency =
-          passes_[consumer]->memoryDependency(*passes_[producer]);
-      if (dependency.srcStageMask == 0) {
-        continue;
-      }
-      mergeBarrier(barriers[consumer], dependency);
-    }
-  }
-
   for (const auto &slice : readbacks_) {
     if (!slice.valid() || !slice.hostVisible()) {
       VULKGRAPH_EXEC_ERROR(
@@ -305,44 +341,47 @@ void Graph::compile() {
     }
     VkMemoryBarrier2 readback{};
     for (const auto &pass : passes_) {
-      mergeBarrier(readback, pass->memoryDependency(slice));
+      for (const auto &[output, access] : pass->buffers()) {
+        if (overlaps(slice, output)) {
+          mergeAccess(readback, access,
+                      {.dstStageMask = VK_PIPELINE_STAGE_HOST_BIT,
+                       .dstAccessMask = VK_ACCESS_HOST_READ_BIT});
+        }
+      }
     }
     if (readback.srcStageMask == 0) {
       VULKGRAPH_EXEC_ERROR("Graph readback needs a matching buffer write");
     }
-    mergeBarrier(barriers.back(), readback);
+    auto &barrier = barriers.back();
+    barrier.srcStageMask |= readback.srcStageMask;
+    barrier.srcAccessMask |= readback.srcAccessMask;
+    barrier.dstStageMask |= readback.dstStageMask;
+    barrier.dstAccessMask |= readback.dstAccessMask;
   }
 
   barriers_ = std::move(barriers);
   VULKGRAPH_EXEC_INFO("Graph compiled: passes={}", passCount);
   ordered_passes_ = std::move(ordered);
   dependent_passes_ = std::move(dependencies);
-  for (const auto &pass : passes_) {
-    pass->lockConfiguration(true);
-  }
-  state_ = State::Compiled;
 }
 
 void Graph::create() {
-  if (state_ == State::Created) {
-    VULKGRAPH_EXEC_ERROR("Graph is already created");
-  }
-  if (state_ == State::Building) {
-    compile();
-  }
+  ensureBuilding();
+  compile();
+  state_ = State::Creating;
 
-  size_t attempted = 0;
+  size_t created = 0;
   try {
     for (const size_t index : ordered_passes_) {
-      attempted++;
-      auto &pass = *passes_[index];
-      pass.create();
+      passes_[index]->create();
+      ++created;
       bindAttachments(index);
     }
   } catch (...) {
-    while (attempted > 0) {
-      passes_[ordered_passes_[--attempted]]->destroy();
+    while (created > 0) {
+      passes_[ordered_passes_[--created]]->destroy();
     }
+    destroy();
     throw;
   }
 
@@ -417,9 +456,6 @@ void Graph::destroy() noexcept {
     }
   }
 
-  for (const auto &pass : passes_) {
-    pass->lockConfiguration(false);
-  }
   ordered_passes_.clear();
   dependent_passes_.clear();
   barriers_.clear();
@@ -481,7 +517,7 @@ auto Graph::executionOrder() const
     -> std::vector<std::reference_wrapper<const Pass>> {
   if (state_ == State::Building) {
     VULKGRAPH_EXEC_ERROR(
-        "Compile the graph before inspecting its execution order");
+        "Create the graph before inspecting its execution order");
   }
 
   std::vector<std::reference_wrapper<const Pass>> result{};
@@ -495,8 +531,7 @@ auto Graph::executionOrder() const
 auto Graph::dependencies(const Pass &pass) const
     -> std::vector<std::reference_wrapper<const Pass>> {
   if (state_ == State::Building) {
-    VULKGRAPH_EXEC_ERROR(
-        "Compile the graph before inspecting its dependencies");
+    VULKGRAPH_EXEC_ERROR("Create the graph before inspecting its dependencies");
   }
 
   const auto consumer = std::find_if(

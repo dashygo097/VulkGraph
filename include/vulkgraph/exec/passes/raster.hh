@@ -10,6 +10,7 @@
 #include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/geometry/vertex_input.hh"
+#include "vulkgraph/scene/scene.hh"
 #include <functional>
 #include <memory>
 #include <optional>
@@ -17,10 +18,6 @@
 #include <tuple>
 #include <utility>
 #include <vector>
-
-namespace vulkgraph::scene {
-class Scene;
-}
 
 namespace vulkgraph::exec {
 
@@ -180,8 +177,8 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void create() override;
-  void destroy() noexcept override;
+  void onCreate() override;
+  void onDestroy() noexcept override;
   void record() override;
   void resize(VkExtent2D framebuffer) override;
 

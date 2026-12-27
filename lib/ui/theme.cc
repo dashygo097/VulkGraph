@@ -1,5 +1,6 @@
 #include "vulkgraph/ui/theme.hh"
 #include "vulkgraph/logger.hh"
+#include <cfloat>
 #include <cmath>
 #include <imgui.h>
 
@@ -57,7 +58,7 @@ constexpr Palette darkPalette{
     /*panel=*/rgb(0x212731),
     /*inset=*/rgb(0x171c24),
     /*chrome=*/rgb(0x191f28),
-    /*popup=*/rgb(0x27303c),
+    /*popup=*/rgb(0x27303c, 0.96f),
     /*control=*/rgb(0x2e3846),
     /*hover=*/rgb(0x3d4a5c),
     /*pressed=*/rgb(0x46586e),
@@ -70,7 +71,7 @@ constexpr Palette lightPalette{
     /*panel=*/rgb(0xbec7d3),
     /*inset=*/rgb(0xafbbca),
     /*chrome=*/rgb(0x9eacbe),
-    /*popup=*/rgb(0xc9d3df),
+    /*popup=*/rgb(0xc9d3df, 0.97f),
     /*control=*/rgb(0xa0afc1),
     /*hover=*/rgb(0x91a2b8),
     /*pressed=*/rgb(0x8296af),
@@ -98,6 +99,7 @@ void applyPalette(ImGuiStyle &style, const Palette &palette, bool dark) {
   colors[ImGuiCol_ButtonHovered] = palette.hover;
   colors[ImGuiCol_ButtonActive] = palette.pressed;
   colors[ImGuiCol_ScrollbarBg] = palette.inset;
+  colors[ImGuiCol_ScrollbarBg].w = 0.45f;
   colors[ImGuiCol_ScrollbarGrab] = palette.border;
   colors[ImGuiCol_ScrollbarGrabHovered] = palette.hover;
   colors[ImGuiCol_ScrollbarGrabActive] = palette.pressed;
@@ -129,7 +131,6 @@ auto ThemeDesc::isValid() const noexcept -> bool {
          (density == ThemeDensity::Compact ||
           density == ThemeDensity::Comfortable) &&
          std::isfinite(rounding) && rounding >= 0.0f && rounding <= 10.0f &&
-         std::isfinite(alpha) && alpha >= 0.35f && alpha <= 1.0f &&
          std::isfinite(scale) && scale >= 0.75f && scale <= 2.0f &&
          std::isfinite(textScale) && textScale >= Theme::minTextScale &&
          textScale <= Theme::maxTextScale;
@@ -140,7 +141,6 @@ auto ThemeSnapshot::isValid() const noexcept -> bool {
          (density == ThemeDensity::Compact ||
           density == ThemeDensity::Comfortable) &&
          std::isfinite(rounding) && rounding >= 0.0f && rounding <= 10.0f &&
-         std::isfinite(alpha) && alpha >= 0.35f && alpha <= 1.0f &&
          std::isfinite(scale) && scale >= 0.75f && scale <= 2.0f &&
          std::isfinite(textScale) && textScale >= Theme::minTextScale &&
          textScale <= Theme::maxTextScale;
@@ -153,7 +153,6 @@ void Theme::update(const ThemeDesc &desc) {
   accent_ = desc.accent;
   density_ = desc.density;
   rounding_ = desc.rounding;
-  alpha_ = desc.alpha;
   dark_ = desc.dark;
   scale_ = desc.scale;
   text_scale_ = desc.textScale;
@@ -167,7 +166,6 @@ void Theme::restore(const ThemeSnapshot &snapshot) {
   accent_ = snapshot.accent;
   density_ = snapshot.density;
   rounding_ = snapshot.rounding;
-  alpha_ = snapshot.alpha;
   dark_ = snapshot.dark;
   scale_ = snapshot.scale;
   text_scale_ = snapshot.textScale;
@@ -177,7 +175,6 @@ void Theme::restore(const ThemeSnapshot &snapshot) {
 auto Theme::snapshot() const noexcept -> ThemeSnapshot {
   return {.accent = accent_,
           .rounding = rounding_,
-          .alpha = alpha_,
           .dark = dark_,
           .density = density_,
           .scale = scale_,
@@ -301,7 +298,6 @@ void Theme::apply(ImGuiStyle &style, float dpiScale,
   colors[ImGuiCol_NavCursor] = accent;
 
   const float rounding = rounding_;
-  style.Alpha = alpha_;
   style.WindowRounding = rounding;
   style.ChildRounding = rounding;
   style.FrameRounding = rounding;
@@ -323,6 +319,7 @@ void Theme::apply(ImGuiStyle &style, float dpiScale,
   style.GrabMinSize = compact ? 10.0f : 12.0f;
   style.TabBarBorderSize = 0.0f;
   style.TabBarOverlineSize = 2.0f;
+  style.TabCloseButtonMinWidthUnselected = FLT_MAX;
   style.DockingSeparatorSize = unit;
   style.TabMinWidthBase = 8 * unit;
   style.TreeLinesFlags = ImGuiTreeNodeFlags_DrawLinesToNodes;

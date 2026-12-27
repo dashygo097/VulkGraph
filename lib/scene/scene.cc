@@ -1,6 +1,5 @@
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/scene/resource_tree.hh"
 #include <utility>
 
 namespace vulkgraph::scene {
@@ -9,54 +8,82 @@ Scene::Scene(const ResourceTree &resources) noexcept : resources_(resources) {}
 
 Scene::~Scene() = default;
 
-auto Scene::add(std::string_view prefab, NodeId parent) -> NodeId {
-  if (parent != 0 && !contains(parent)) {
-    VULKGRAPH_SCENE_ERROR("Cannot add a scene instance to parent {}", parent);
+auto Scene::add(std::string_view prefab, NodeId parent, std::string_view name)
+    -> NodeId {
+  const auto ancestor = nodes_.find(parent);
+  if (parent != 0 && ancestor == nodes_.end()) {
+    VULKGRAPH_SCENE_ERROR("Cannot add a scene node to parent {}", parent);
   }
   if (next_id_ == 0) {
-    VULKGRAPH_SCENE_ERROR("Scene instance IDs exhausted");
-  }
-
-  const auto &source = resources_.prefab(prefab);
-  if (!source.isValid()) {
-    VULKGRAPH_SCENE_ERROR("Invalid prefab '{}'", prefab);
-  }
-  const auto &mesh = resources_.mesh(source.mesh);
-  std::optional<std::reference_wrapper<const Material>> material;
-  if (!source.material.empty()) {
-    material = resources_.material(source.material);
+    VULKGRAPH_SCENE_ERROR("Scene node IDs exhausted");
   }
 
   const auto id = next_id_;
-  const auto slot = slots_.emplace(id, instances_.size()).first;
+  const auto parentNode = ancestor == nodes_.end()
+                              ? std::nullopt
+                              : std::optional{std::cref(ancestor->second)};
+  auto named = names_.end();
+  if (!name.empty()) {
+    const auto [entry, inserted] = names_.try_emplace(std::string(name), id);
+    if (!inserted) {
+      VULKGRAPH_SCENE_ERROR("Duplicate scene node name '{}'", name);
+    }
+    named = entry;
+  }
+
   try {
+    if (named != names_.end()) {
+      node_names_.try_emplace(id, named->first);
+    }
+    const auto entry = parents_.try_emplace(id, parent, parentNode).first;
     children_.emplace(parent, id);
-    instances_.push_back(
-        {id, parent, source.name, mesh, material, source.model, source.model});
+    nodes_.try_emplace(id, resources_, prefab, entry->second.second);
   } catch (...) {
     children_.erase({parent, id});
-    slots_.erase(slot);
+    parents_.erase(id);
+    if (named != names_.end()) {
+      node_names_.erase(id);
+      names_.erase(named);
+    }
     throw;
   }
   ++next_id_;
   return id;
 }
 
-void Scene::reparent(NodeId instance, NodeId parent) {
-  auto &child = instances_[slot(instance)];
+auto Scene::add(std::string_view prefab, std::string_view parent,
+                std::string_view name) -> NodeId {
+  return add(prefab, id(parent), name);
+}
+
+void Scene::reparent(NodeId id, NodeId parent) {
+  const auto previous = this->parent(id);
+  if (previous == parent) {
+    return;
+  }
   for (auto ancestor = parent; ancestor != 0;
        ancestor = this->parent(ancestor)) {
-    if (ancestor == instance) {
-      VULKGRAPH_SCENE_ERROR("Reparenting scene instance {} creates a cycle",
-                            instance);
+    if (ancestor == id) {
+      VULKGRAPH_SCENE_ERROR("Reparenting scene node {} creates a cycle", id);
     }
   }
-  const auto previous = child.parent;
-  if (previous != parent) {
-    children_.emplace(parent, instance);
-    children_.erase({previous, instance});
-    child.parent = parent;
-  }
+  const auto parentNode =
+      parent == 0 ? std::nullopt : std::optional{std::cref(node(parent))};
+  children_.emplace(parent, id);
+  children_.erase({previous, id});
+  parents_.find(id)->second = {parent, parentNode};
+}
+
+void Scene::reparent(NodeId nodeId, std::string_view parent) {
+  reparent(nodeId, id(parent));
+}
+
+void Scene::reparent(std::string_view name, NodeId parent) {
+  reparent(id(name), parent);
+}
+
+void Scene::reparent(std::string_view name, std::string_view parent) {
+  reparent(id(name), id(parent));
 }
 
 void Scene::remove(NodeId id) {
@@ -71,33 +98,59 @@ void Scene::remove(NodeId id) {
       removed.push_back(child->second);
     }
   }
-  for (auto instance : removed) {
-    const auto entry = slots_.find(instance);
-    const auto index = entry->second;
-    children_.erase({instances_[index].parent, instance});
-    if (index + 1 != instances_.size()) {
-      auto &last = instances_.back();
-      slots_.find(last.id)->second = index;
-      instances_[index] = std::move(last);
+  for (auto entry = removed.rbegin(); entry != removed.rend(); ++entry) {
+    const auto parent = parents_.find(*entry);
+    children_.erase({parent->second.first, *entry});
+    nodes_.erase(*entry);
+    parents_.erase(parent);
+    const auto name = node_names_.find(*entry);
+    if (name != node_names_.end()) {
+      const auto named = names_.find(name->second);
+      node_names_.erase(name);
+      names_.erase(named);
     }
-    instances_.pop_back();
-    slots_.erase(entry);
   }
 }
 
-void Scene::reset(NodeId id) {
-  auto &instance = instances_[slot(id)];
-  instance.model = instance.initialModel;
+void Scene::remove(std::string_view name) {
+  const auto found = names_.find(name);
+  if (found != names_.end()) {
+    remove(found->second);
+  }
 }
 
 auto Scene::contains(NodeId id) const -> bool {
-  return slots_.find(id) != slots_.end();
+  return nodes_.find(id) != nodes_.end();
+}
+
+auto Scene::contains(std::string_view name) const -> bool {
+  return names_.find(name) != names_.end();
+}
+
+auto Scene::node(NodeId id) -> SceneNode & {
+  return const_cast<SceneNode &>(std::as_const(*this).node(id));
+}
+
+auto Scene::node(NodeId id) const -> const SceneNode & {
+  const auto found = nodes_.find(id);
+  if (found == nodes_.end()) {
+    VULKGRAPH_SCENE_ERROR("Unknown scene node {}", id);
+  }
+  return found->second;
+}
+
+auto Scene::node(std::string_view name) -> SceneNode & {
+  return node(id(name));
+}
+
+auto Scene::node(std::string_view name) const -> const SceneNode & {
+  return node(id(name));
 }
 
 auto Scene::instances() const -> std::vector<NodeId> {
   std::vector<NodeId> result;
-  result.reserve(instances_.size());
-  for (const auto &entry : slots_) {
+  result.reserve(nodes_.size());
+  for (const auto &entry : nodes_) {
     result.push_back(entry.first);
   }
   return result;
@@ -112,45 +165,26 @@ auto Scene::children(NodeId parent) const -> std::vector<NodeId> {
   return result;
 }
 
+auto Scene::children(std::string_view parent) const -> std::vector<NodeId> {
+  return children(id(parent));
+}
+
 auto Scene::parent(NodeId id) const -> NodeId {
-  return instances_[slot(id)].parent;
-}
-
-auto Scene::name(NodeId id) const -> const std::string & {
-  return instances_[slot(id)].name;
-}
-
-auto Scene::mesh(NodeId id) const -> const Mesh & {
-  return instances_[slot(id)].mesh.get();
-}
-
-auto Scene::material(NodeId id) const
-    -> std::optional<std::reference_wrapper<const Material>> {
-  return instances_[slot(id)].material;
-}
-
-void Scene::localModel(NodeId id, const glm::mat4 &value) {
-  instances_[slot(id)].model = value;
-}
-
-auto Scene::localModel(NodeId id) const -> const glm::mat4 & {
-  return instances_[slot(id)].model;
-}
-
-auto Scene::model(NodeId id) const -> glm::mat4 {
-  glm::mat4 world{1.0f};
-  while (id != 0) {
-    const auto &instance = instances_[slot(id)];
-    world = instance.model * world;
-    id = instance.parent;
+  const auto found = parents_.find(id);
+  if (found == parents_.end()) {
+    VULKGRAPH_SCENE_ERROR("Unknown scene node {}", id);
   }
-  return world;
+  return found->second.first;
 }
 
-auto Scene::slot(NodeId id) const -> size_t {
-  const auto found = slots_.find(id);
-  if (found == slots_.end()) {
-    VULKGRAPH_SCENE_ERROR("Unknown scene instance {}", id);
+auto Scene::parent(std::string_view name) const -> NodeId {
+  return parent(id(name));
+}
+
+auto Scene::id(std::string_view name) const -> NodeId {
+  const auto found = names_.find(name);
+  if (found == names_.end()) {
+    VULKGRAPH_SCENE_ERROR("Unknown scene node name '{}'", name);
   }
   return found->second;
 }

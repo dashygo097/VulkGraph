@@ -42,7 +42,7 @@ void OverlayPass::update(const OverlayPassDesc &desc) {
   desc_ = desc;
 }
 
-void OverlayPass::create() {
+void OverlayPass::onCreate() {
   validate(desc_);
 
   if (!descriptor_pool_.valid() && !desc_.descriptorLayouts.empty()) {
@@ -74,7 +74,7 @@ void OverlayPass::create() {
   }
 }
 
-void OverlayPass::destroy() noexcept {
+void OverlayPass::onDestroy() noexcept {
   line_indices_.reset();
   pipeline_.destroy();
   for (auto &sets : descriptor_sets_) {

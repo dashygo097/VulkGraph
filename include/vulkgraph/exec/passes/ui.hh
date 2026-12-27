@@ -9,7 +9,6 @@
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/targets/swapchain.hh"
 #include <string>
-#include <vector>
 
 namespace vulkgraph::ui {
 class UI;
@@ -29,7 +28,6 @@ public:
   ~UiPass() override;
 
   void update(const UiPassDesc &desc);
-  void prepare();
 
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
@@ -37,8 +35,8 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void create() override;
-  void destroy() noexcept override;
+  void onCreate() override;
+  void onDestroy() noexcept override;
   void record() override;
   void resize(VkExtent2D framebuffer) override;
 
@@ -51,7 +49,6 @@ private:
   pipe::SwapchainTarget target_;
   pipe::DescriptorPool descriptor_pool_;
   UiPassDesc desc_{};
-  bool created_{false};
 };
 
 } // namespace vulkgraph::exec

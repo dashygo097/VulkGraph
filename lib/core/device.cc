@@ -123,14 +123,18 @@ void Device::pickPhysicalDevice(const DeviceDesc &desc) {
     resolveQueueFamilies(device);
 
     VULKGRAPH_CORE_TRACE("  -- Queue Families: {}", queue_families_.size());
-    VULKGRAPH_CORE_TRACE("  -- Graphics: {}",
-                         supportsGraphics() ? "supported" : "unsupported");
-    VULKGRAPH_CORE_TRACE("  -- Present: {}",
-                         supportsPresent() ? "supported" : "unsupported");
-    VULKGRAPH_CORE_TRACE("  -- Compute: {}",
-                         supportsCompute() ? "supported" : "unsupported");
-    VULKGRAPH_CORE_TRACE("  -- Transfer: {}",
-                         supportsTransfer() ? "supported" : "unsupported");
+    VULKGRAPH_CORE_TRACE("  -- Graphics: {}({})",
+                         enableGraphics() ? "enabled" : "disabled",
+                         supportGraphics() ? "supported" : "unsupported");
+    VULKGRAPH_CORE_TRACE("  -- Present:  {}{}",
+                         enablePresent() ? "enabled" : "disabled",
+                         ignorePresent() ? "(ignored)" : "(supported)");
+    VULKGRAPH_CORE_TRACE("  -- Compute:  {}({})",
+                         enableCompute() ? "enabled" : "disabled",
+                         supportCompute() ? "supported" : "unsupported");
+    VULKGRAPH_CORE_TRACE("  -- Transfer: {}({})",
+                         enableTransfer() ? "enabled" : "disabled",
+                         supportTransfer() ? "supported" : "unsupported");
 
     if (!resolveExtensions(desc, apiVersion)) {
       continue;
@@ -162,7 +166,7 @@ void Device::pickPhysicalDevice(const DeviceDesc &desc) {
 
   if (vk_physical_device_ == VK_NULL_HANDLE) {
     VULKGRAPH_CORE_ERROR(
-        "No suitable device supports Vulkan 1.2 or later, dynamic "
+        "No suitable device enable Vulkan 1.2 or later, dynamic "
         "rendering, and the required extensions");
   }
 }
@@ -171,16 +175,16 @@ void Device::createLogicalDevice() {
   std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
   std::set<uint32_t> uniqueQueueFamilies{};
 
-  if (supportsGraphics()) {
+  if (enableGraphics()) {
     uniqueQueueFamilies.insert(graphics_family_);
   }
-  if (supportsPresent()) {
+  if (enablePresent()) {
     uniqueQueueFamilies.insert(present_family_);
   }
-  if (supportsCompute()) {
+  if (enableCompute()) {
     uniqueQueueFamilies.insert(compute_family_);
   }
-  if (supportsTransfer()) {
+  if (enableTransfer()) {
     uniqueQueueFamilies.insert(transfer_family_);
   }
 
@@ -255,21 +259,21 @@ void Device::createLogicalDevice() {
                        coreRendering ? "Vulkan 1.3+ core"
                                      : "VK_KHR_dynamic_rendering");
 
-  if (supportsGraphics()) {
+  if (enableGraphics()) {
     vkGetDeviceQueue(vk_logical_device_, graphics_family_, 0,
                      &vk_graphics_queue_);
   }
-  if (supportsPresent()) {
+  if (enablePresent()) {
     vkGetDeviceQueue(vk_logical_device_, present_family_, 0,
                      &vk_present_queue_);
   }
 
-  if (supportsCompute()) {
+  if (enableCompute()) {
     vkGetDeviceQueue(vk_logical_device_, compute_family_, 0,
                      &vk_compute_queue_);
   }
 
-  if (supportsTransfer()) {
+  if (enableTransfer()) {
     vkGetDeviceQueue(vk_logical_device_, transfer_family_, 0,
                      &vk_transfer_queue_);
   }
@@ -312,7 +316,7 @@ auto Device::resolveExtensions(const DeviceDesc &desc, uint32_t apiVersion)
     enabled_extensions_.push_back(portabilityExtension);
   }
 
-  if (supportsPresent()) {
+  if (enablePresent()) {
     const std::string extension{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     if (!hasExtension(extension)) {
       VULKGRAPH_CORE_DEBUG("Required device extension is not available: {}",
@@ -362,36 +366,53 @@ void Device::resolveQueueFamilies(VkPhysicalDevice device) {
       continue;
     }
 
+    // graphics
+    if (queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+      support_graphics_ = true;
+    }
+
     if ((queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
-        (!supportsGraphics() ||
+        (!enableGraphics() ||
          ((queueFamily.queueFlags & VK_QUEUE_COMPUTE_BIT) &&
           !(queue_families_[graphics_family_].queueFlags &
             VK_QUEUE_COMPUTE_BIT)))) {
       graphics_family_ = i;
     }
 
+    // present
     if (surface_.has_value()) {
       VkBool32 presentSupport = false;
       vkGetPhysicalDeviceSurfaceSupportKHR(device, i, surface_->get().surface(),
                                            &presentSupport);
-      if (presentSupport && !supportsPresent()) {
+      ignore_present_ = !presentSupport;
+      if (presentSupport && !enablePresent()) {
         present_family_ = i;
       }
+    }
+
+    // compute
+    if (queueFamily.queueFlags & VK_QUEUE_COMPUTE_BIT) {
+      support_compute_ = true;
     }
 
     if (queueFamily.queueFlags & VK_QUEUE_COMPUTE_BIT) {
       const bool dedicatedCompute =
           (queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0;
-      if (!supportsCompute() || dedicatedCompute) {
+      if (!enableCompute() || dedicatedCompute) {
         compute_family_ = i;
       }
+    }
+
+    // transfer
+    if (queueFamily.queueFlags & VK_QUEUE_TRANSFER_BIT) {
+      support_transfer_ = true;
     }
 
     if (queueFamily.queueFlags & VK_QUEUE_TRANSFER_BIT) {
       const bool dedicatedTransfer =
           (queueFamily.queueFlags &
            (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == 0;
-      if (!supportsTransfer() || dedicatedTransfer) {
+      if (!enableTransfer() || dedicatedTransfer) {
         transfer_family_ = i;
       }
     }

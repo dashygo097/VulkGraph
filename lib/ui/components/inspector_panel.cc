@@ -141,12 +141,13 @@ void InspectorPanel::renderResource() {
     if (!beginPropertyTable("##instance_transform")) {
       return;
     }
-    auto matrix = scene_.localModel(id);
+    auto &node = scene_.node(id);
+    auto matrix = node.transform();
     glm::vec3 position{matrix[3]};
     propertyRow("Position");
     if (ImGui::DragFloat3("##position", glm::value_ptr(position), 0.01f)) {
       matrix[3] = glm::vec4{position, matrix[3].w};
-      scene_.localModel(id, matrix);
+      node.transform(matrix);
     }
     const auto determinant = glm::determinant(glm::mat3{matrix});
     const bool invertible = std::isfinite(determinant) && determinant != 0.0f;
@@ -165,7 +166,7 @@ void InspectorPanel::renderResource() {
         ImGuizmo::RecomposeMatrixFromComponents(
             glm::value_ptr(position), glm::value_ptr(rotation),
             glm::value_ptr(scale), glm::value_ptr(matrix));
-        scene_.localModel(id, matrix);
+        node.transform(matrix);
       }
     }
     ImGui::EndTable();
@@ -173,7 +174,7 @@ void InspectorPanel::renderResource() {
       panelMessage("Rotation and scale require an invertible model basis.");
     }
     if (ImGui::Button("Reset transform")) {
-      scene_.reset(id);
+      node.reset();
     }
     return;
   }
@@ -413,11 +414,11 @@ void InspectorPanel::renderSelectedPass() {
             !ImGui::BeginTabItem(depth ? "Depth" : "Color")) {
           continue;
         }
-        const float displayAspect = viewport_.displayAspect();
-        const float ratio =
-            displayAspect > 0.0f
-                ? displayAspect
-                : static_cast<float>(extent.width) / extent.height;
+        const auto attachmentExtent = attachment.extent();
+        const float ratio = viewport_aspect_ > 0.0f
+                                ? viewport_aspect_
+                                : static_cast<float>(attachmentExtent.width) /
+                                      attachmentExtent.height;
         const float width = ImGui::GetContentRegionAvail().x;
         const float height =
             std::min(width / ratio, ImGui::GetFontSize() * 11.0f);
@@ -430,9 +431,7 @@ void InspectorPanel::renderSelectedPass() {
                                      ImGuiButtonFlags_EnableNav)) {
             viewport_.show(pass.name(), aspect);
             viewport_.openRef() = true;
-            if (!viewport_.inputItemId()) {
-              ImGui::SetWindowFocus(viewport_.name().c_str());
-            }
+            ImGui::SetWindowFocus(viewport_.name().c_str());
           }
           texture_preview_->get().draw(attachment, position, size,
                                        viewport_.flipY());

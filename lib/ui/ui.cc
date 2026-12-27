@@ -138,6 +138,7 @@ void UI::create() {
 
     inspector_panel_ = std::make_unique<InspectorPanel>(
         device_, scene_, resources_, fs_, selection_, *viewport_panel_);
+    inspector_panel_->viewportAspect(window_.ratio());
     graph_panel_ = std::make_unique<ExecGraphPanel>(selection_, onSelect);
     filesystem_panel_ = std::make_unique<FileSystemPanel>(fs_);
     camera_panel_ = std::make_unique<CameraPanel>(camera_, viewport_);
@@ -385,60 +386,13 @@ void UI::addPanel(std::unique_ptr<UiComponent> panel) {
   }
 }
 
-void UI::prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer,
-                 VkDescriptorSet viewportTexture) {
-  if (frameIndex >= frames_in_flight_) {
+void UI::prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture) {
+  if (frame_started_ || color_format_ == VK_FORMAT_UNDEFINED ||
+      frameIndex >= frames_in_flight_) {
     VULKGRAPH_UI_ERROR("UI prepared with invalid state or frame index {}",
                        frameIndex);
   }
-  if (frame_started_) {
-    return;
-  }
-  beginFrame();
-  fps_panel_->sampleFrame();
-  shader_editor_->update();
-  preview_->prepare(frameIndex, commandBuffer);
-  inspector_panel_->frame(frameIndex);
-  viewport_panel_->prepare(frameIndex, viewportTexture, *preview_,
-                           viewport_input_blocked_);
-  viewport_ = {};
-  viewport_focused_ = false;
-  viewport_hovered_ = false;
-
-  switch (layout_mode_) {
-  case LayoutMode::FullScreen:
-    if (dockspace_id_ != 0) {
-      ImGui::DockSpace(dockspace_id_, ImVec2(0.0f, 0.0f),
-                       ImGuiDockNodeFlags_KeepAliveOnly);
-    }
-    renderFullScreen();
-    break;
-  case LayoutMode::Standard:
-    renderStatusBar();
-    renderDockspace();
-    renderWorkspacePanels();
-    break;
-  }
-}
-
-void UI::profile(uint64_t frame, exec::ProfileReport report) {
-  fps_panel_->report(frame, std::move(report));
-}
-
-void UI::viewportAspect(float ratio) noexcept {
-  if (viewport_panel_) {
-    viewport_panel_->aspect(ratio);
-  }
-}
-
-void UI::beginFrame() {
-  if (color_format_ == VK_FORMAT_UNDEFINED) {
-    VULKGRAPH_UI_ERROR("UI frame started without a presentation target");
-  }
   ImGui::SetCurrentContext(context_.get());
-  if (frame_started_) {
-    return;
-  }
 
   ImGui_ImplVulkan_NewFrame();
 #ifdef VULKGRAPH_WINDOW_BACKEND_SDL3
@@ -464,11 +418,61 @@ void UI::beginFrame() {
 
   renderMainMenu();
   viewport_input_blocked_ = hadPopup || layout_mode_ != previousLayout;
+
+  fps_panel_->sampleFrame();
+  shader_editor_->update();
+  preview_->beginFrame(frameIndex);
+  inspector_panel_->frame(frameIndex);
+  viewport_panel_->prepare(frameIndex, viewportTexture, *preview_,
+                           viewport_input_blocked_);
+  viewport_ = {};
+  viewport_focused_ = false;
+  viewport_hovered_ = false;
+
+  switch (layout_mode_) {
+  case LayoutMode::FullScreen:
+    if (dockspace_id_ != 0) {
+      ImGui::DockSpace(dockspace_id_, ImVec2(0.0f, 0.0f),
+                       ImGuiDockNodeFlags_KeepAliveOnly);
+    }
+    renderFullScreen();
+    inspector_panel_->viewportAspect(viewportAspect());
+    break;
+  case LayoutMode::Standard:
+    renderStatusBar();
+    renderDockspace();
+    renderWorkspacePanels();
+    break;
+  }
+}
+void UI::profile(uint64_t frame, exec::ProfileReport report) {
+  fps_panel_->report(frame, std::move(report));
+}
+
+void UI::viewportAspect(float ratio) noexcept {
+  if (viewport_panel_) {
+    viewport_panel_->aspect(ratio);
+  }
+  if (inspector_panel_) {
+    inspector_panel_->viewportAspect(ratio);
+  }
+}
+
+auto UI::viewportAspect() const noexcept -> float {
+  return viewport_.height > 0.0f ? viewport_.width / viewport_.height : 0.0f;
+}
+
+void UI::recordReadback(VkCommandBuffer commandBuffer) {
+  if (!frame_started_) {
+    VULKGRAPH_UI_ERROR("Prepare the UI before recording its frame");
+  }
+  preview_->record(commandBuffer);
 }
 
 auto UI::viewportAcceptsInput() const -> bool {
   if (!frame_started_ || viewport_input_blocked_ ||
-      viewport_panel_->capturesInput()) {
+      viewport_panel_->capturesInput() ||
+      (!viewport_hovered_ && input_.scrollOffset().y != 0.0)) {
     return false;
   }
   ImGui::SetCurrentContext(context_.get());
@@ -490,7 +494,8 @@ auto UI::viewportAcceptsInput() const -> bool {
 
   const bool viewportOwnsDrag =
       imgui.ActiveId == inputId && imgui.ActiveIdWindow == window;
-  if (imgui.ActiveId != 0 && !viewportOwnsDrag) {
+  if ((imgui.ActiveId != 0 || ImGui::IsMouseDown(ImGuiMouseButton_Left)) &&
+      !viewportOwnsDrag) {
     return false;
   }
 
@@ -659,7 +664,7 @@ void UI::renderMainMenu() {
       ImGui::CalcTextSize("vulkgraphFileViewPanelsAppearance").x +
       10.0f * style.ItemSpacing.x + 2.0f * style.WindowPadding.x;
   if (ImGui::GetContentRegionAvail().x >= menuWidth) {
-    ImGui::TextUnformatted("vulkgraph");
+    ImGui::TextColored(style.Colors[ImGuiCol_TextLink], "vulkgraph");
     ImGui::SameLine(0.0f, style.WindowPadding.x);
   }
 
@@ -820,6 +825,9 @@ void UI::renderWorkspacePanels() {
         }
       }
       panel.renderWindow();
+      if (&panel == viewport_panel_.get()) {
+        inspector_panel_->viewportAspect(viewportAspect());
+      }
     }
   }
 
@@ -949,8 +957,6 @@ void UI::renderThemeControls() {
   changed |= ImGui::IsItemDeactivatedAfterEdit();
   changed |= ImGui::SliderFloat("Rounding", &theme.rounding, 0.0f, 10.0f,
                                 "%.1f", clamp);
-  changed |=
-      ImGui::SliderFloat("Opacity", &theme.alpha, 0.35f, 1.0f, "%.2f", clamp);
 
   ImGui::PopItemWidth();
   changed |= ImGui::Checkbox("Control borders", &theme.controlBorders);

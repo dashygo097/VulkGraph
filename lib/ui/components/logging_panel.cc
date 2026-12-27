@@ -2,7 +2,6 @@
 #include "panel_text.hh"
 #include "vulkgraph/logger.hh"
 #include <algorithm>
-#include <array>
 
 namespace vulkgraph::ui {
 
@@ -16,17 +15,15 @@ void LoggingPanel::applyTheme(const Theme &theme, ThemeColorSpace target) {
 }
 
 void LoggingPanel::render() {
-  constexpr std::array levels{"Trace and up", "Debug and up",
-                              "Info and up",  "Warnings and up",
-                              "Error and up", "Critical only"};
   auto &sink = vulkgraph::Logger::getUiSink();
   const float panelWidth = ImGui::GetContentRegionAvail().x;
   const float fontSize = ImGui::GetFontSize();
 
   ImGui::SetNextItemWidth(fontSize * 10.5f);
   const bool levelChanged =
-      ImGui::Combo("##log_level", &minimum_level_, levels.data(),
-                   static_cast<int>(levels.size()));
+      panelCombo("##log_level", minimum_level_,
+                 {"Trace and up", "Debug and up", "Info and up",
+                  "Warnings and up", "Error and up", "Critical only"});
   if (panelWidth >= fontSize * 17.0f) {
     ImGui::SameLine();
   }

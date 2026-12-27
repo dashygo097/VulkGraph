@@ -80,6 +80,7 @@ void Camera::track() {
   if (!created_) {
     VULKGRAPH_SCENE_ERROR("Camera tracked before create");
   }
+
   if (state_.locked) {
     return;
   }

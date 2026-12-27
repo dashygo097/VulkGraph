@@ -108,9 +108,15 @@ void ViewportPanel::render() {
   const float available = ImGui::GetContentRegionAvail().x;
   const float viewWidth =
       ImGui::CalcTextSize("View").x + style.FramePadding.x * 2.0f;
+  const float height = ImGui::GetFrameHeight();
+  const float toolsWidth = height * 3.0f;
   const float inlineWidth = available - viewWidth - style.ItemSpacing.x;
-  const bool inlineView = inlineWidth >= ImGui::GetFrameHeight() * 2.0f;
-  const float outputWidth = inlineView ? inlineWidth : available;
+  const bool inlineView = inlineWidth >= height * 2.0f;
+  const bool inlineTools =
+      inlineWidth - toolsWidth - style.ItemSpacing.x >= height * 2.0f;
+  const float outputWidth = inlineTools
+                                ? inlineWidth - toolsWidth - style.ItemSpacing.x
+                                : (inlineView ? inlineWidth : available);
   const auto output =
       output_.empty()
           ? "Final"
@@ -121,7 +127,7 @@ void ViewportPanel::render() {
   if (ImGui::BeginCombo("##viewport_output", output.c_str(),
                         ImGuiComboFlags_HeightLarge)) {
     const bool final = output_.empty();
-    if (ImGui::Selectable("Final", final)) {
+    if (panelSelectable("Final", final)) {
       output_.clear();
       aspect_ = VK_IMAGE_ASPECT_COLOR_BIT;
     }
@@ -137,7 +143,7 @@ void ViewportPanel::render() {
       const auto label =
           name +
           (channel == VK_IMAGE_ASPECT_DEPTH_BIT ? " / Depth" : " / Color");
-      if (ImGui::Selectable(label.c_str(), selected)) {
+      if (panelSelectable(label.c_str(), selected)) {
         output_ = name;
         aspect_ = channel;
       }
@@ -159,8 +165,7 @@ void ViewportPanel::render() {
     ImGui::OpenPopup("##view_options");
   }
   if (ImGui::BeginPopup("##view_options")) {
-    const auto fullscreen = std::string(icons::maximize) + "  Fullscreen";
-    if (ImGui::MenuItem(fullscreen.c_str(), "F11")) {
+    if (ImGui::MenuItem("Fullscreen", "F11")) {
       fullscreen_requested_ = true;
     }
     if (!overlays_.empty()) {
@@ -185,6 +190,72 @@ void ViewportPanel::render() {
     }
     ImGui::EndPopup();
   }
+  if (inlineTools) {
+    ImGui::SameLine();
+  }
+  const float toolWidth = std::clamp(ImGui::GetContentRegionAvail().x / 3.0f,
+                                     ImGui::GetFontSize(), height);
+  const ImVec2 buttonSize{toolWidth, height};
+  const auto toolbarMin = ImGui::GetCursorScreenPos();
+  const ImVec2 toolbarMax{toolbarMin.x + toolWidth * 3.0f,
+                          toolbarMin.y + height};
+  auto &draw = *ImGui::GetWindowDrawList();
+  const float inset = style.ItemInnerSpacing.y * 0.5f;
+  draw.AddRectFilled(toolbarMin, toolbarMax,
+                     ImGui::GetColorU32(ImGuiCol_FrameBg, 0.85f),
+                     style.FrameRounding);
+  draw.AddRect(toolbarMin, toolbarMax,
+               ImGui::GetColorU32(ImGuiCol_Border, 0.65f), style.FrameRounding);
+
+  const bool editable = output_.empty() &&
+                        selection_.type == SelectionType::Node &&
+                        scene_.contains(selection_.instance);
+  ImGui::BeginGroup();
+  ImGui::BeginDisabled(!editable || transform_node_ != 0);
+  const auto tool = [this, &draw, buttonSize, inset,
+                     &style](const char *icon, const char *label,
+                             ImGuizmo::OPERATION mode) -> void {
+    if (ImGui::InvisibleButton(label, buttonSize, ImGuiButtonFlags_EnableNav)) {
+      transform_operation_ = mode;
+    }
+    if (!ImGui::IsItemVisible()) {
+      return;
+    }
+
+    const bool selected = transform_operation_ == mode;
+    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    if (selected || hovered) {
+      const auto fill = selected ? ImGuiCol_Header : ImGuiCol_HeaderHovered;
+      draw.AddRectFilled({min.x + inset, min.y + inset},
+                         {max.x - inset, max.y - inset},
+                         ImGui::GetColorU32(fill), style.FrameRounding);
+    }
+
+    unsigned int codepoint = 0;
+    ImTextCharFromUtf8(&codepoint, icon, nullptr);
+    const auto &glyph =
+        *ImGui::GetFontBaked()->FindGlyph(static_cast<ImWchar>(codepoint));
+    const ImVec2 position{
+        std::round((min.x + max.x - glyph.X0 - glyph.X1) * 0.5f),
+        std::round((min.y + max.y - glyph.Y0 - glyph.Y1) * 0.5f)};
+    const auto color = selected
+                           ? ImGuiCol_TextLink
+                           : (hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    draw.AddText(position, ImGui::GetColorU32(color), icon);
+    ImGui::SetItemTooltip("%s", label);
+  };
+  tool(icons::move, "Move", ImGuizmo::TRANSLATE);
+  ImGui::SameLine(0.0f, 0.0f);
+  tool(icons::rotate, "Rotate", ImGuizmo::ROTATE);
+  ImGui::SameLine(0.0f, 0.0f);
+  tool(icons::scale, "Scale", ImGuizmo::SCALE);
+  ImGui::EndDisabled();
+  ImGui::EndGroup();
+  transform_controls_hovered_ =
+      ImGui::IsWindowHovered() &&
+      ImGui::IsMouseHoveringRect(toolbarMin, toolbarMax);
   drawOutput();
 }
 
@@ -210,21 +281,16 @@ void ViewportPanel::drawOutput() {
   }
   const ImVec2 position{origin.x + (available.x - size.x) * 0.5f,
                         origin.y + (available.y - size.y) * 0.5f};
-  auto &draw = *ImGui::GetWindowDrawList();
-  if (canvas_aspect_ > 0.0f) {
-    draw.AddRectFilled(origin, {origin.x + available.x, origin.y + available.y},
-                       ImGui::GetColorU32(ImGuiCol_ChildBg));
-    ImGui::SetCursorScreenPos(position);
-  }
   const ImVec2 end{position.x + size.x, position.y + size.y};
+  viewport_ = {position.x, position.y, size.x, size.y, 0.0f, 1.0f};
+  auto &draw = *ImGui::GetWindowDrawList();
+  draw.AddRectFilled(origin, {origin.x + available.x, origin.y + available.y},
+                     ImGui::GetColorU32(ImGuiCol_ChildBg));
   const auto selected =
       std::find_if(outputs_.begin(), outputs_.end(), [this](const auto &entry) {
         return entry.first.get().name() == output_ && entry.second == aspect_;
       });
-  if (selected == outputs_.end() || !preview_) {
-    draw.AddImage(reinterpret_cast<ImTextureID>(texture_), position, end,
-                  {0.0f, flip_y_ ? 1.0f : 0.0f}, {1.0f, flip_y_ ? 0.0f : 1.0f});
-  } else {
+  if (selected != outputs_.end() && preview_) {
     const auto &target = selected->first.get()
                              .capability<exec::RenderTargetCapability>()
                              ->get()
@@ -233,19 +299,26 @@ void ViewportPanel::drawOutput() {
                                  ? target.depthStencil()
                                  : target.color();
     preview_->get().draw(attachment, position, size, flip_y_, depth_range_);
+    if (transform_node_ != 0) {
+      cancelTransform();
+      blocked_until_release_ = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    }
+  } else {
+    draw.AddImage(reinterpret_cast<ImTextureID>(texture_), position, end,
+                  {0.0f, flip_y_ ? 1.0f : 0.0f}, {1.0f, flip_y_ ? 0.0f : 1.0f});
+    drawTransform(draw, position, size);
   }
 
-  drawTransform(draw, position, size);
-
   const auto inputId = ImGui::GetID("##viewport_input");
-  ImGui::ItemSize(size);
+  ImGui::ItemSize(available);
   if (ImGui::ItemAdd(ImRect(position, end), inputId, nullptr,
                      ImGuiItemFlags_NoNav)) {
     input_item_id_ = inputId;
     if (ImGui::GetActiveID() == inputId) {
       transform_controls_hovered_ = false;
     }
-    hovered_ = ImGui::IsItemHovered() && !transform_controls_hovered_;
+    hovered_ = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride) &&
+               !transform_controls_hovered_ && transform_node_ == 0;
     if (!input_blocked_ && !blocked_until_release_ &&
         (hovered_ || transform_node_ != 0) && !ImGui::IsAnyItemActive() &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
@@ -256,10 +329,7 @@ void ViewportPanel::drawOutput() {
     }
   }
 
-  viewport_ = {position.x, position.y, size.x, size.y, 0.0f, 1.0f};
   focused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-
-  displayed_aspect_ = size.x / size.y;
 }
 
 void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
@@ -279,8 +349,10 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   }
 
   const auto parent = scene_.parent(id);
-  const auto parentModel = parent == 0 ? glm::mat4{1.0f} : scene_.model(parent);
-  auto model = parentModel * scene_.localModel(id);
+  const auto parentModel =
+      parent == 0 ? glm::mat4{1.0f} : scene_.node(parent).worldTransform();
+  auto &node = scene_.node(id);
+  auto model = parentModel * node.transform();
   const glm::vec3 pivot(model[3]);
   const auto view = camera_.view();
   const bool orthographic =
@@ -324,29 +396,15 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   }
 
   const ImVec2 end{position.x + size.x, position.y + size.y};
-  const auto padding = ImGui::GetStyle().FramePadding;
-  ImGui::PushClipRect(position, end, true);
-  ImGui::SetCursorScreenPos({position.x + padding.x, position.y + padding.y});
-  ImGui::BeginGroup();
-  ImGui::RadioButton(icons::move, &transform_operation_, ImGuizmo::TRANSLATE);
-  ImGui::SetItemTooltip("Move");
-  ImGui::SameLine();
-  ImGui::RadioButton(icons::rotate, &transform_operation_, ImGuizmo::ROTATE);
-  ImGui::SetItemTooltip("Rotate");
-  ImGui::SameLine();
-  ImGui::RadioButton(icons::scale, &transform_operation_, ImGuizmo::SCALE);
-  ImGui::SetItemTooltip("Scale");
-  ImGui::EndGroup();
-  transform_controls_hovered_ = ImGui::IsItemHovered();
-  ImGui::SetCursorScreenPos(position);
-  ImGui::PopClipRect();
-
+  const bool canStart = ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() &&
+                        ImGui::IsMouseHoveringRect(position, end);
   ImGuizmo::PushID(this);
   ImGuizmo::SetDrawlist(&draw);
   ImGuizmo::SetRect(position.x, position.y, size.x, size.y);
   ImGuizmo::SetOrthographic(orthographic);
-  ImGuizmo::Enable(dragging || (!transform_controls_hovered_ &&
-                                ImGui::IsMouseHoveringRect(position, end)));
+  ImGuizmo::SetGizmoSizeClipSpace(
+      std::min(0.25f, ImGui::GetFontSize() * 8.0f / std::max(size.x, size.y)));
+  ImGuizmo::Enable(dragging || canStart);
   const bool changed =
       ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
                            operation, ImGuizmo::WORLD, glm::value_ptr(model));
@@ -380,7 +438,7 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
     const auto basis = glm::determinant(glm::mat3{local});
     if (std::isfinite(translation.x) && std::isfinite(translation.y) &&
         std::isfinite(translation.z) && std::isfinite(basis) && basis != 0.0f) {
-      scene_.localModel(id, local);
+      node.transform(local);
     }
   }
 }

@@ -8,6 +8,21 @@
 namespace vulkgraph::core {
 namespace {
 
+auto presentModeString(VkPresentModeKHR mode) -> const char * {
+  switch (mode) {
+  case VK_PRESENT_MODE_IMMEDIATE_KHR:
+    return "immediate";
+  case VK_PRESENT_MODE_MAILBOX_KHR:
+    return "mailbox";
+  case VK_PRESENT_MODE_FIFO_KHR:
+    return "fifo";
+  case VK_PRESENT_MODE_FIFO_RELAXED_KHR:
+    return "fifo-relaxed";
+  default:
+    return "unknown";
+  }
+}
+
 auto chooseSwapSurfaceFormat(
     const std::vector<VkSurfaceFormatKHR> &availableFormats)
     -> VkSurfaceFormatKHR {
@@ -257,7 +272,7 @@ void Swapchain::create(VkExtent2D requestedExtent) {
       "Swapchain created: extent={}x{}, images={}, format={}, presentMode={}",
       extent_.width, extent_.height, images_.size(),
       static_cast<int>(surface_format_.format),
-      static_cast<int>(present_mode_));
+      presentModeString(present_mode_));
 }
 
 void Swapchain::destroy() {

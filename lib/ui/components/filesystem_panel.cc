@@ -16,13 +16,12 @@ auto FileSystemPanel::read(std::string_view directory,
                            std::error_code &error) const -> Entries {
   using Type = std::filesystem::file_type;
   auto entries = fs_.list(directory, error);
-  std::sort(entries.begin(), entries.end(),
-            [](const auto &left, const auto &right) {
-              const bool leftFolder = left.type == Type::directory;
-              const bool rightFolder = right.type == Type::directory;
-              return leftFolder == rightFolder ? left.name < right.name
-                                              : leftFolder;
-            });
+  std::sort(
+      entries.begin(), entries.end(), [](const auto &left, const auto &right) {
+        const bool leftFolder = left.type == Type::directory;
+        const bool rightFolder = right.type == Type::directory;
+        return leftFolder == rightFolder ? left.name < right.name : leftFolder;
+      });
   return entries;
 }
 
@@ -71,8 +70,16 @@ void FileSystemPanel::navigate(int root,
 }
 
 void FileSystemPanel::navigation() {
+  const auto &style = ImGui::GetStyle();
+  const float height = ImGui::GetFrameHeight();
+  const float spacing = style.ItemInnerSpacing.x;
+  const float width =
+      std::clamp((ImGui::GetContentRegionAvail().x - spacing * 4.0f) / 5.0f,
+                 ImGui::GetFontSize(), height);
+  const ImVec2 buttonSize{width, height};
+
   ImGui::BeginDisabled(history_index_ == 0);
-  if (ImGui::Button(icons::back)) {
+  if (ImGui::Button(icons::back, buttonSize)) {
     const auto &[root, directory] = history_[history_index_ - 1];
     if (open(root, directory)) {
       --history_index_;
@@ -80,9 +87,9 @@ void FileSystemPanel::navigation() {
   }
   ImGui::SetItemTooltip("Back");
   ImGui::EndDisabled();
-  ImGui::SameLine();
+  ImGui::SameLine(0.0f, spacing);
   ImGui::BeginDisabled(history_index_ + 1 >= history_.size());
-  if (ImGui::Button(icons::forward)) {
+  if (ImGui::Button(icons::forward, buttonSize)) {
     const auto &[root, directory] = history_[history_index_ + 1];
     if (open(root, directory)) {
       ++history_index_;
@@ -90,15 +97,15 @@ void FileSystemPanel::navigation() {
   }
   ImGui::SetItemTooltip("Forward");
   ImGui::EndDisabled();
-  ImGui::SameLine();
+  ImGui::SameLine(0.0f, spacing);
   ImGui::BeginDisabled(directory_.empty());
-  if (ImGui::Button(icons::up)) {
+  if (ImGui::Button(icons::up, buttonSize)) {
     navigate(root_, directory_.parent_path());
   }
   ImGui::SetItemTooltip("Parent folder");
   ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button(icons::refresh)) {
+  ImGui::SameLine(0.0f, spacing);
+  if (ImGui::Button(icons::refresh, buttonSize)) {
     if (history_.empty()) {
       navigate(root_, directory_);
     } else {
@@ -106,9 +113,9 @@ void FileSystemPanel::navigation() {
     }
   }
   ImGui::SetItemTooltip("Refresh");
-  ImGui::SameLine();
+  ImGui::SameLine(0.0f, spacing);
   ImGui::BeginDisabled(history_.empty());
-  if (ImGui::Button(icons::newFolder)) {
+  if (ImGui::Button(icons::newFolder, buttonSize)) {
     folder_name_.fill('\0');
     folder_error_.clear();
     ImGui::OpenPopup("New folder");
@@ -137,8 +144,8 @@ void FileSystemPanel::navigation() {
       } else if (error == std::errc::invalid_argument) {
         folder_error_ = "Enter a single folder name.";
       } else {
-        folder_error_ = error ? error.message()
-                              : "A folder with this name already exists.";
+        folder_error_ =
+            error ? error.message() : "A folder with this name already exists.";
       }
     }
     if (!folder_error_.empty()) {
@@ -149,16 +156,16 @@ void FileSystemPanel::navigation() {
 
   int root = root_;
   const float controlWidth =
-      (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+      (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) *
+      0.5f;
   ImGui::SetNextItemWidth(controlWidth);
-  if (ImGui::Combo("##filesystem_root", &root, "App\0User\0")) {
+  if (panelCombo("##filesystem_root", root, {"App", "User"})) {
     navigate(root, {});
   }
   ImGui::SameLine();
   ImGui::SetNextItemWidth(controlWidth);
-  reset_scroll_ |= ImGui::Combo("##filesystem_view", &view_, "Tree\0Icons\0");
+  reset_scroll_ |= panelCombo("##filesystem_view", view_, {"Tree", "Icons"});
 
-  const auto &style = ImGui::GetStyle();
   const auto padding = style.FramePadding;
   const auto textColor = style.Colors[ImGuiCol_Text];
   const float gap = style.ItemInnerSpacing.x * 0.5f;
@@ -167,15 +174,15 @@ void FileSystemPanel::navigation() {
       std::string(icons::folder) + (root_ == 0 ? " Application" : " User");
   const float separatorWidth =
       ImGui::CalcTextSize(icons::chevronRight).x + gap * 2.0f;
-  float pathWidth = padding.x * 2.0f + ImGui::CalcTextSize(rootLabel.c_str()).x;
+  float pathWidth = padding.x * 2.0f + crumbPadding.x * 2.0f +
+                    ImGui::CalcTextSize(rootLabel.c_str()).x;
   for (const auto &part : directory_) {
-    pathWidth += ImGui::CalcTextSize(part.string().c_str()).x +
-                 separatorWidth + crumbPadding.x * 2.0f;
+    pathWidth += ImGui::CalcTextSize(part.string().c_str()).x + separatorWidth +
+                 crumbPadding.x * 2.0f;
   }
   const bool overflow = pathWidth > ImGui::GetContentRegionAvail().x;
-  const float pathHeight =
-      ImGui::GetFrameHeight() + padding.y * 2.0f +
-      (overflow ? style.ScrollbarSize : 0.0f);
+  const float pathHeight = ImGui::GetFrameHeight() + padding.y * 2.0f +
+                           (overflow ? style.ScrollbarSize : 0.0f);
   std::optional<std::filesystem::path> destination;
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.FrameRounding);
@@ -189,6 +196,7 @@ void FileSystemPanel::navigation() {
     ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
     if (directory_.empty()) {
       ImGui::PushStyleColor(ImGuiCol_Text, textColor);
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + crumbPadding.x);
       ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted(rootLabel.c_str());
       ImGui::PopStyleColor();
@@ -205,6 +213,7 @@ void FileSystemPanel::navigation() {
       ImGui::SameLine(0.0f, gap);
       if (crumb == directory_) {
         ImGui::PushStyleColor(ImGuiCol_Text, textColor);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + crumbPadding.x);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label.c_str());
         ImGui::PopStyleColor();
@@ -255,7 +264,10 @@ void FileSystemPanel::entries() {
   if (ImGui::BeginChild("##filesystem_entries")) {
     ImGui::PushID(root_);
     if (view_ == 0) {
+      ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing,
+                          ImGui::GetFontSize() * treeIndentScale);
       tree(directory_, entries_, destination);
+      ImGui::PopStyleVar();
     } else {
       grid(destination);
     }
@@ -267,8 +279,7 @@ void FileSystemPanel::entries() {
   }
 }
 
-void FileSystemPanel::grid(
-    std::optional<std::filesystem::path> &destination) {
+void FileSystemPanel::grid(std::optional<std::filesystem::path> &destination) {
   const float width = ImGui::GetContentRegionAvail().x;
   const float em = ImGui::GetFontSize();
   std::vector<size_t> visible;
@@ -278,8 +289,7 @@ void FileSystemPanel::grid(
       visible.push_back(index);
     }
   }
-  const int columns =
-      std::clamp(static_cast<int>(width / (em * 6.0f)), 1, 16);
+  const int columns = std::clamp(static_cast<int>(width / (em * 6.0f)), 1, 16);
   const int count = static_cast<int>(visible.size());
   if (visible.empty()) {
     panelMessage(entries_.empty() ? "This folder is empty."
@@ -289,11 +299,10 @@ void FileSystemPanel::grid(
     ImGuiListClipper clipper;
     clipper.Begin((count + columns - 1) / columns);
     while (clipper.Step()) {
-      for (int row = clipper.DisplayStart; row < clipper.DisplayEnd;
-           ++row) {
+      for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
         ImGui::TableNextRow();
-        for (int column = 0;
-             column < columns && row * columns + column < count; ++column) {
+        for (int column = 0; column < columns && row * columns + column < count;
+             ++column) {
           ImGui::TableSetColumnIndex(column);
           icon(visible[row * columns + column], destination);
         }
@@ -303,8 +312,8 @@ void FileSystemPanel::grid(
   }
 }
 
-void FileSystemPanel::icon(
-    size_t index, std::optional<std::filesystem::path> &destination) {
+void FileSystemPanel::icon(size_t index,
+                           std::optional<std::filesystem::path> &destination) {
   using Type = std::filesystem::file_type;
   const float em = ImGui::GetFontSize();
   const auto &entry = entries_[index];
@@ -312,37 +321,41 @@ void FileSystemPanel::icon(
   const auto path = directory_ / name;
   const bool folder = entry.type == Type::directory;
   const char *icon = folder ? icons::folder : icons::file;
-  const auto color = ImGui::GetColorU32(
-      folder ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-  const ImVec2 tile{
-      std::max(ImGui::GetContentRegionAvail().x, 1.0f), em * 3.4f};
+  const auto color =
+      ImGui::GetColorU32(folder ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+  const auto &style = ImGui::GetStyle();
+  const auto padding = style.FramePadding;
+  const float gap = style.ItemInnerSpacing.y;
+  const float iconSize = em * 1.7f;
+  const ImVec2 tile{std::max(ImGui::GetContentRegionAvail().x, 1.0f),
+                    padding.y * 2.0f + iconSize + gap + em};
   const auto pos = ImGui::GetCursorScreenPos();
   ImGui::PushID(name.c_str());
   if (ImGui::Selectable("##file", selected_ == path, 0, tile)) {
     selected_ = path;
   }
   if (ImGui::IsItemVisible()) {
-    const auto padding = ImGui::GetStyle().FramePadding;
     const ImVec2 end{pos.x + tile.x, pos.y + tile.y};
     auto *draw = ImGui::GetWindowDrawList();
-    const float iconSize = em * 1.7f;
-    const auto glyph = ImGui::GetFont()->CalcTextSizeA(
-        iconSize, FLT_MAX, 0.0f, icon);
+    const auto glyph =
+        ImGui::GetFont()->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, icon);
     draw->PushClipRect(pos, end, true);
-    draw->AddText(
-        ImGui::GetFont(), iconSize,
-        {pos.x + (tile.x - glyph.x) * 0.5f, pos.y + padding.y},
-        color, icon);
-    const auto label = ImGui::CalcTextSize(name.c_str());
-    const ImVec2 text{
-        pos.x + std::max(padding.x, (tile.x - label.x) * 0.5f),
-        end.y - label.y - padding.y};
-    if (text.x < end.x) {
-      ImGui::RenderTextEllipsis(draw, text, end, end.x, name.c_str(),
-                                name.c_str() + name.size(), &label);
+    draw->AddText(ImGui::GetFont(), iconSize,
+                  {pos.x + (tile.x - glyph.x) * 0.5f, pos.y + padding.y}, color,
+                  icon);
+
+    const auto line = std::string_view(name).substr(0, name.find('\n'));
+    const auto label =
+        ImGui::CalcTextSize(line.data(), line.data() + line.size());
+    const float right = end.x - padding.x;
+    const ImVec2 text{pos.x + std::max(padding.x, (tile.x - label.x) * 0.5f),
+                      rowTextY(pos.y + padding.y + iconSize + gap + em * 0.5f)};
+    if (text.x < right) {
+      ImGui::RenderTextEllipsis(draw, text, {right, end.y}, right, line.data(),
+                                line.data() + line.size(), &label);
     }
     draw->PopClipRect();
-    if (label.x > tile.x - padding.x * 2.0f) {
+    if (text.x + label.x > right || line.size() != name.size()) {
       ImGui::SetItemTooltip("%s", name.c_str());
     }
   }
@@ -358,14 +371,6 @@ void FileSystemPanel::tree(const std::filesystem::path &directory,
                            const Entries &entries,
                            std::optional<std::filesystem::path> &destination) {
   using Type = std::filesystem::file_type;
-  const auto &style = ImGui::GetStyle();
-  const float em = ImGui::GetFontSize();
-  const float gap = style.ItemInnerSpacing.x * 0.5f;
-  const ImVec2 padding{gap, style.FramePadding.y};
-  const float indent = std::clamp(ImGui::GetContentRegionAvail().x - em * 5.0f,
-                                  0.0f, std::min(style.IndentSpacing, em * 0.8f));
-  ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, indent);
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, padding);
   bool visible = false;
   for (const auto &entry : entries) {
     const auto &name = entry.name;
@@ -377,11 +382,7 @@ void FileSystemPanel::tree(const std::filesystem::path &directory,
     const auto path = directory / name;
     const auto key = path.generic_string();
     ImGui::PushID(key.c_str());
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanFullWidth |
-                              ImGuiTreeNodeFlags_FramePadding |
-                              ImGuiTreeNodeFlags_OpenOnArrow |
-                              ImGuiTreeNodeFlags_DrawLinesNone |
-                              ImGuiTreeNodeFlags_NavLeftJumpsToParent;
+    ImGuiTreeNodeFlags flags = 0;
     const bool branch = folder && !entry.symlink;
     if (!branch) {
       flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
@@ -389,41 +390,32 @@ void FileSystemPanel::tree(const std::filesystem::path &directory,
     if (selected_ == path) {
       flags |= ImGuiTreeNodeFlags_Selected;
     }
-    const auto origin = ImGui::GetCursorScreenPos();
-    const bool expanded = ImGui::TreeNodeEx("##entry", flags, "%s", " ") &&
-                          branch;
-    if (ImGui::IsItemClicked()) {
+    std::string size;
+    if (entry.size &&
+        ImGui::GetContentRegionAvail().x > ImGui::GetFontSize() * 12.0f &&
+        ImGui::IsRectVisible({1.0f, ImGui::GetFrameHeight()})) {
+      const auto bytes = *entry.size;
+      if (bytes < 1024) {
+        size = fmt::format("{} B", bytes);
+      } else if (bytes < 1024 * 1024) {
+        size = fmt::format("{:.1f} KiB", bytes / 1024.0);
+      } else {
+        size = fmt::format("{:.1f} MiB", bytes / (1024.0 * 1024.0));
+      }
+    }
+
+    const bool expanded =
+        treeRow("##entry", name, folder ? icons::folder : icons::file,
+                ImGui::GetColorU32(ImGuiCol_TextDisabled), flags, size);
+    if (ImGui::IsItemClicked() || ImGui::IsItemActivated()) {
       selected_ = path;
     }
     if (folder && ImGui::IsItemHovered() && !ImGui::IsItemToggledOpen() &&
         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
       destination = path;
     }
-    if (ImGui::IsItemVisible()) {
-      auto *draw = ImGui::GetWindowDrawList();
-      const auto end = ImGui::GetItemRectMax();
-      const float right = end.x - style.FramePadding.x;
-      const auto faded = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-      const char *icon = folder ? icons::folder : icons::file;
-
-      float trailingWidth = 0.0f;
-      if (entry.size && right - origin.x > em * 16.0f) {
-        const auto bytes = *entry.size;
-        const auto size =
-            bytes < 1024
-                ? fmt::format("{} B", bytes)
-                : (bytes < 1024 * 1024
-                       ? fmt::format("{:.1f} KiB", bytes / 1024.0)
-                       : fmt::format("{:.1f} MiB", bytes / (1024.0 * 1024.0)));
-        const float sizeWidth = ImGui::CalcTextSize(size.c_str()).x;
-        draw->AddText({right - sizeWidth, origin.y + padding.y}, faded,
-                      size.c_str());
-        trailingWidth = sizeWidth + style.ItemSpacing.x;
-      }
-      treeLabel(name, icon, faded, origin, branch, trailingWidth);
-    }
     actions(path, folder, destination);
-    if (expanded) {
+    if (expanded && branch) {
       auto [cached, inserted] = branches_.try_emplace(path);
       auto &[children, error] = cached->second;
       if (inserted) {
@@ -439,7 +431,6 @@ void FileSystemPanel::tree(const std::filesystem::path &directory,
     }
     ImGui::PopID();
   }
-  ImGui::PopStyleVar(2);
   if (!visible) {
     panelMessage(entries.empty() ? "This folder is empty."
                                  : "No matching files.");

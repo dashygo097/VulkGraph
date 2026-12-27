@@ -91,8 +91,8 @@ void CommandBuffer::submit(const VkSubmitInfo &synchronization) {
   pending_ = true;
 }
 
-void CommandBuffer::submitAndWait() {
-  submit();
+void CommandBuffer::submitAndWait(const VkSubmitInfo &submitInfo) {
+  submit(submitInfo);
   if (const auto result = wait(); result != VK_SUCCESS) {
     VULKGRAPH_CORE_ERROR("Failed to wait for command buffer. VkResult: {}",
                          static_cast<int>(result));

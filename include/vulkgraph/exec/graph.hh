@@ -56,7 +56,6 @@ public:
   auto readback(const res::Buffer &buffer) -> Graph &;
   auto readback(const res::BufferSlice &slice) -> Graph &;
 
-  void compile();
   void create();
   void resize(VkExtent2D framebuffer);
   void destroy() noexcept;
@@ -96,7 +95,7 @@ public:
 private:
   enum class State {
     Building,
-    Compiled,
+    Creating,
     Created,
   };
 
@@ -118,6 +117,7 @@ private:
   auto addConfiguredPass(std::string name, const Desc &desc, Args &&...args)
       -> PassT &;
   void ensureBuilding() const;
+  void compile();
   void bindAttachments(size_t consumer);
   void refresh();
 };

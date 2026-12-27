@@ -11,7 +11,7 @@ static constexpr size_t FRAME_TIME_HISTORY_SIZE = 60;
 
 class Timer {
 public:
-  Timer();
+  explicit Timer();
   ~Timer() = default;
 
   void start();

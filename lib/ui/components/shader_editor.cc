@@ -1067,7 +1067,7 @@ void ShaderEditor::renderTargetSelector(
     for (const auto &target : targets) {
       const bool selected = target.passName == selected_pass_name_;
 
-      if (ImGui::Selectable(target.label().c_str(), selected)) {
+      if (panelSelectable(target.label().c_str(), selected)) {
         selected_pass_name_ = target.passName;
         reloadFromPipeline();
       }

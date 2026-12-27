@@ -89,17 +89,29 @@ public:
   [[nodiscard]] auto transferFamily() const -> uint32_t {
     return transfer_family_;
   }
-  [[nodiscard]] auto supportsGraphics() const noexcept -> bool {
+  [[nodiscard]] auto enableGraphics() const noexcept -> bool {
     return graphics_family_ != VK_QUEUE_FAMILY_IGNORED;
   }
-  [[nodiscard]] auto supportsPresent() const noexcept -> bool {
+  [[nodiscard]] auto enablePresent() const noexcept -> bool {
     return present_family_ != VK_QUEUE_FAMILY_IGNORED;
   }
-  [[nodiscard]] auto supportsCompute() const noexcept -> bool {
+  [[nodiscard]] auto enableCompute() const noexcept -> bool {
     return compute_family_ != VK_QUEUE_FAMILY_IGNORED;
   }
-  [[nodiscard]] auto supportsTransfer() const noexcept -> bool {
+  [[nodiscard]] auto enableTransfer() const noexcept -> bool {
     return transfer_family_ != VK_QUEUE_FAMILY_IGNORED;
+  }
+  [[nodiscard]] auto supportGraphics() const noexcept -> bool {
+    return support_graphics_;
+  }
+  [[nodiscard]] auto ignorePresent() const noexcept -> bool {
+    return ignore_present_;
+  }
+  [[nodiscard]] auto supportCompute() const noexcept -> bool {
+    return support_compute_;
+  }
+  [[nodiscard]] auto supportTransfer() const noexcept -> bool {
+    return support_transfer_;
   }
   [[nodiscard]] auto graphicsQueue() const noexcept -> VkQueue {
     return vk_graphics_queue_;
@@ -153,6 +165,11 @@ private:
   uint32_t present_family_{VK_QUEUE_FAMILY_IGNORED};
   uint32_t compute_family_{VK_QUEUE_FAMILY_IGNORED};
   uint32_t transfer_family_{VK_QUEUE_FAMILY_IGNORED};
+
+  bool support_graphics_{false};
+  bool ignore_present_{true};
+  bool support_compute_{false};
+  bool support_transfer_{false};
 
   VkQueue vk_graphics_queue_{VK_NULL_HANDLE};
   VkQueue vk_present_queue_{VK_NULL_HANDLE};

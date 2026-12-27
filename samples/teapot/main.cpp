@@ -34,8 +34,8 @@ private:
 
     teapot_ = engine().scene().add("teapot");
     resources.createUniformBuffer<CameraUBO>("camera");
-    resources.createUniformBuffer("teapot_model",
-                                  engine().scene().model(teapot_));
+    resources.createUniformBuffer(
+        "teapot_model", engine().scene().node(teapot_).worldTransform());
   }
 
   void buildGraph() override {
@@ -82,9 +82,10 @@ private:
     const CameraUBO uniform{camera().view(), camera().proj()};
     auto &resources = engine().resources();
     resources.uniform("camera")[frameIndex].update(uniform);
-    if (engine().scene().contains(teapot_)) {
+    const auto &scene = engine().scene();
+    if (scene.contains(teapot_)) {
       resources.uniform("teapot_model")[frameIndex].update(
-          engine().scene().model(teapot_));
+          scene.node(teapot_).worldTransform());
     }
   }
 

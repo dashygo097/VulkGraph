@@ -31,7 +31,8 @@ public:
   TexturePreview(const TexturePreview &) = delete;
   auto operator=(const TexturePreview &) -> TexturePreview & = delete;
 
-  void prepare(uint32_t frameIndex, VkCommandBuffer commandBuffer);
+  void beginFrame(uint32_t frameIndex);
+  void record(VkCommandBuffer commandBuffer);
   void render();
   void draw(const pipe::Attachment &attachment, ImVec2 position, ImVec2 size,
             bool flip = false, ImVec2 depthRange = {0.0f, 1.0f});

@@ -17,11 +17,6 @@ UiPass::~UiPass() { destroy(); }
 
 void UiPass::update(const UiPassDesc &desc) {
   ensureConfigurable();
-  if (created_) {
-    VULKGRAPH_EXEC_ERROR("UiPass '{}' must be destroyed before updating its "
-                         "configuration",
-                         name());
-  }
 
   pipe::DescriptorSetDesc layout;
   layout.texture(0, VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -37,7 +32,7 @@ void UiPass::update(const UiPassDesc &desc) {
   desc_ = desc;
 }
 
-void UiPass::create() {
+void UiPass::onCreate() {
   if (descriptor_sets_.empty()) {
     VULKGRAPH_EXEC_ERROR("UiPass '{}' must be configured before create",
                          name());
@@ -53,11 +48,9 @@ void UiPass::create() {
   }
   target_.update({.colorClear = desc_.colorClear});
   ui_.configureRenderer(target_.format(), executor_.framesInFlight());
-  created_ = true;
 }
 
-void UiPass::destroy() noexcept {
-  created_ = false;
+void UiPass::onDestroy() noexcept {
   for (auto &sets : descriptor_sets_) {
     for (auto &set : sets) {
       set.destroy();
@@ -71,21 +64,19 @@ void UiPass::resize(VkExtent2D) {
   ui_.configureRenderer(target_.format(), executor_.framesInFlight());
 }
 
-void UiPass::prepare() {
-  if (!created_) {
+void UiPass::record() {
+  if (!descriptor_pool_.valid()) {
     VULKGRAPH_EXEC_ERROR("UiPass '{}' recorded before create", name());
   }
 
-  const auto frame = executor_.frameSlot();
-  auto &set = descriptorSets(frame).front();
-  set.flush();
-  ui_.prepare(frame, executor_.commandBuffer(), set.set());
-}
+  descriptorSets(executor_.frameSlot()).front().flush();
 
-void UiPass::record() {
-  prepare();
+  const auto commands = executor_.commandBuffer();
+
+  ui_.recordReadback(commands);
+
   executor_.beginRendering(target_, presentation_.imageIndex());
-  ui_.render(executor_.commandBuffer());
+  ui_.render(commands);
   executor_.endRendering();
 }
 

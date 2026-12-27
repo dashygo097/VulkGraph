@@ -9,7 +9,7 @@ Presentation::Presentation(Executor &executor, const core::Swapchain &swapchain)
     : executor_(executor), swapchain_(swapchain) {
   const auto &device = executor_.device();
   if (!(executor_.queueFlags() & VK_QUEUE_GRAPHICS_BIT) ||
-      !device.supportsPresent() || swapchain_.imageCount() == 0) {
+      device.ignorePresent() || swapchain_.imageCount() == 0) {
     VULKGRAPH_EXEC_ERROR(
         "Presentation requires a graphics queue and a swapchain");
   }
@@ -63,7 +63,6 @@ auto Presentation::acquire(uint64_t timeout) -> VkResult {
       &index);
   if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
     image_index_ = index;
-    executor_.beginRecording();
   }
   return result;
 }
