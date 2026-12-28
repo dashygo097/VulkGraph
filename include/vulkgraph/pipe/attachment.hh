@@ -88,6 +88,12 @@ public:
   [[nodiscard]] auto view() const noexcept -> VkImageView {
     return view_ ? view_->imageView() : VK_NULL_HANDLE;
   }
+  [[nodiscard]] auto sampledView() const noexcept -> VkImageView {
+    return sampled_view_ ? sampled_view_->imageView() : view();
+  }
+  [[nodiscard]] auto sampler() const noexcept -> VkSampler {
+    return sampler_ ? sampler_->sampler() : VK_NULL_HANDLE;
+  }
   [[nodiscard]] auto aspects() const noexcept -> VkImageAspectFlags {
     return image_ ? image_->aspects() : 0;
   }
@@ -95,7 +101,6 @@ public:
   [[nodiscard]] auto renderingInfo(VkAttachmentLoadOp loadOp,
                                    VkClearValue clear = {}) const noexcept
       -> VkRenderingAttachmentInfo;
-  [[nodiscard]] auto descriptorInfo() const noexcept -> VkDescriptorImageInfo;
 
 private:
   // dependencies

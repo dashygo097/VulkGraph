@@ -1,4 +1,3 @@
-#include <cstddef>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <vulkan/vulkan.h>
@@ -42,11 +41,6 @@ private:
     auto desc = RasterPassDesc::offscreen(
         "teapot-local", VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT,
         TexturedSurfaceVBO::vertexInputDesc());
-    desc.uniform(0, 0, VK_SHADER_STAGE_VERTEX_BIT)
-        .uniform(0, 1, VK_SHADER_STAGE_VERTEX_BIT)
-        .texture(1, 0, VK_SHADER_STAGE_FRAGMENT_BIT)
-        .clearColor(0.0f, 0.0f, 0.0f, 1.0f)
-        .clearDepth();
     desc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/teapot/teapot.vert")))
@@ -56,15 +50,14 @@ private:
 
     auto &graph = engine().graph();
     auto &raster = graph.raster("raster", desc);
-    raster.scene(engine().scene());
     auto &resources = engine().resources();
-    raster.uniform(0, 0, resources.uniform("camera"))
-        .uniform(0, 1, resources.uniform("teapot_model"))
-        .texture(1, 0, resources.texture("teapot"));
+    raster.scene(engine().scene())
+        .bind(0, 0, resources.uniform("camera"))
+        .bind(0, 1, resources.uniform("teapot_model"))
+        .bind(1, 0, resources.texture("teapot"));
 
     auto postDesc = FullscreenPassDesc::postProcess("postprocess",
                                                     VK_FORMAT_R8G8B8A8_UNORM);
-    postDesc.texture(1, 0);
     postDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/postprocess/postprocess.vert")))

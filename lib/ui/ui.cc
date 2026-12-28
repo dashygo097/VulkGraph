@@ -24,6 +24,7 @@
 #include <imgui_impl_android.h>
 #endif
 
+#include "vulkgraph/util/shader/reflection.hh"
 #include <imgui_impl_vulkan.h>
 #include <imgui_internal.h>
 #include <string_view>
@@ -115,6 +116,23 @@ void UI::create() {
   destroy();
 
   try {
+    if (vertex_spirv_.empty()) {
+      const auto vertex = util::GlslCompileDesc::glslSource(
+          shaderc_glsl_vertex_shader, shaders::ui_vert, "ui.vert");
+      const auto fragment = util::GlslCompileDesc::glslSource(
+          shaderc_glsl_fragment_shader, shaders::ui_frag, "ui.frag");
+
+      auto compiledVertex = util::GlslCompiler::compile(vertex);
+      auto compiledFragment = util::GlslCompiler::compile(fragment);
+      if (!compiledVertex || !compiledFragment) {
+        VULKGRAPH_UI_ERROR("Failed to compile the UI shader: {}",
+                           compiledVertex ? compiledFragment.error
+                                          : compiledVertex.error);
+      }
+      vertex_spirv_ = std::move(compiledVertex.spv);
+      fragment_spirv_ = std::move(compiledFragment.spv);
+    }
+
     VULKGRAPH_UI_DEBUG("Initializing ImGui UI...");
     IMGUI_CHECKVERSION();
 
@@ -144,7 +162,7 @@ void UI::create() {
     camera_panel_ = std::make_unique<CameraPanel>(camera_, viewport_);
     scene_panel_ = std::make_unique<ScenePanel>(scene_, selection_);
     fps_panel_ = std::make_unique<FPSPanel>(timer_);
-    shader_editor_ = std::make_unique<ShaderEditor>(font_.editor());
+    shader_editor_ = std::make_unique<ShaderEditor>(font_.editor(), device_);
     logging_panel_ = std::make_unique<LoggingPanel>();
     resources_panel_ = std::make_unique<ResourcesPanel>(resources_, selection_);
 
@@ -160,6 +178,10 @@ void UI::create() {
     destroy();
     throw;
   }
+}
+
+auto UI::fragmentReflection() const -> util::SpvReflection {
+  return util::SpvReflection::parse(fragment_spirv_, "main");
 }
 
 void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
@@ -213,23 +235,6 @@ void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
     rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
     rendering.colorAttachmentCount = 1;
     rendering.pColorAttachmentFormats = &colorFormat;
-
-    if (vertex_spirv_.empty()) {
-      const auto vertex = util::GlslCompileDesc::glslSource(
-          shaderc_glsl_vertex_shader, shaders::ui_vert, "ui.vert");
-      const auto fragment = util::GlslCompileDesc::glslSource(
-          shaderc_glsl_fragment_shader, shaders::ui_frag, "ui.frag");
-
-      auto compiledVertex = util::GlslCompiler::compile(vertex);
-      auto compiledFragment = util::GlslCompiler::compile(fragment);
-      if (!compiledVertex || !compiledFragment) {
-        VULKGRAPH_UI_ERROR("Failed to compile the UI shader: {}",
-                           compiledVertex ? compiledFragment.error
-                                          : compiledVertex.error);
-      }
-      vertex_spirv_ = std::move(compiledVertex.spv);
-      fragment_spirv_ = std::move(compiledFragment.spv);
-    }
 
     ImGui_ImplVulkan_InitInfo initInfo{};
     initInfo.ApiVersion = device_.apiVersion();

@@ -5,7 +5,6 @@
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/exec/presentation.hh"
-#include "vulkgraph/pipe/descriptors/pool.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/swapchain.hh"
@@ -17,7 +16,7 @@ struct PresentPassDesc {
   VkClearColorValue colorClear{{0.0f, 0.0f, 0.0f, 1.0f}};
 };
 
-class PresentPass final : public Pass, public DescriptorSetsCapability {
+class PresentPass final : public Pass, public DescriptorCapability {
 public:
   explicit PresentPass(std::string name, Executor &executor,
                        const core::Device &device,
@@ -43,7 +42,6 @@ private:
 
   // components
   pipe::SwapchainTarget target_;
-  pipe::DescriptorPool descriptor_pool_;
   pipe::GraphicsPipeline pipeline_;
   PresentPassDesc desc_{};
 };

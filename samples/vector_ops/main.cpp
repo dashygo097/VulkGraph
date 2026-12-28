@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
-#include <memory>
-#include <numeric>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include <vulkgraph.hh>
 
@@ -24,28 +24,6 @@ struct alignas(16) VectorOpsParams {
   uint32_t elementCount{0};
   uint32_t iterations{0};
 };
-
-auto timingStats(std::vector<double> samples) -> ProfileSample {
-  if (samples.empty()) {
-    return {};
-  }
-
-  std::sort(samples.begin(), samples.end());
-  const double sum = std::accumulate(samples.begin(), samples.end(), 0.0);
-  double median = samples[samples.size() / 2];
-  if (samples.size() % 2 == 0) {
-    median = (samples[(samples.size() / 2) - 1] + median) * 0.5;
-  }
-
-  return ProfileSample{
-      .name = "cpu",
-      .milliseconds = sum / static_cast<double>(samples.size()),
-      .minMilliseconds = samples.front(),
-      .medianMilliseconds = median,
-      .maxMilliseconds = samples.back(),
-      .captureCount = 1,
-  };
-}
 
 auto nonlinearOp(float a, float b, uint32_t iterations) -> float {
   float x = a * 0.000123F + b * 0.000071F;
@@ -68,16 +46,14 @@ class VectorOpsApp final : public ComputeApplication {
 private:
   std::vector<float> a_{};
   std::vector<float> b_{};
-  std::vector<float> c_{};
-  std::unique_ptr<StorageBuffer<float>> input_a_{};
-  std::unique_ptr<StorageBuffer<float>> input_b_{};
-  std::unique_ptr<StorageBuffer<float>> output_c_{};
-  std::unique_ptr<UniformBuffer> params_{};
+  std::optional<StorageBuffer<float>> input_a_{};
+  std::optional<StorageBuffer<float>> input_b_{};
+  std::optional<StorageBuffer<float>> output_c_{};
+  std::optional<UniformBuffer> params_{};
 
   void createResources() override {
     a_.resize(ElementCount);
     b_.resize(ElementCount);
-    c_.assign(ElementCount, 0.0F);
 
     for (uint32_t i = 0; i < ElementCount; ++i) {
       a_[i] = static_cast<float>(i);
@@ -85,54 +61,44 @@ private:
     }
 
     const auto inputDesc = StorageBufferDesc::input(ElementCount);
-    const auto outputDesc = StorageBufferDesc::output(ElementCount);
-
-    input_a_ =
-        std::make_unique<StorageBuffer<float>>(engine().device(), inputDesc);
-    input_b_ =
-        std::make_unique<StorageBuffer<float>>(engine().device(), inputDesc);
-    output_c_ =
-        std::make_unique<StorageBuffer<float>>(engine().device(), outputDesc);
-    params_ = std::make_unique<UniformBuffer>(engine().device(),
-                                              sizeof(VectorOpsParams));
-
-    input_a_->write(a_);
-    input_b_->write(b_);
-    output_c_->write(c_);
-    params_->update(VectorOpsParams{ElementCount, Iterations});
+    const auto &device = engine().device();
+    input_a_.emplace(device, inputDesc).write(a_);
+    input_b_.emplace(device, inputDesc).write(b_);
+    output_c_.emplace(device, StorageBufferDesc::output(ElementCount));
+    params_.emplace(device, sizeof(VectorOpsParams))
+        .update(VectorOpsParams{ElementCount, Iterations});
   }
 
   void buildGraph() override {
-    ComputePassDesc passDesc{};
-    passDesc.storage(0, 0)
-        .storage(0, 1)
-        .storage(0, 2)
-        .uniform(1, 0)
-        .shader("vector_ops",
 #ifdef VULKGRAPH_HAS_SLANG
-                ShaderModuleDesc::computeSlangFile(
-                    resolve("shaders/vector_ops.slang")))
+    auto shader =
+        ShaderModuleDesc::computeSlangFile(resolve("shaders/vector_ops.slang"));
 #else
-                ShaderModuleDesc::computeGlslFile(
-                    resolve("shaders/vector_ops.comp")))
+    auto shader =
+        ShaderModuleDesc::computeGlslFile(resolve("shaders/vector_ops.comp"));
 #endif
+    ComputePassDesc passDesc{};
+    passDesc.shader("vector_ops", std::move(shader))
         .dispatch1D(LocalSize, ElementCount);
 
-    auto &pass = engine().graph().compute("vector_ops", passDesc);
-    auto &sets = pass.descriptorSets();
-    sets[0].storage(0, *input_a_).storage(1, *input_b_).storage(2, *output_c_);
-    sets[1].uniform(0, *params_);
+    auto &graph = engine().graph();
+    auto &pass = graph.compute("vector_ops", passDesc);
+    pass.bind(0, 0, *input_a_)
+        .bind(0, 1, *input_b_)
+        .bind(0, 2, *output_c_)
+        .bind(1, 0, *params_);
     pass.read(*input_a_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
               VK_ACCESS_SHADER_READ_BIT)
         .read(*input_b_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
               VK_ACCESS_SHADER_READ_BIT)
         .write(*output_c_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                VK_ACCESS_SHADER_WRITE_BIT);
-    engine().graph().readback(*output_c_);
+    graph.readback(*output_c_);
   }
 
   void afterExecute(const ProfileReport &report) override {
-    output_c_->read(c_);
+    std::vector<float> gpuResult(ElementCount);
+    output_c_->read(gpuResult);
 
     std::vector<float> cpuResult(ElementCount, 0.0f);
     auto runCpuVectorOps = [&]() -> void {
@@ -145,19 +111,20 @@ private:
       runCpuVectorOps();
     }
 
-    std::vector<double> cpuSamples{};
-    cpuSamples.reserve(MeasuredRuns);
-    for (uint32_t i = 0; i < MeasuredRuns; ++i) {
+    std::vector<ProfileReport> cpuRuns(MeasuredRuns);
+    for (auto &run : cpuRuns) {
       timer().reset();
       runCpuVectorOps();
       timer().sample();
-      cpuSamples.push_back(timer().elapsedMilliseconds());
+      run.cpuSamples.push_back(
+          {.name = "cpu", .milliseconds = timer().elapsedMilliseconds()});
     }
 
-    const auto cpuStats = timingStats(cpuSamples);
+    const auto cpuStats = ProfileReport::aggregate(cpuRuns).cpuSamples.front();
 
     for (uint32_t i = 0; i < ElementCount; ++i) {
-      if (std::fabs(c_[i] - cpuResult[i]) > 0.01f) {
+      if (!std::isfinite(gpuResult[i]) ||
+          std::fabs(gpuResult[i] - cpuResult[i]) > 0.01f) {
         throw std::runtime_error("vector_ops validation failed at index " +
                                  std::to_string(i));
       }
@@ -195,7 +162,7 @@ private:
     }
 
     for (uint32_t i = 0; i < 8; ++i) {
-      std::cout << "op(" << a_[i] << ", " << b_[i] << ") = " << c_[i]
+      std::cout << "op(" << a_[i] << ", " << b_[i] << ") = " << gpuResult[i]
                 << std::endl;
     }
   }

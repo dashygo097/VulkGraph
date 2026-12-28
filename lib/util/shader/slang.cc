@@ -102,7 +102,12 @@ auto SlangCompiler::compile(const SlangCompileDesc &desc)
     macros.push_back({macro.first.c_str(), macro.second.c_str()});
   }
 
-  std::vector<slang::CompilerOptionEntry> options{};
+  slang::CompilerOptionEntry entryPointName{};
+  entryPointName.name = slang::CompilerOptionName::VulkanUseEntryPointName;
+  entryPointName.value.kind = slang::CompilerOptionValueKind::Int;
+  entryPointName.value.intValue0 = 1;
+
+  std::vector<slang::CompilerOptionEntry> options{entryPointName};
   if (desc.generateDebugInfo) {
     slang::CompilerOptionEntry option{};
     option.name = slang::CompilerOptionName::DebugInformation;

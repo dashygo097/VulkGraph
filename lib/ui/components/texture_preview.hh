@@ -4,6 +4,7 @@
 #include "vulkgraph/pipe/descriptors/pool.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
+#include "vulkgraph/pipe/pipeline_layout.hh"
 #include "vulkgraph/res/buffer.hh"
 #include "vulkgraph/res/buffers/uniform_buffer.hh"
 #include "vulkgraph/res/image.hh"
@@ -87,18 +88,22 @@ private:
 
   struct Draw {
     std::reference_wrapper<const pipe::GraphicsPipeline> pipeline;
+    VkPipelineLayout layout;
     std::reference_wrapper<const pipe::DescriptorSet> images;
     std::reference_wrapper<const pipe::DescriptorSet> parameters;
   };
 
+  // dependencies
   const core::Device &device_;
-  const VkFormat color_format_;
   const scene::ResourceTree &resources_;
   const Selection &selection_;
 
+  // components
+  const VkFormat color_format_;
+  std::vector<pipe::DescriptorSetLayout> set_layouts_{};
+  pipe::PipelineLayout layout_;
   pipe::DescriptorPool descriptor_pool_;
-  std::vector<pipe::DescriptorSet> image_sets_{};
-  std::vector<pipe::DescriptorSet> parameter_sets_{};
+  std::vector<std::vector<pipe::DescriptorSet>> descriptor_sets_{};
   res::Sampler nearest_sampler_;
   res::Sampler linear_sampler_;
   pipe::GraphicsPipeline pipeline_;
@@ -106,6 +111,7 @@ private:
   // Stable addresses for ImGui's callbacks; populated only during construction.
   std::vector<Draw> draws_{};
 
+  // states
   Selection inspected_{};
   VkImageView inspected_view_{VK_NULL_HANDLE};
   uint32_t frame_index_{0};
@@ -127,12 +133,14 @@ private:
   std::optional<Probe> completed_probe_{};
   std::optional<std::array<float, 4>> texel_{};
 
+  // helpers
   [[nodiscard]] auto image() const -> std::optional<Image>;
   [[nodiscard]] auto originalView() const -> VkImageView;
   [[nodiscard]] auto validate(const Image &image) const -> std::string_view;
-  void createPipeline();
   void controls(const Image &image, bool enlarged);
   void draw(const Image &image, ImVec2 available, bool interactive);
+  [[nodiscard]] auto sample(uint32_t index, VkDescriptorImageInfo image) const
+      -> VkDescriptorSet;
   static void bind(const ImDrawList *, const ImDrawCmd *command);
 };
 

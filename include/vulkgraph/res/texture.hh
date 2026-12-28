@@ -37,6 +37,9 @@ public:
   [[nodiscard]] auto imageView() const noexcept -> VkImageView {
     return image_view_.imageView();
   }
+  [[nodiscard]] virtual auto sampler() const noexcept -> VkSampler {
+    return VK_NULL_HANDLE;
+  }
   [[nodiscard]] auto imageResource() const noexcept -> const Image & {
     return image_;
   }
@@ -51,10 +54,6 @@ public:
   }
   [[nodiscard]] auto valid() const noexcept -> bool {
     return hasImage() && hasImageView();
-  }
-  [[nodiscard]] virtual auto descriptorInfo() const noexcept
-      -> VkDescriptorImageInfo {
-    return {VK_NULL_HANDLE, imageView(), layout()};
   }
 
 protected:

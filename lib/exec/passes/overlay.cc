@@ -11,9 +11,9 @@ OverlayPass::OverlayPass(std::string name, Executor &executor,
                          const core::Device &device,
                          const core::CommandPool &commandPool,
                          const Pass &source)
-    : Pass(std::move(name)), executor_(executor), device_(device),
-      command_pool_(commandPool), source_(source), descriptor_pool_(device),
-      pipeline_(device) {
+    : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
+      device_(device), command_pool_(commandPool), source_(source),
+      pipeline_(device, layout_) {
   dependsOn(source_);
 }
 
@@ -28,45 +28,27 @@ void OverlayPass::update(const OverlayPassDesc &desc) {
         name());
   }
   validate(desc);
-  const auto frames = executor_.framesInFlight();
-  descriptor_sets_.clear();
-  descriptor_pool_.update(
-      pipe::DescriptorPoolDesc::sets(desc.descriptorLayouts, frames));
-  descriptor_sets_.resize(frames);
-  for (const auto &layoutDesc : desc.descriptorLayouts) {
-    auto sets = descriptor_pool_.allocate(layoutDesc, frames);
-    for (uint32_t frame = 0; frame < frames; ++frame) {
-      descriptor_sets_[frame].push_back(std::move(sets[frame]));
-    }
+  auto pipeline = desc.pipeline;
+  pipeline.rendering(target(0).color().format(), validateTargets());
+  pipeline_.update(pipeline);
+  resetDescriptors();
+  for (const auto &module : pipeline_.shaderModules()) {
+    reflectDescriptors(*module->reflection());
   }
+  allocateDescriptors(executor_.framesInFlight());
+  pipeline_.create();
   desc_ = desc;
 }
 
 void OverlayPass::onCreate() {
   validate(desc_);
-
-  if (!descriptor_pool_.valid() && !desc_.descriptorLayouts.empty()) {
-    descriptor_pool_.create();
-    for (auto &sets : descriptor_sets_) {
-      for (auto &set : sets) {
-        set.create();
-      }
-    }
+  if (!pipeline_.valid()) {
+    auto pipeline = desc_.pipeline;
+    pipeline.rendering(target(0).color().format(), validateTargets());
+    pipeline_.update(pipeline);
+    pipeline_.create();
   }
-
-  auto pipeline = desc_.pipeline;
-  const auto depthFormat = validateTargets();
-  pipeline.rendering(target(0).color().format(), depthFormat);
-  if (pipeline.layout.setLayouts.empty()) {
-    for (const auto &set : descriptor_sets_.front()) {
-      pipeline.layout.setLayouts.push_back(set.layout());
-    }
-  } else if (pipeline.layout.setLayouts.size() <
-             descriptor_sets_.front().size()) {
-    VULKGRAPH_EXEC_ERROR(
-        "Pass '{}' has more descriptor sets than its pipeline layout", name());
-  }
-  pipeline_.update(pipeline);
+  createDescriptors();
   if (mesh_) {
     const auto &mesh = mesh_->get();
     line_indices_ = createIndices(mesh.indexBuffer());
@@ -77,12 +59,7 @@ void OverlayPass::onCreate() {
 void OverlayPass::onDestroy() noexcept {
   line_indices_.reset();
   pipeline_.destroy();
-  for (auto &sets : descriptor_sets_) {
-    for (auto &set : sets) {
-      set.destroy();
-    }
-  }
-  descriptor_pool_.destroy();
+  destroyDescriptors();
 }
 
 auto OverlayPass::mesh(const scene::Mesh &mesh, uint32_t instances,
@@ -157,15 +134,16 @@ void OverlayPass::record() {
   if (pipeline_.stencilFormat() != VK_FORMAT_UNDEFINED) {
     aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
   }
+  const auto frame = executor_.frameSlot();
+  flushDescriptors(frame);
   executor_.beginRendering(output, VK_ATTACHMENT_LOAD_OP_LOAD, aspects);
-  executor_.bindPipeline(pipeline_);
+  executor_.bindPipeline(pipeline_, layout_);
   const auto commands = executor_.commandBuffer();
   uint32_t setIndex = 0;
-  for (auto &set : descriptorSets(executor_.frameSlot())) {
-    set.flush();
+  for (const auto &set : descriptorSets(frame)) {
     const auto handle = set.set();
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            pipeline_.layout(), setIndex++, 1, &handle, 0,
+                            layout_.layout(), setIndex++, 1, &handle, 0,
                             nullptr);
   }
   executor_.bindVertices(mesh);

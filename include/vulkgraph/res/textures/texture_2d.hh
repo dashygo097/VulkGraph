@@ -118,15 +118,11 @@ public:
   [[nodiscard]] auto filePath() const noexcept -> const std::string & {
     return desc_.filePath;
   }
-  [[nodiscard]] auto sampler() const noexcept -> VkSampler {
+  [[nodiscard]] auto sampler() const noexcept -> VkSampler override {
     return sampler_ ? sampler_->sampler() : VK_NULL_HANDLE;
   }
   [[nodiscard]] auto hasSampler() const noexcept -> bool {
     return sampler() != VK_NULL_HANDLE;
-  }
-  [[nodiscard]] auto descriptorInfo() const noexcept
-      -> VkDescriptorImageInfo override {
-    return {sampler(), imageView(), layout()};
   }
 
 private:

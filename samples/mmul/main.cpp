@@ -3,9 +3,9 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
-#include <memory>
-#include <numeric>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include <vulkgraph.hh>
 
@@ -27,43 +27,19 @@ struct alignas(16) MMulParams {
   uint32_t N;
 };
 
-auto timingStats(std::vector<double> samples) -> ProfileSample {
-  if (samples.empty()) {
-    return {};
-  }
-
-  std::sort(samples.begin(), samples.end());
-  const double sum = std::accumulate(samples.begin(), samples.end(), 0.0);
-  double median = samples[samples.size() / 2];
-  if (samples.size() % 2 == 0) {
-    median = (samples[(samples.size() / 2) - 1] + median) * 0.5;
-  }
-
-  return ProfileSample{
-      .name = "cpu",
-      .milliseconds = sum / static_cast<double>(samples.size()),
-      .minMilliseconds = samples.front(),
-      .medianMilliseconds = median,
-      .maxMilliseconds = samples.back(),
-      .captureCount = 1,
-  };
-}
-
 } // namespace
 
 class MMulApplication final : public ComputeApplication {
   std::vector<float> A_{};
   std::vector<float> B_{};
-  std::vector<float> C_{};
-  std::unique_ptr<StorageBuffer<float>> input_A_{};
-  std::unique_ptr<StorageBuffer<float>> input_B_{};
-  std::unique_ptr<StorageBuffer<float>> output_C_{};
-  std::unique_ptr<UniformBuffer> params_{};
+  std::optional<StorageBuffer<float>> input_A_{};
+  std::optional<StorageBuffer<float>> input_B_{};
+  std::optional<StorageBuffer<float>> output_C_{};
+  std::optional<UniformBuffer> params_{};
 
   void createResources() override {
     A_.resize(M * K);
     B_.resize(K * N);
-    C_.assign(M * N, 0.0f);
 
     for (uint32_t m = 0; m < M; m++) {
       for (uint32_t k = 0; k < K; k++) {
@@ -77,53 +53,43 @@ class MMulApplication final : public ComputeApplication {
       }
     }
 
-    const auto descA = StorageBufferDesc::input(M * K);
-    const auto descB = StorageBufferDesc::input(K * N);
-    const auto descC = StorageBufferDesc::output(M * N);
-
-    input_A_ = std::make_unique<StorageBuffer<float>>(engine().device(), descA);
-    input_B_ = std::make_unique<StorageBuffer<float>>(engine().device(), descB);
-    output_C_ =
-        std::make_unique<StorageBuffer<float>>(engine().device(), descC);
-    params_ =
-        std::make_unique<UniformBuffer>(engine().device(), sizeof(MMulParams));
-
-    input_A_->write(A_);
-    input_B_->write(B_);
-    output_C_->write(C_);
-    params_->update(MMulParams{M, K, N});
+    const auto &device = engine().device();
+    input_A_.emplace(device, StorageBufferDesc::input(M * K)).write(A_);
+    input_B_.emplace(device, StorageBufferDesc::input(K * N)).write(B_);
+    output_C_.emplace(device, StorageBufferDesc::output(M * N));
+    params_.emplace(device, sizeof(MMulParams)).update(MMulParams{M, K, N});
   }
 
   void buildGraph() override {
-    ComputePassDesc passDesc{};
-    passDesc.storage(0, 0)
-        .storage(0, 1)
-        .storage(0, 2)
-        .uniform(1, 0)
-        .shader(
-            "mmul",
 #ifdef VULKGRAPH_HAS_SLANG
-            ShaderModuleDesc::computeSlangFile(resolve("shaders/mmul.slang")))
+    auto shader =
+        ShaderModuleDesc::computeSlangFile(resolve("shaders/mmul.slang"));
 #else
-            ShaderModuleDesc::computeGlslFile(resolve("shaders/mmul.comp")))
+    auto shader =
+        ShaderModuleDesc::computeGlslFile(resolve("shaders/mmul.comp"));
 #endif
+    ComputePassDesc passDesc{};
+    passDesc.shader("mmul", std::move(shader))
         .dispatch2D(LocalSize, M, LocalSize, N);
 
-    auto &pass = engine().graph().compute("mmul", passDesc);
-    auto &sets = pass.descriptorSets();
-    sets[0].storage(0, *input_A_).storage(1, *input_B_).storage(2, *output_C_);
-    sets[1].uniform(0, *params_);
+    auto &graph = engine().graph();
+    auto &pass = graph.compute("mmul", passDesc);
+    pass.bind(0, 0, *input_A_)
+        .bind(0, 1, *input_B_)
+        .bind(0, 2, *output_C_)
+        .bind(1, 0, *params_);
     pass.read(*input_A_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
               VK_ACCESS_SHADER_READ_BIT)
         .read(*input_B_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
               VK_ACCESS_SHADER_READ_BIT)
         .write(*output_C_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                VK_ACCESS_SHADER_WRITE_BIT);
-    engine().graph().readback(*output_C_);
+    graph.readback(*output_C_);
   }
 
   void afterExecute(const ProfileReport &report) override {
-    output_C_->read(C_);
+    std::vector<float> gpuResult(M * N);
+    output_C_->read(gpuResult);
 
     std::vector<float> cpuResult(M * N, 0.0f);
     auto runCpuMMul = [&]() -> void {
@@ -138,19 +104,20 @@ class MMulApplication final : public ComputeApplication {
       }
     };
 
-    std::vector<double> cpuSamples{};
-    cpuSamples.reserve(MeasuredRuns);
-    for (uint32_t i = 0; i < MeasuredRuns; ++i) {
+    std::vector<ProfileReport> cpuRuns(MeasuredRuns);
+    for (auto &run : cpuRuns) {
       timer().reset();
       runCpuMMul();
       timer().sample();
-      cpuSamples.push_back(timer().elapsedMilliseconds());
+      run.cpuSamples.push_back(
+          {.name = "cpu", .milliseconds = timer().elapsedMilliseconds()});
     }
 
-    const auto cpuStats = timingStats(cpuSamples);
+    const auto cpuStats = ProfileReport::aggregate(cpuRuns).cpuSamples.front();
 
     for (uint32_t i = 0; i < M * N; ++i) {
-      if (std::fabs(C_[i] - cpuResult[i]) > 0.01f) {
+      if (!std::isfinite(gpuResult[i]) ||
+          std::fabs(gpuResult[i] - cpuResult[i]) > 0.01f) {
         throw std::runtime_error("mmul validation failed at index " +
                                  std::to_string(i));
       }

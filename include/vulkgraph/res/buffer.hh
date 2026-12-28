@@ -104,7 +104,6 @@ public:
     return source_.isValid() && size_ != 0 && offset_ < source_.size() &&
            size_ <= source_.size() - offset_;
   }
-  [[nodiscard]] auto descriptorInfo() const -> VkDescriptorBufferInfo;
 
 private:
   // dependencies

@@ -448,26 +448,24 @@ void InspectorPanel::renderSelectedPass() {
     }
   }
 
-  if (const auto descriptors =
-          pass.capability<exec::DescriptorSetsCapability>();
+  if (const auto descriptors = pass.capability<exec::DescriptorCapability>();
       descriptors && ImGui::CollapsingHeader("Uniform buffers")) {
     const auto &sets = descriptors->get().descriptorSets(frame_index_);
-    bool bound = false;
+    bool hasUniforms = false;
     if (beginPropertyTable("##pass_uniforms")) {
-      for (size_t set = 0; set < sets.size(); ++set) {
-        for (const auto &[binding, info] :
-             sets[set].buffers(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)) {
-          propertyRow("Set " + std::to_string(set) + ", binding " +
-                          std::to_string(binding),
-                      info.range == VK_WHOLE_SIZE
-                          ? "Whole buffer"
-                          : std::to_string(info.range) + " bytes");
-          bound = true;
+      for (uint32_t set = 0; set < sets.size(); ++set) {
+        for (const auto &binding : sets[set]) {
+          if (binding.descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
+            continue;
+          }
+          propertyRow("Set " + std::to_string(set),
+                      "Binding " + std::to_string(binding.binding));
+          hasUniforms = true;
         }
       }
       ImGui::EndTable();
     }
-    if (!bound) {
+    if (!hasUniforms) {
       panelMessage("No uniform buffer bindings.");
     }
   }

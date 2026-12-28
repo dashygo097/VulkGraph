@@ -5,7 +5,6 @@
 #include "vulkgraph/exec/capability.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/pipe/descriptors/pool.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
@@ -16,34 +15,11 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace vulkgraph::exec {
 
 struct OverlayPassDesc {
-  std::vector<pipe::DescriptorSetDesc> descriptorLayouts{};
   pipe::GraphicsPipelineDesc pipeline{};
-
-  auto layout(uint32_t setIndex) -> pipe::DescriptorSetDesc & {
-    if (setIndex >= descriptorLayouts.size()) {
-      descriptorLayouts.resize(static_cast<size_t>(setIndex) + 1);
-    }
-    return descriptorLayouts[setIndex];
-  }
-
-  auto uniform(uint32_t setIndex, uint32_t binding,
-               VkShaderStageFlags stages = VK_SHADER_STAGE_VERTEX_BIT)
-      -> OverlayPassDesc & {
-    layout(setIndex).uniform(binding, stages);
-    return *this;
-  }
-
-  auto texture(uint32_t setIndex, uint32_t binding,
-               VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT)
-      -> OverlayPassDesc & {
-    layout(setIndex).texture(binding, stages);
-    return *this;
-  }
 
   [[nodiscard]] static auto wireframe(pipe::GraphicsPipelineDesc pipelineDesc)
       -> OverlayPassDesc {
@@ -60,7 +36,7 @@ struct OverlayPassDesc {
 class OverlayPass final : public Pass,
                           public GraphicsPipelineCapability,
                           public RenderTargetCapability,
-                          public DescriptorSetsCapability {
+                          public DescriptorCapability {
 public:
   explicit OverlayPass(std::string name, Executor &executor,
                        const core::Device &device,
@@ -104,7 +80,6 @@ private:
   const Pass &source_;
 
   // components
-  pipe::DescriptorPool descriptor_pool_;
   pipe::GraphicsPipeline pipeline_;
   OverlayPassDesc desc_{};
   std::optional<std::reference_wrapper<const scene::Mesh>> mesh_{};

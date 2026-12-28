@@ -9,6 +9,8 @@ ShaderModule::ShaderModule(const core::Device &device) : device_(device) {}
 ShaderModule::~ShaderModule() { destroy(); }
 
 void ShaderModule::create() {
+  destroy();
+
   if (!desc_.isValid()) {
     VULKGRAPH_RES_ERROR("Invalid shader module descriptor");
     return;
@@ -16,7 +18,7 @@ void ShaderModule::create() {
 
   util::ShaderCompileResult result{};
   switch (desc_.sourceKind) {
-  case ShaderModuleSourceKind::SpirvFile:
+  case ShaderModuleSourceKind::Spirv:
     result = util::SpvCompiler::compile(desc_.spvCompile);
     break;
   case ShaderModuleSourceKind::Glsl:
@@ -33,10 +35,8 @@ void ShaderModule::create() {
     return;
   }
 
-  if (result.spv.empty()) {
-    VULKGRAPH_RES_ERROR("Shader module SPIR-V is empty");
-    return;
-  }
+  reflection_.emplace(
+      util::SpvReflection::parse(result.spv, desc_.entryPoint()));
 
   VkShaderModuleCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
@@ -45,8 +45,9 @@ void ShaderModule::create() {
 
   if (vkCreateShaderModule(device_.device(), &info, nullptr, &vk_module_) !=
       VK_SUCCESS) {
-    VULKGRAPH_RES_ERROR("Failed to create shader module");
     vk_module_ = VK_NULL_HANDLE;
+    reflection_.reset();
+    VULKGRAPH_RES_ERROR("Failed to create shader module '{}'", desc_.label());
     return;
   }
 
@@ -58,10 +59,11 @@ void ShaderModule::destroy() {
     vkDestroyShaderModule(device_.device(), vk_module_, nullptr);
     vk_module_ = VK_NULL_HANDLE;
   }
+
+  reflection_.reset();
 }
 
 void ShaderModule::update(const ShaderModuleDesc &desc) {
-  destroy();
   desc_ = desc;
   create();
 }

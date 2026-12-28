@@ -52,16 +52,13 @@ private:
     ctx.fs.userRoot = ctx.fs.appRoot;
   }
 
-  void createResources() override {
-    engine().resources().createMesh<CanvasVBO>(
+  void buildGraph() override {
+    const auto &mesh = engine().resources().createMesh<CanvasVBO>(
         "triangle",
         {{{0.0f, -0.60f}, {1.0f, 0.15f, 0.25f}},
          {{0.62f, 0.48f}, {0.15f, 0.95f, 0.45f}},
          {{-0.62f, 0.48f}, {0.24f, 0.42f, 1.0f}}},
         {0, 1, 2});
-  }
-
-  void buildGraph() override {
     auto desc = RasterPassDesc::offscreen("triangle", VK_FORMAT_R8G8B8A8_UNORM,
                                           CanvasVBO::vertexInputDesc());
     desc.clearColor(0.025f, 0.035f, 0.055f, 1.0f);
@@ -69,8 +66,8 @@ private:
         .vertexShader(ShaderModuleDesc::vertexGlslSource(vertexShader))
         .fragmentShader(ShaderModuleDesc::fragmentGlslSource(fragmentShader));
 
-    auto &triangle = engine().graph().raster("triangle", std::move(desc));
-    triangle.mesh(engine().resources().mesh("triangle"));
+    auto &triangle = engine().graph().raster("triangle", desc);
+    triangle.mesh(mesh);
     engine().output(triangle);
   }
 
@@ -143,7 +140,9 @@ extern "C" void ANativeActivity_onCreate(ANativeActivity *activity, void *,
       static_cast<TriangleActivity *>(owner->instance)->stopRendering();
     };
     activity->callbacks->onDestroy = [](ANativeActivity *owner) {
-      delete static_cast<TriangleActivity *>(owner->instance);
+      std::unique_ptr<TriangleActivity> state{
+          static_cast<TriangleActivity *>(owner->instance)};
+      owner->instance = nullptr;
     };
     activity->instance = state.release();
   } catch (const std::exception &error) {

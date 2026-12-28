@@ -5,46 +5,16 @@
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/compute_pipeline.hh"
-#include "vulkgraph/pipe/descriptors/pool.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/res/shader/module.hh"
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace vulkgraph::exec {
 
 struct ComputePassDesc {
-  std::vector<pipe::DescriptorSetDesc> descriptorLayouts{};
   pipe::ComputePipelineDesc pipeline{};
   VkExtent3D groupCount{1, 1, 1};
-
-  auto layout(uint32_t setIndex) -> pipe::DescriptorSetDesc & {
-    if (setIndex >= descriptorLayouts.size()) {
-      descriptorLayouts.resize(static_cast<size_t>(setIndex) + 1);
-    }
-    return descriptorLayouts[setIndex];
-  }
-
-  auto storage(uint32_t setIndex, uint32_t binding) -> ComputePassDesc & {
-    layout(setIndex).storage(binding, VK_SHADER_STAGE_COMPUTE_BIT);
-    return *this;
-  }
-
-  auto storageImage(uint32_t setIndex, uint32_t binding) -> ComputePassDesc & {
-    layout(setIndex).storageImage(binding, VK_SHADER_STAGE_COMPUTE_BIT);
-    return *this;
-  }
-
-  auto uniform(uint32_t setIndex, uint32_t binding) -> ComputePassDesc & {
-    layout(setIndex).uniform(binding, VK_SHADER_STAGE_COMPUTE_BIT);
-    return *this;
-  }
-
-  auto texture(uint32_t setIndex, uint32_t binding) -> ComputePassDesc & {
-    layout(setIndex).texture(binding, VK_SHADER_STAGE_COMPUTE_BIT);
-    return *this;
-  }
 
   auto shader(std::string name, res::ShaderModuleDesc shaderDesc)
       -> ComputePassDesc & {
@@ -95,7 +65,7 @@ private:
   }
 };
 
-class ComputePass final : public Pass, public DescriptorSetsCapability {
+class ComputePass final : public Pass, public DescriptorCapability {
 public:
   explicit ComputePass(std::string name, Executor &executor,
                        const core::Device &device);
@@ -120,7 +90,6 @@ private:
   Executor &executor_;
 
   // components
-  pipe::DescriptorPool descriptor_pool_;
   ComputePassDesc desc_{};
   pipe::ComputePipeline pipeline_;
 

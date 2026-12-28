@@ -245,8 +245,9 @@ private:
   template <typename T>
   auto store(std::string_view key, std::unique_ptr<T> resource) -> T & {
     auto &value = *resource;
-    Owner owner{resource.release(),
-                [](void *data) -> void { delete static_cast<T *>(data); }};
+    Owner owner{resource.release(), [](void *data) {
+                  std::default_delete<T>{}(static_cast<T *>(data));
+                }};
     if (!resources_.try_emplace(std::string(key), typeid(T), std::move(owner))
              .second) {
       VULKGRAPH_SCENE_ERROR("Resource '{}' already exists", key);

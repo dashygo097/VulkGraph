@@ -32,7 +32,7 @@ struct ShaderEditorPipelineState {
 
 class ShaderEditor final : public UiComponent {
 public:
-  explicit ShaderEditor(ImFont &codeFont);
+  explicit ShaderEditor(ImFont &codeFont, const core::Device &device);
   ~ShaderEditor() override = default;
 
   void attachGraph(exec::Graph &graph);
@@ -61,6 +61,7 @@ private:
 
   // dependencies
   std::reference_wrapper<ImFont> code_font_;
+  const core::Device &device_;
   std::vector<PipelineSource> pipeline_sources_{};
 
   // components
@@ -92,6 +93,8 @@ private:
   void reloadFromPipelineIfChanged();
   void refreshFileBackedShaders(const std::vector<PipelineTarget> &targets);
   [[nodiscard]] auto applyToPipeline(bool saveFiles) -> bool;
+  void apply(const PipelineTarget &target,
+             std::vector<pipe::GraphicsShaderStageDesc> shaders);
   void renderTargetSelector(const std::vector<PipelineTarget> &targets);
 
   // editor state

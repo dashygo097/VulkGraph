@@ -15,12 +15,11 @@
 
 namespace vulkgraph::exec {
 
-Graph::Graph(Executor &executor) : executor_(executor) {}
+Graph::Graph(Executor &executor, const core::Device &device,
+             const core::CommandPool &commandPool)
+    : executor_(executor), device_(device), command_pool_(commandPool) {}
 
-Graph::~Graph() {
-  executor_.waitForPendingSubmissions();
-  destroy();
-}
+Graph::~Graph() { destroy(); }
 
 void Graph::ensureBuilding() const {
   if (state_ != State::Building) {
@@ -44,7 +43,7 @@ auto Graph::addConfiguredPass(std::string name, const Desc &desc,
 auto Graph::compute(std::string name, const ComputePassDesc &desc)
     -> ComputePass & {
   return addConfiguredPass<ComputePass>(std::move(name), desc, executor_,
-                                        executor_.device());
+                                        device_);
 }
 
 auto Graph::raster(std::string name, const RasterPassDesc &desc)
@@ -52,7 +51,7 @@ auto Graph::raster(std::string name, const RasterPassDesc &desc)
   auto resolved = desc;
   resolved.target = desc.target.resolve(framebuffer_);
   return addConfiguredPass<RasterPass>(std::move(name), resolved, executor_,
-                                       executor_.device());
+                                       device_);
 }
 
 auto Graph::overlay(std::string name, const Pass &source,
@@ -65,8 +64,7 @@ auto Graph::overlay(std::string name, const Pass &source,
         source.name());
   }
   return addConfiguredPass<OverlayPass>(std::move(name), desc, executor_,
-                                        executor_.device(),
-                                        executor_.commandPool(), source);
+                                        device_, command_pool_, source);
 }
 
 auto Graph::fullscreen(std::string name, const FullscreenPassDesc &desc)
@@ -74,20 +72,20 @@ auto Graph::fullscreen(std::string name, const FullscreenPassDesc &desc)
   auto resolved = desc;
   resolved.target = desc.target.resolve(framebuffer_);
   return addConfiguredPass<FullscreenPass>(std::move(name), resolved, executor_,
-                                           executor_.device());
+                                           device_);
 }
 
 auto Graph::present(std::string name, const PresentPassDesc &desc,
                     const Presentation &presentation) -> PresentPass & {
   return addConfiguredPass<PresentPass>(std::move(name), desc, executor_,
-                                        executor_.device(), presentation);
+                                        device_, presentation);
 }
 
 auto Graph::ui(std::string name, const UiPassDesc &desc,
                const Presentation &presentation, vulkgraph::ui::UI &ui)
     -> UiPass & {
-  return addConfiguredPass<UiPass>(std::move(name), desc, executor_,
-                                   executor_.device(), presentation, ui);
+  return addConfiguredPass<UiPass>(std::move(name), desc, executor_, device_,
+                                   presentation, ui);
 }
 
 auto Graph::sample(Pass &consumer, const Pass &source, uint32_t set,
@@ -114,18 +112,32 @@ auto Graph::sample(Pass &consumer, const Pass &source, uint32_t set,
     VULKGRAPH_EXEC_ERROR(
         "Both passes must belong to the graph before connecting them");
   }
-  const auto descriptors = consumer.capability<DescriptorSetsCapability>();
+
+  const auto descriptors = consumer.capability<DescriptorCapability>();
   if (!descriptors || set >= descriptors->get().descriptorSets(0).size()) {
     VULKGRAPH_EXEC_ERROR("Pass '{}' does not declare descriptor set {}",
                          consumer.name(), set);
   }
+
+  const auto &descriptorsForSet = descriptors->get().descriptorSets().at(set);
+  if (!descriptorsForSet.has(binding) ||
+      descriptorsForSet.type(binding) !=
+          VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) {
+    VULKGRAPH_EXEC_ERROR(
+        "Pass '{}' has no sampled attachment at set {}, binding {}",
+        consumer.name(), set, binding);
+  }
+
   const auto location = std::tuple{consumerIndex, set, binding};
+
   if (sampled_targets_.count(location)) {
     VULKGRAPH_EXEC_ERROR("Pass '{}' already samples at set {}, binding {}",
                          consumer.name(), set, binding);
   }
+
   consumer.dependsOn(source);
   sampled_targets_.emplace(location, std::pair{sourceIndex, aspect});
+
   return *this;
 }
 
@@ -158,12 +170,14 @@ void Graph::compile() {
     }
   }
 
+  const auto queueFlags =
+      device_.queueFamilies().at(command_pool_.queueFamily()).queueFlags;
   for (const auto &pass : passes_) {
     const auto flags = pass->requiredQueueFlags();
-    if ((executor_.queueFlags() & flags) != flags) {
+    if ((queueFlags & flags) != flags) {
       VULKGRAPH_EXEC_ERROR(
           "Pass '{}' requires queue flags {:#x}, queue provides {:#x}",
-          pass->name(), flags, executor_.queueFlags());
+          pass->name(), flags, queueFlags);
     }
     for (const auto &[slice, scope] : pass->buffers()) {
       if (!slice.valid()) {
@@ -398,7 +412,7 @@ void Graph::bindAttachments(size_t consumerIndex) {
     const auto &[producer, aspect] = input->second;
     const auto &source = *passes_[producer];
     const auto target = source.capability<RenderTargetCapability>();
-    const auto descriptors = pass.capability<DescriptorSetsCapability>();
+    const auto descriptors = pass.capability<DescriptorCapability>();
     if (!target || !descriptors) {
       VULKGRAPH_EXEC_ERROR("Sampled target '{}' is unavailable for pass '{}'",
                            source.name(), pass.name());
@@ -412,8 +426,11 @@ void Graph::bindAttachments(size_t consumerIndex) {
         VULKGRAPH_EXEC_ERROR("Pass '{}' lacks the sampled image aspect",
                              source.name());
       }
-      descriptors->get().descriptorSets(frame).at(set).texture(binding,
-                                                               attachment);
+      if ((attachment.usage() & VK_IMAGE_USAGE_SAMPLED_BIT) == 0) {
+        VULKGRAPH_EXEC_ERROR("Pass '{}' attachment is not sampleable",
+                             source.name());
+      }
+      descriptors->get().bind(set, binding, frame, attachment);
     }
   }
 }
@@ -436,6 +453,7 @@ void Graph::resize(VkExtent2D framebuffer) {
     VULKGRAPH_EXEC_ERROR(
         "Graph resize requires an empty graph or a created graph");
   }
+  executor_.waitForPendingSubmissions();
   try {
     for (const auto index : ordered_passes_) {
       passes_[index]->resize(framebuffer);
@@ -450,6 +468,7 @@ void Graph::resize(VkExtent2D framebuffer) {
 
 void Graph::destroy() noexcept {
   if (state_ == State::Created) {
+    executor_.waitForPendingSubmissions();
     for (auto it = ordered_passes_.rbegin(); it != ordered_passes_.rend();
          ++it) {
       passes_[*it]->destroy();

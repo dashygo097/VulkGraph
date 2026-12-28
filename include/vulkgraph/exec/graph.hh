@@ -23,7 +23,8 @@ namespace vulkgraph::exec {
 
 class Graph {
 public:
-  explicit Graph(Executor &executor);
+  explicit Graph(Executor &executor, const core::Device &device,
+                 const core::CommandPool &commandPool);
   ~Graph();
 
   Graph(const Graph &) = delete;
@@ -99,20 +100,27 @@ private:
     Created,
   };
 
+  // dependencies
   Executor &executor_;
+  const core::Device &device_;
+  const core::CommandPool &command_pool_;
+
+  // components
+  std::vector<std::unique_ptr<Pass>> passes_{};
+
+  // states
   std::vector<res::BufferSlice> readbacks_{};
   std::vector<VkMemoryBarrier2> barriers_{};
-  std::vector<std::unique_ptr<Pass>> passes_{};
   std::map<std::tuple<size_t, uint32_t, uint32_t>,
            std::pair<size_t, VkImageAspectFlagBits>>
       sampled_targets_{};
   std::vector<size_t> ordered_passes_{};
   std::vector<std::vector<size_t>> dependent_passes_{};
 
-  // states
   State state_{State::Building};
   VkExtent2D framebuffer_{};
 
+  // helpers
   template <typename PassT, typename Desc, typename... Args>
   auto addConfiguredPass(std::string name, const Desc &desc, Args &&...args)
       -> PassT &;

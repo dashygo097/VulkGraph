@@ -4,7 +4,6 @@
 #include "vulkgraph/exec/capability.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/pipe/descriptors/pool.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
@@ -13,35 +12,12 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 
 namespace vulkgraph::exec {
 
 struct FullscreenPassDesc {
   pipe::OffscreenTargetDesc target{};
-  std::vector<pipe::DescriptorSetDesc> descriptorLayouts{};
   pipe::GraphicsPipelineDesc pipeline{};
-
-  auto layout(uint32_t setIndex) -> pipe::DescriptorSetDesc & {
-    if (setIndex >= descriptorLayouts.size()) {
-      descriptorLayouts.resize(static_cast<size_t>(setIndex) + 1);
-    }
-    return descriptorLayouts[setIndex];
-  }
-
-  auto uniform(uint32_t setIndex, uint32_t binding,
-               VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT)
-      -> FullscreenPassDesc & {
-    layout(setIndex).uniform(binding, stages);
-    return *this;
-  }
-
-  auto texture(uint32_t setIndex, uint32_t binding,
-               VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT)
-      -> FullscreenPassDesc & {
-    layout(setIndex).texture(binding, stages);
-    return *this;
-  }
 
   auto clearColor(float r, float g, float b, float a) -> FullscreenPassDesc & {
     target.colorClear = {{r, g, b, a}};
@@ -71,7 +47,7 @@ struct FullscreenPassDesc {
 class FullscreenPass final : public Pass,
                              public GraphicsPipelineCapability,
                              public RenderTargetCapability,
-                             public DescriptorSetsCapability {
+                             public DescriptorCapability {
 public:
   explicit FullscreenPass(std::string name, Executor &executor,
                           const core::Device &device);
@@ -106,7 +82,6 @@ private:
   const core::Device &device_;
 
   // components
-  pipe::DescriptorPool descriptor_pool_;
   pipe::GraphicsPipeline pipeline_;
   FullscreenPassDesc desc_{};
   std::unique_ptr<pipe::OffscreenTarget> target_{};

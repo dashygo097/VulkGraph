@@ -19,10 +19,6 @@ public:
   UniformBuffer(UniformBuffer &&) noexcept = default;
   auto operator=(UniformBuffer &&) -> UniformBuffer & = delete;
 
-  [[nodiscard]] auto descriptorInfo() const -> VkDescriptorBufferInfo {
-    return Buffer::slice(0, size()).descriptorInfo();
-  }
-
   template <typename T> void update(const T &object) {
     static_assert(std::is_trivially_copyable_v<T>,
                   "UniformBuffer data must be trivially copyable");

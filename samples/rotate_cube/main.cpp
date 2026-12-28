@@ -35,36 +35,19 @@ auto main(int, char **) -> int {
                  .resizable = false});
 
   // instance
-  InstanceDesc instDesc{};
-  instDesc.name = "rotate_cube";
-  instDesc.version = VK_MAKE_VERSION(1, 0, 0);
-  instDesc.presentation = true;
-
   Instance instance;
-  instance.update(instDesc);
+  instance.update({.name = "rotate_cube", .presentation = true});
 
-  // surface
+  // surface and device
   Surface surface{instance, window};
-
-  // device
-  DeviceDesc deviceDesc{};
-
   Device device{instance, surface};
-  device.update(deviceDesc);
+  device.update({});
 
-  // swapchain
-  SwapchainDesc swapchainDesc{};
-  swapchainDesc.extent = {window.width(), window.height()};
-
+  // swapchain and command pool
   Swapchain swapchain{surface, device};
-  swapchain.update(swapchainDesc);
-
-  // command pool
-  CommandPoolDesc commandPoolDesc{};
-  commandPoolDesc.queueRole = CommandQueueRole::Graphics;
-
+  swapchain.update({.extent = {window.width(), window.height()}});
   CommandPool commandPool{device};
-  commandPool.update(commandPoolDesc);
+  commandPool.update({.queueRole = CommandQueueRole::Graphics});
 
   ResourceTree resources{device, commandPool, MAX_FRAMES_IN_FLIGHT};
 
@@ -92,8 +75,8 @@ auto main(int, char **) -> int {
 
   // render graph
   Executor executor{device, commandPool, MAX_FRAMES_IN_FLIGHT};
-  Presentation presentation{executor, swapchain};
-  Graph graph{executor};
+  Presentation presentation{executor, device, commandPool, swapchain};
+  Graph graph{executor, device, commandPool};
 
   auto &sceneUniforms = resources.createUniformBuffer<CameraUBO>("camera");
   auto &modelUniforms =
@@ -112,7 +95,6 @@ auto main(int, char **) -> int {
   auto cubeDesc = RasterPassDesc::offscreen(
       "cube", swapchain.extent2D(), VK_FORMAT_R8G8B8A8_UNORM,
       VK_FORMAT_D32_SFLOAT, std::move(vertexInput));
-  cubeDesc.uniform(0, 0).uniform(0, 1);
   cubeDesc.pipeline
       .vertexShader(
           ShaderModuleDesc::vertexGlslFile(fs.resolve("shaders/cube.vert")))
@@ -122,7 +104,7 @@ auto main(int, char **) -> int {
 
   auto &raster = graph.raster("cube", cubeDesc);
   raster.mesh(cube);
-  raster.uniform(0, 0, sceneUniforms).uniform(0, 1, modelUniforms);
+  raster.bind(0, 0, sceneUniforms).bind(0, 1, modelUniforms);
 
   auto &output = graph.present("present", {}, presentation);
   graph.sample(output, raster, 0, 0);
@@ -161,20 +143,15 @@ auto main(int, char **) -> int {
     }
     executor.beginRecording();
 
-    const auto frameSlot = executor.frameSlot();
-
-    const auto placement = glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
-    const auto model =
-        glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f});
-
-    const CameraUBO uniform{camera.view(), camera.proj()};
-    sceneUniforms[frameSlot].update(uniform);
-    modelUniforms[frameSlot].update(model);
+    const auto frame = executor.frameSlot();
+    const auto placement =
+        glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
+    sceneUniforms[frame].update(CameraUBO{camera.view(), camera.proj()});
+    modelUniforms[frame].update(
+        glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f}));
 
     graph.record();
-
     const auto presented = presentation.present();
-
     timer.endFrame();
     if (presented != VK_SUCCESS) {
       break;

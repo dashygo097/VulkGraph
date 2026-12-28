@@ -10,48 +10,26 @@ namespace vulkgraph::exec {
 
 RasterPass::RasterPass(std::string name, Executor &executor,
                        const core::Device &device)
-    : Pass(std::move(name)), executor_(executor), device_(device),
-      descriptor_pool_(device), pipeline_(device) {}
+    : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
+      device_(device), pipeline_(device, layout_) {}
 
 RasterPass::~RasterPass() { destroy(); }
 
 void RasterPass::onCreate() {
   validate(desc_);
-
-  target_ = std::make_unique<pipe::OffscreenTarget>(device_);
-  target_->update(desc_.target);
-
-  if (!descriptor_pool_.valid() && !desc_.descriptorLayouts.empty()) {
-    descriptor_pool_.create();
-    for (auto &sets : descriptor_sets_) {
-      for (auto &set : sets) {
-        set.create();
-      }
-    }
+  if (!target_) {
+    target_ = std::make_unique<pipe::OffscreenTarget>(device_);
+    target_->update(desc_.target);
   }
-
-  auto pipeline = desc_.pipeline;
-  pipeline.rendering(desc_.target);
-  if (pipeline.layout.setLayouts.empty()) {
-    for (const auto &set : descriptor_sets_.front()) {
-      pipeline.layout.setLayouts.push_back(set.layout());
-    }
-  } else if (pipeline.layout.setLayouts.size() <
-             descriptor_sets_.front().size()) {
-    VULKGRAPH_EXEC_ERROR(
-        "Pass '{}' has more descriptor sets than its pipeline layout", name());
+  if (!pipeline_.valid()) {
+    pipeline_.create();
   }
-  pipeline_.update(pipeline);
+  createDescriptors();
 }
 
 void RasterPass::onDestroy() noexcept {
   pipeline_.destroy();
-  for (auto &sets : descriptor_sets_) {
-    for (auto &set : sets) {
-      set.destroy();
-    }
-  }
-  descriptor_pool_.destroy();
+  destroyDescriptors();
   target_.reset();
 }
 
@@ -64,17 +42,18 @@ void RasterPass::update(const RasterPassDesc &desc) {
         name());
   }
   validate(desc);
-  const auto frames = executor_.framesInFlight();
-  descriptor_sets_.clear();
-  descriptor_pool_.update(
-      pipe::DescriptorPoolDesc::sets(desc.descriptorLayouts, frames));
-  descriptor_sets_.resize(frames);
-  for (const auto &layoutDesc : desc.descriptorLayouts) {
-    auto sets = descriptor_pool_.allocate(layoutDesc, frames);
-    for (uint32_t frame = 0; frame < frames; ++frame) {
-      descriptor_sets_[frame].push_back(std::move(sets[frame]));
-    }
+  auto target = std::make_unique<pipe::OffscreenTarget>(device_);
+  target->update(desc.target);
+  auto pipeline = desc.pipeline;
+  pipeline.rendering(desc.target);
+  pipeline_.update(pipeline);
+  resetDescriptors();
+  for (const auto &module : pipeline_.shaderModules()) {
+    reflectDescriptors(*module->reflection());
   }
+  allocateDescriptors(executor_.framesInFlight());
+  pipeline_.create();
+  target_ = std::move(target);
   desc_ = desc;
 }
 
@@ -123,16 +102,17 @@ void RasterPass::record() {
     VULKGRAPH_EXEC_ERROR("RasterPass '{}' recorded before create", name());
   }
 
+  const auto frame = executor_.frameSlot();
+  flushDescriptors(frame);
   executor_.beginRendering(*target_);
-  executor_.bindPipeline(pipeline_);
+  executor_.bindPipeline(pipeline_, layout_);
 
   const auto commands = executor_.commandBuffer();
   uint32_t setIndex = 0;
-  for (auto &set : descriptorSets(executor_.frameSlot())) {
-    set.flush();
+  for (const auto &set : descriptorSets(frame)) {
     const auto handle = set.set();
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            pipeline_.layout(), setIndex++, 1, &handle, 0,
+                            layout_.layout(), setIndex++, 1, &handle, 0,
                             nullptr);
   }
 

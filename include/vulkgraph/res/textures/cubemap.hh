@@ -3,7 +3,6 @@
 #include "vulkgraph/core/command/pool.hh"
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/res/buffer.hh"
-#include "vulkgraph/res/image.hh"
 #include "vulkgraph/res/sampler.hh"
 #include "vulkgraph/res/texture.hh"
 #include <array>
@@ -14,9 +13,12 @@ namespace vulkgraph::res {
 
 struct CubemapDesc {
   std::array<std::string, 6> facePaths{};
+
   VkFormat format{VK_FORMAT_R8G8B8A8_SRGB};
   VkImageLayout layout{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+
   std::optional<SamplerDesc> sampler{};
+
   bool forceRgba{true};
 
   [[nodiscard]] static auto
@@ -58,15 +60,11 @@ public:
       -> const std::array<std::string, 6> & {
     return desc_.facePaths;
   }
-  [[nodiscard]] auto sampler() const noexcept -> VkSampler {
+  [[nodiscard]] auto sampler() const noexcept -> VkSampler override {
     return sampler_ ? sampler_->sampler() : VK_NULL_HANDLE;
   }
   [[nodiscard]] auto hasSampler() const noexcept -> bool {
     return sampler() != VK_NULL_HANDLE;
-  }
-  [[nodiscard]] auto descriptorInfo() const noexcept
-      -> VkDescriptorImageInfo override {
-    return {sampler(), imageView(), layout()};
   }
 
 private:

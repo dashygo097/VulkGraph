@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
+#include "vulkgraph/pipe/pipeline_layout.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/res/shader/module.hh"
 #include <algorithm>
@@ -18,7 +19,6 @@ namespace vulkgraph::pipe {
 struct GraphicsShaderStageDesc {
   VkShaderStageFlagBits stage{VK_SHADER_STAGE_VERTEX_BIT};
   res::ShaderModuleDesc module{};
-  std::string entryPoint{"main"};
 
   auto shaderStage(VkShaderStageFlagBits shaderStage) noexcept
       -> GraphicsShaderStageDesc & {
@@ -32,114 +32,40 @@ struct GraphicsShaderStageDesc {
     return *this;
   }
 
-  auto entry(std::string name) -> GraphicsShaderStageDesc & {
-    entryPoint = std::move(name);
-    return *this;
-  }
-
   [[nodiscard]] static auto make(VkShaderStageFlagBits stage,
-                                 res::ShaderModuleDesc module,
-                                 std::string entryPoint = "main")
+                                 res::ShaderModuleDesc module)
       -> GraphicsShaderStageDesc {
-    GraphicsShaderStageDesc desc{};
-    desc.stage = stage;
-    desc.module = std::move(module);
-    desc.entryPoint = std::move(entryPoint);
-    return desc;
+    return {stage, std::move(module)};
   }
 
-  [[nodiscard]] static auto vertex(res::ShaderModuleDesc module,
-                                   std::string entryPoint = "main")
+  [[nodiscard]] static auto vertex(res::ShaderModuleDesc module)
       -> GraphicsShaderStageDesc {
-    return make(VK_SHADER_STAGE_VERTEX_BIT, std::move(module),
-                std::move(entryPoint));
+    return make(VK_SHADER_STAGE_VERTEX_BIT, std::move(module));
   }
 
-  [[nodiscard]] static auto fragment(res::ShaderModuleDesc module,
-                                     std::string entryPoint = "main")
+  [[nodiscard]] static auto fragment(res::ShaderModuleDesc module)
       -> GraphicsShaderStageDesc {
-    return make(VK_SHADER_STAGE_FRAGMENT_BIT, std::move(module),
-                std::move(entryPoint));
+    return make(VK_SHADER_STAGE_FRAGMENT_BIT, std::move(module));
   }
 
-  [[nodiscard]] static auto geometry(res::ShaderModuleDesc module,
-                                     std::string entryPoint = "main")
+  [[nodiscard]] static auto geometry(res::ShaderModuleDesc module)
       -> GraphicsShaderStageDesc {
-    return make(VK_SHADER_STAGE_GEOMETRY_BIT, std::move(module),
-                std::move(entryPoint));
+    return make(VK_SHADER_STAGE_GEOMETRY_BIT, std::move(module));
   }
 
-  [[nodiscard]] static auto tessControl(res::ShaderModuleDesc module,
-                                        std::string entryPoint = "main")
+  [[nodiscard]] static auto tessControl(res::ShaderModuleDesc module)
       -> GraphicsShaderStageDesc {
-    return make(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, std::move(module),
-                std::move(entryPoint));
+    return make(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, std::move(module));
   }
 
-  [[nodiscard]] static auto tessEvaluation(res::ShaderModuleDesc module,
-                                           std::string entryPoint = "main")
+  [[nodiscard]] static auto tessEvaluation(res::ShaderModuleDesc module)
       -> GraphicsShaderStageDesc {
-    return make(VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, std::move(module),
-                std::move(entryPoint));
+    return make(VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, std::move(module));
   }
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
-    return !entryPoint.empty() && module.isValid();
+    return module.isValid();
   }
-};
-
-struct GraphicsPipelineLayoutDesc {
-  std::vector<VkDescriptorSetLayout> setLayouts{};
-  std::vector<VkPushConstantRange> pushConstants{};
-
-  auto setLayout(VkDescriptorSetLayout layout) -> GraphicsPipelineLayoutDesc & {
-    setLayouts.push_back(layout);
-    return *this;
-  }
-
-  auto setLayout(uint32_t index, VkDescriptorSetLayout layout)
-      -> GraphicsPipelineLayoutDesc & {
-    if (setLayouts.size() <= index) {
-      setLayouts.resize(static_cast<size_t>(index) + 1U, VK_NULL_HANDLE);
-    }
-    setLayouts[index] = layout;
-    return *this;
-  }
-
-  auto descriptorSetLayouts(std::vector<VkDescriptorSetLayout> layouts)
-      -> GraphicsPipelineLayoutDesc & {
-    setLayouts = std::move(layouts);
-    return *this;
-  }
-
-  auto clearSetLayouts() noexcept -> GraphicsPipelineLayoutDesc & {
-    setLayouts.clear();
-    return *this;
-  }
-
-  auto pushConstant(VkPushConstantRange range) -> GraphicsPipelineLayoutDesc & {
-    pushConstants.push_back(range);
-    return *this;
-  }
-
-  auto pushConstant(VkShaderStageFlags stageFlags, uint32_t offset,
-                    uint32_t size) -> GraphicsPipelineLayoutDesc & {
-    pushConstants.push_back({stageFlags, offset, size});
-    return *this;
-  }
-
-  auto pushConstantRanges(std::vector<VkPushConstantRange> ranges)
-      -> GraphicsPipelineLayoutDesc & {
-    pushConstants = std::move(ranges);
-    return *this;
-  }
-
-  auto clearPushConstants() noexcept -> GraphicsPipelineLayoutDesc & {
-    pushConstants.clear();
-    return *this;
-  }
-
-  [[nodiscard]] static auto empty() -> GraphicsPipelineLayoutDesc { return {}; }
 };
 
 struct GraphicsInputAssemblyDesc {
@@ -984,7 +910,6 @@ struct GraphicsPipelineDesc {
   std::vector<VkVertexInputBindingDescription> vertexBindings{};
   std::vector<VkVertexInputAttributeDescription> vertexAttributes{};
 
-  GraphicsPipelineLayoutDesc layout{};
   GraphicsInputAssemblyDesc inputAssembly{};
   GraphicsTessellationDesc tessellation{};
   GraphicsViewportDesc viewport{};
@@ -1046,34 +971,6 @@ struct GraphicsPipelineDesc {
     return *this;
   }
 
-  auto layoutDesc(GraphicsPipelineLayoutDesc desc) -> GraphicsPipelineDesc & {
-    layout = std::move(desc);
-    return *this;
-  }
-
-  auto descriptorSetLayout(VkDescriptorSetLayout setLayout)
-      -> GraphicsPipelineDesc & {
-    layout.setLayout(setLayout);
-    return *this;
-  }
-
-  auto descriptorSetLayout(uint32_t index, VkDescriptorSetLayout setLayout)
-      -> GraphicsPipelineDesc & {
-    layout.setLayout(index, setLayout);
-    return *this;
-  }
-
-  auto pushConstant(VkPushConstantRange range) -> GraphicsPipelineDesc & {
-    layout.pushConstant(range);
-    return *this;
-  }
-
-  auto pushConstant(VkShaderStageFlags stageFlags, uint32_t offset,
-                    uint32_t size) -> GraphicsPipelineDesc & {
-    layout.pushConstant(stageFlags, offset, size);
-    return *this;
-  }
-
   auto shader(GraphicsShaderStageDesc shaderDesc) -> GraphicsPipelineDesc & {
     const auto existing = std::find_if(
         shaders.begin(), shaders.end(),
@@ -1088,10 +985,9 @@ struct GraphicsPipelineDesc {
     return *this;
   }
 
-  auto shader(VkShaderStageFlagBits stage, res::ShaderModuleDesc shaderDesc,
-              std::string entryPoint = "main") -> GraphicsPipelineDesc & {
-    return shader(GraphicsShaderStageDesc::make(stage, std::move(shaderDesc),
-                                                std::move(entryPoint)));
+  auto shader(VkShaderStageFlagBits stage, res::ShaderModuleDesc shaderDesc)
+      -> GraphicsPipelineDesc & {
+    return shader(GraphicsShaderStageDesc::make(stage, std::move(shaderDesc)));
   }
 
   auto shadersList(std::vector<GraphicsShaderStageDesc> shaderDescs)
@@ -1105,38 +1001,31 @@ struct GraphicsPipelineDesc {
     return *this;
   }
 
-  auto vertexShader(res::ShaderModuleDesc shaderDesc,
-                    std::string entryPoint = "main") -> GraphicsPipelineDesc & {
-    return shader(VK_SHADER_STAGE_VERTEX_BIT, std::move(shaderDesc),
-                  std::move(entryPoint));
-  }
-
-  auto fragmentShader(res::ShaderModuleDesc shaderDesc,
-                      std::string entryPoint = "main")
+  auto vertexShader(res::ShaderModuleDesc shaderDesc)
       -> GraphicsPipelineDesc & {
-    return shader(VK_SHADER_STAGE_FRAGMENT_BIT, std::move(shaderDesc),
-                  std::move(entryPoint));
+    return shader(VK_SHADER_STAGE_VERTEX_BIT, std::move(shaderDesc));
   }
 
-  auto geometryShader(res::ShaderModuleDesc shaderDesc,
-                      std::string entryPoint = "main")
+  auto fragmentShader(res::ShaderModuleDesc shaderDesc)
       -> GraphicsPipelineDesc & {
-    return shader(VK_SHADER_STAGE_GEOMETRY_BIT, std::move(shaderDesc),
-                  std::move(entryPoint));
+    return shader(VK_SHADER_STAGE_FRAGMENT_BIT, std::move(shaderDesc));
   }
 
-  auto tessControlShader(res::ShaderModuleDesc shaderDesc,
-                         std::string entryPoint = "main")
+  auto geometryShader(res::ShaderModuleDesc shaderDesc)
+      -> GraphicsPipelineDesc & {
+    return shader(VK_SHADER_STAGE_GEOMETRY_BIT, std::move(shaderDesc));
+  }
+
+  auto tessControlShader(res::ShaderModuleDesc shaderDesc)
       -> GraphicsPipelineDesc & {
     return shader(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT,
-                  std::move(shaderDesc), std::move(entryPoint));
+                  std::move(shaderDesc));
   }
 
-  auto tessEvaluationShader(res::ShaderModuleDesc shaderDesc,
-                            std::string entryPoint = "main")
+  auto tessEvaluationShader(res::ShaderModuleDesc shaderDesc)
       -> GraphicsPipelineDesc & {
     return shader(VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT,
-                  std::move(shaderDesc), std::move(entryPoint));
+                  std::move(shaderDesc));
   }
 
   auto inputAssemblyDesc(GraphicsInputAssemblyDesc desc)
@@ -1512,44 +1401,16 @@ struct GraphicsPipelineDesc {
 
 class GraphicsPipeline {
 public:
-  class Version {
-  public:
-    explicit Version(const core::Device &device,
-                     const VkPipelineLayoutCreateInfo &layoutInfo,
-                     VkGraphicsPipelineCreateInfo pipelineInfo,
-                     std::string_view name);
-    ~Version();
-
-    Version(const Version &) = delete;
-    auto operator=(const Version &) -> Version & = delete;
-
-    [[nodiscard]] auto pipeline() const noexcept -> VkPipeline {
-      return pipeline_;
-    }
-    [[nodiscard]] auto layout() const noexcept -> VkPipelineLayout {
-      return layout_;
-    }
-    [[nodiscard]] auto vertexBindings() const noexcept
-        -> const std::vector<VkVertexInputBindingDescription> & {
-      return vertex_bindings_;
-    }
-
-  private:
-    const core::Device &device_;
-    VkPipeline pipeline_{VK_NULL_HANDLE};
-    VkPipelineLayout layout_{VK_NULL_HANDLE};
-    std::vector<VkVertexInputBindingDescription> vertex_bindings_{};
-  };
-
-  explicit GraphicsPipeline(const core::Device &device);
+  explicit GraphicsPipeline(const core::Device &device,
+                            const PipelineLayout &layout);
   ~GraphicsPipeline();
 
   GraphicsPipeline(const GraphicsPipeline &) = delete;
   auto operator=(const GraphicsPipeline &) -> GraphicsPipeline & = delete;
 
+  void create();
   void destroy();
-  auto update(const GraphicsPipelineDesc &desc) -> bool;
-  auto updateShaders(std::vector<GraphicsShaderStageDesc> shaders) -> bool;
+  void update(const GraphicsPipelineDesc &desc);
 
   [[nodiscard]] auto name() const noexcept -> const std::string & {
     return desc_.name;
@@ -1569,9 +1430,19 @@ public:
     return desc_.stencilFormat;
   }
 
+  [[nodiscard]] auto shaders() noexcept
+      -> std::vector<GraphicsShaderStageDesc> & {
+    return shaders_;
+  }
+
   [[nodiscard]] auto shaders() const noexcept
       -> const std::vector<GraphicsShaderStageDesc> & {
-    return desc_.shaders;
+    return shaders_;
+  }
+
+  [[nodiscard]] auto shaderModules() noexcept
+      -> std::vector<std::unique_ptr<res::ShaderModule>> & {
+    return shader_modules_;
   }
 
   [[nodiscard]] auto shaderModules() const noexcept
@@ -1579,17 +1450,8 @@ public:
     return shader_modules_;
   }
 
-  [[nodiscard]] auto layout() const noexcept -> VkPipelineLayout {
-    return version_ ? version_->layout() : VK_NULL_HANDLE;
-  }
-
   [[nodiscard]] auto pipeline() const noexcept -> VkPipeline {
-    return version_ ? version_->pipeline() : VK_NULL_HANDLE;
-  }
-
-  [[nodiscard]] auto version() const noexcept
-      -> std::shared_ptr<const Version> {
-    return version_;
+    return static_cast<VkPipeline>(pipeline_.get());
   }
 
   [[nodiscard]] auto valid() const noexcept -> bool {
@@ -1601,11 +1463,13 @@ public:
 private:
   // dependencies
   const core::Device &device_;
+  const PipelineLayout &layout_;
 
   // components
   GraphicsPipelineDesc desc_{};
+  std::vector<GraphicsShaderStageDesc> shaders_{};
   std::vector<std::unique_ptr<res::ShaderModule>> shader_modules_{};
-  std::shared_ptr<const Version> version_{};
+  vk::UniquePipeline pipeline_{};
 
   // states
   uint64_t revision_{0};

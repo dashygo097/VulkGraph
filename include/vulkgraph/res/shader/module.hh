@@ -2,29 +2,32 @@
 
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/util/shader/glsl.hh"
+#include "vulkgraph/util/shader/reflection.hh"
 #include "vulkgraph/util/shader/slang.hh"
 #include "vulkgraph/util/shader/spirv.hh"
 #include <filesystem>
+#include <optional>
 
 namespace vulkgraph::res {
 
 enum class ShaderModuleSourceKind {
-  SpirvFile,
+  Spirv,
   Glsl,
   Slang,
 };
 
 struct ShaderModuleDesc {
-  ShaderModuleSourceKind sourceKind{ShaderModuleSourceKind::SpirvFile};
+  ShaderModuleSourceKind sourceKind{ShaderModuleSourceKind::Spirv};
 
   util::SpvCompileDesc spvCompile{};
   util::GlslCompileDesc glslCompile{};
   util::SlangCompileDesc slangCompile{};
+  std::string spvEntryPoint{"main"};
 
   [[nodiscard]] static auto spirvFile(const std::filesystem::path &path)
       -> ShaderModuleDesc {
     ShaderModuleDesc desc{};
-    desc.sourceKind = ShaderModuleSourceKind::SpirvFile;
+    desc.sourceKind = ShaderModuleSourceKind::Spirv;
     desc.spvCompile.path = path;
     return desc;
   }
@@ -113,11 +116,27 @@ struct ShaderModuleDesc {
   }
 
   void setEntryPoint(const std::string &entryPoint) {
-    if (sourceKind == ShaderModuleSourceKind::Glsl) {
+    switch (sourceKind) {
+    case ShaderModuleSourceKind::Spirv:
+      spvEntryPoint = entryPoint;
+      break;
+    case ShaderModuleSourceKind::Glsl:
       glslCompile.entryPoint = entryPoint;
-    } else if (sourceKind == ShaderModuleSourceKind::Slang) {
+      break;
+    case ShaderModuleSourceKind::Slang:
       slangCompile.entryPoint = entryPoint;
+      break;
     }
+  }
+
+  [[nodiscard]] auto entryPoint() const noexcept -> const std::string & {
+    if (sourceKind == ShaderModuleSourceKind::Glsl) {
+      return glslCompile.entryPoint;
+    }
+    if (sourceKind == ShaderModuleSourceKind::Slang) {
+      return slangCompile.entryPoint;
+    }
+    return spvEntryPoint;
   }
 
   [[nodiscard]] auto label() const -> std::string {
@@ -134,8 +153,8 @@ struct ShaderModuleDesc {
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
     switch (sourceKind) {
-    case ShaderModuleSourceKind::SpirvFile:
-      return spvCompile.isValid();
+    case ShaderModuleSourceKind::Spirv:
+      return spvCompile.isValid() && !spvEntryPoint.empty();
     case ShaderModuleSourceKind::Glsl:
       return glslCompile.isValid();
     case ShaderModuleSourceKind::Slang:
@@ -162,6 +181,11 @@ public:
     return vk_module_;
   }
 
+  [[nodiscard]] auto reflection() const noexcept
+      -> const std::optional<util::SpvReflection> & {
+    return reflection_;
+  }
+
   [[nodiscard]] auto valid() const noexcept -> bool {
     return vk_module_ != VK_NULL_HANDLE;
   }
@@ -173,6 +197,8 @@ private:
   // components
   ShaderModuleDesc desc_{};
   VkShaderModule vk_module_{VK_NULL_HANDLE};
+
+  std::optional<util::SpvReflection> reflection_{};
 };
 
 } // namespace vulkgraph::res

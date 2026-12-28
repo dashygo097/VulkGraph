@@ -147,35 +147,27 @@ private:
   }
 
   void buildGraph() override {
+    auto &graph = engine().graph();
     const auto positionInput = SurfaceVBO::positionInputDesc();
     auto shadowDesc = RasterPassDesc::shadowMap(ShadowPass, ShadowExtent,
                                                 DepthFormat, positionInput,
                                                 1.2f, 1.75f, VK_CULL_MODE_NONE);
-    shadowDesc.uniform(0, 0).uniform(0, 1);
     shadowDesc.pipeline.vertexShader(ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/shadow/shadow.vert")));
-    auto &shadow = engine().graph().raster(ShadowPass, shadowDesc);
+    auto &shadow = graph.raster(ShadowPass, shadowDesc);
 
     auto sceneDesc =
         RasterPassDesc::offscreen("Cornell lighting", HdrFormat, DepthFormat,
                                   SurfaceVBO::vertexInputDesc());
     sceneDesc.target.depthStencil->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    sceneDesc
-        .uniform(0, 0,
-                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
-        .uniform(0, 1,
-                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
-        .texture(0, 2)
-        .texture(0, 3)
-        .uniform(0, 4, VK_SHADER_STAGE_FRAGMENT_BIT)
-        .clearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    sceneDesc.clearColor(0.0f, 0.0f, 0.0f, 0.0f);
     sceneDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/cornell/cornell.vert")))
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/cornell/cornell.frag")))
         .noCull();
-    auto &lighting = engine().graph().raster("Cornell lighting", sceneDesc);
+    auto &lighting = graph.raster("Cornell lighting", sceneDesc);
 
     lighting.scene(engine().scene());
 
@@ -184,68 +176,57 @@ private:
     const auto &lightUniforms = resources.uniform("light");
     const auto &exhibitUniforms = resources.uniform("exhibits");
     const auto &environment = resources.cubemap("environment");
-    shadow.uniform(0, 0, lightUniforms).uniform(0, 1, exhibitUniforms);
-    lighting.uniform(0, 0, cameraUniforms)
-        .uniform(0, 1, exhibitUniforms)
-        .texture(0, 3, environment)
-        .uniform(0, 4, lightUniforms);
+    shadow.bind(0, 0, lightUniforms).bind(0, 1, exhibitUniforms);
+    lighting.bind(0, 0, cameraUniforms)
+        .bind(0, 1, exhibitUniforms)
+        .bind(0, 3, environment)
+        .bind(0, 4, lightUniforms);
 
     const auto fullscreenVertex = ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/composite/composite.vert"));
 
     auto extractDesc = FullscreenPassDesc::postProcess(
         "Bloom extract", HdrFormat, BloomDownsample);
-    extractDesc.texture(0, 0);
     extractDesc.pipeline.vertexShader(fullscreenVertex)
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/bloom/extract.frag")));
-    auto &extract = engine().graph().fullscreen("Bloom extract", extractDesc);
+    auto &extract = graph.fullscreen("Bloom extract", extractDesc);
 
     auto selectionDesc =
         OverlayPassDesc::wireframe(vulkgraph::pipe::GraphicsPipelineDesc::mesh(
             SelectionOverlay, positionInput.bindings,
             positionInput.attributes));
-    selectionDesc.uniform(0, 0).uniform(0, 1);
     selectionDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/selection/selection.vert")))
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/selection/selection.frag")));
-    auto &selection =
-        engine().graph().overlay(SelectionOverlay, lighting, selectionDesc);
+    auto &selection = graph.overlay(SelectionOverlay, lighting, selectionDesc);
     selection.dependsOn(extract);
-    selection.uniform(0, 0, cameraUniforms).uniform(0, 1, exhibitUniforms);
+    selection.bind(0, 0, cameraUniforms).bind(0, 1, exhibitUniforms);
 
-    auto horizontalDesc = FullscreenPassDesc::postProcess(
-        "Bloom horizontal", HdrFormat, BloomDownsample);
-    horizontalDesc.texture(0, 0);
+    auto horizontalDesc = extractDesc;
     const auto blur =
         ShaderModuleDesc::fragmentGlslFile(resolve("shaders/bloom/blur.frag"));
     auto horizontalShader = blur;
     horizontalShader.glslCompile.macros.emplace_back("HORIZONTAL", "1");
-    horizontalDesc.pipeline.vertexShader(fullscreenVertex)
+    horizontalDesc.pipeline.setName("Bloom horizontal")
         .fragmentShader(std::move(horizontalShader));
-    auto &horizontal =
-        engine().graph().fullscreen("Bloom horizontal", horizontalDesc);
+    auto &horizontal = graph.fullscreen("Bloom horizontal", horizontalDesc);
 
     auto verticalDesc = horizontalDesc;
     verticalDesc.pipeline.setName("Bloom vertical").fragmentShader(blur);
-    auto &vertical =
-        engine().graph().fullscreen("Bloom vertical", verticalDesc);
+    auto &vertical = graph.fullscreen("Bloom vertical", verticalDesc);
 
     auto compositeDesc = FullscreenPassDesc::postProcess(
         "Skybox and tone mapping", VK_FORMAT_R8G8B8A8_SRGB);
-    compositeDesc.texture(0, 0).texture(0, 1).texture(0, 2).uniform(0, 3);
     compositeDesc.pipeline.vertexShader(fullscreenVertex)
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/composite/composite.frag")));
-    auto &composite =
-        engine().graph().fullscreen("Skybox and tone mapping", compositeDesc);
-    composite.texture(0, 2, environment).uniform(0, 3, cameraUniforms);
+    auto &composite = graph.fullscreen("Skybox and tone mapping", compositeDesc);
+    composite.bind(0, 2, environment).bind(0, 3, cameraUniforms);
 
-    engine()
-        .graph()
-        .sample(lighting, shadow, 0, 2, VK_IMAGE_ASPECT_DEPTH_BIT)
+    graph.sample(lighting, shadow, 0, 2, VK_IMAGE_ASPECT_DEPTH_BIT)
         .sample(extract, lighting, 0, 0)
         .sample(horizontal, extract, 0, 0)
         .sample(vertical, horizontal, 0, 0)

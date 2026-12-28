@@ -37,58 +37,39 @@ private:
       shader_pipelines_{};
 
   glm::vec4 shadertoyMouse() const {
-    const auto mousePosition = viewportMousePosition();
-    const bool mouseDown =
-        inputTracer().isMouseButtonDown(vulkgraph::util::mouseButton::left);
-
-    return {mousePosition.x, mousePosition.y,
-            mouseDown ? mousePosition.x : 0.0f,
-            mouseDown ? mousePosition.y : 0.0f};
-  }
-
-  [[nodiscard]] auto fullscreenDesc(const std::string &name,
-                                    const std::string &fragmentShader,
-                                    uint32_t channels) -> FullscreenPassDesc {
-    auto desc =
-        FullscreenPassDesc::postProcess(name, VK_FORMAT_R16G16B16A16_SFLOAT);
-    desc.uniform(0, 0);
-    for (uint32_t channel = 0; channel < channels; ++channel) {
-      desc.texture(0, channel + 1);
-    }
-    desc.pipeline
-        .vertexShader(ShaderModuleDesc::vertexGlslFile(
-            resolve("shaders/shadertoy/shadertoy.vert")))
-        .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
-            resolve("shaders/shadertoy/" + fragmentShader)));
-    return desc;
-  }
-
-  [[nodiscard]] auto viewportMousePosition() const -> glm::vec2 {
-    const auto viewport = ui().viewport();
-    if (viewport.width <= 0.0f || viewport.height <= 0.0f) {
-      return {0.0f, 0.0f};
+    const auto &editor = ui();
+    const auto viewport = editor.viewport();
+    if (viewport.width <= 0.0f || viewport.height <= 0.0f ||
+        (editor.layoutMode() != vulkgraph::ui::LayoutMode::FullScreen &&
+         !editor.viewportFocused())) {
+      return glm::vec4{0.0f};
     }
 
     const auto cursor = inputTracer().cursorPosition();
     const auto extent = engine().swapchain().extent2D();
     const float localX = static_cast<float>(cursor.x) - viewport.x;
     const float localY = static_cast<float>(cursor.y) - viewport.y;
-    const float scaledX =
-        localX * static_cast<float>(extent.width) / viewport.width;
-    const float scaledY = (viewport.height - localY) *
-                          static_cast<float>(extent.height) / viewport.height;
-
-    return {scaledX, scaledY};
+    const float x = localX * static_cast<float>(extent.width) / viewport.width;
+    const float y = (viewport.height - localY) *
+                    static_cast<float>(extent.height) / viewport.height;
+    const bool mouseDown =
+        inputTracer().isMouseButtonDown(vulkgraph::util::mouseButton::left);
+    return {x, y, mouseDown ? x : 0.0f, mouseDown ? y : 0.0f};
   }
 
-  [[nodiscard]] auto isViewportMouseActive() const -> bool {
-    if (ui().layoutMode() == vulkgraph::ui::LayoutMode::FullScreen) {
-      return true;
-    }
-
-    const auto viewport = ui().viewport();
-    return ui().viewportFocused() && viewport.width > 0.0f &&
-           viewport.height > 0.0f;
+  [[nodiscard]] auto fullscreenDesc(const std::string &name,
+                                    const std::string &fragmentShader)
+      -> FullscreenPassDesc {
+    auto desc =
+        FullscreenPassDesc::postProcess(name, VK_FORMAT_R16G16B16A16_SFLOAT);
+    auto fragment = ShaderModuleDesc::fragmentGlslFile(
+        resolve("shaders/shadertoy/" + fragmentShader));
+    fragment.glslCompile.optimization = shaderc_optimization_level_zero;
+    desc.pipeline
+        .vertexShader(ShaderModuleDesc::vertexGlslFile(
+            resolve("shaders/shadertoy/shadertoy.vert")))
+        .fragmentShader(std::move(fragment));
+    return desc;
   }
 
   [[nodiscard]] auto shadertoyPipelineRevision() -> uint64_t {
@@ -113,22 +94,21 @@ private:
 
   void buildGraph() override {
     shader_pipelines_.clear();
-    auto &bufferA = engine().graph().fullscreen(
-        "buffer.a", fullscreenDesc("shadertoy.buffer.a", "buffer_a.frag", 0));
+    auto &graph = engine().graph();
+    auto &bufferA = graph.fullscreen(
+        "buffer.a", fullscreenDesc("shadertoy.buffer.a", "buffer_a.frag"));
 
-    auto &bufferB = engine().graph().fullscreen(
-        "buffer.b", fullscreenDesc("shadertoy.buffer.b", "buffer_b.frag", 1));
+    auto &bufferB = graph.fullscreen(
+        "buffer.b", fullscreenDesc("shadertoy.buffer.b", "buffer_b.frag"));
 
-    auto &bufferC = engine().graph().fullscreen(
-        "buffer.c", fullscreenDesc("shadertoy.buffer.c", "buffer_c.frag", 2));
-    auto &bufferD = engine().graph().fullscreen(
-        "buffer.d", fullscreenDesc("shadertoy.buffer.d", "buffer_d.frag", 3));
-    auto &imagePass = engine().graph().fullscreen(
-        "image", fullscreenDesc("shadertoy.image", "image.frag", 4));
+    auto &bufferC = graph.fullscreen(
+        "buffer.c", fullscreenDesc("shadertoy.buffer.c", "buffer_c.frag"));
+    auto &bufferD = graph.fullscreen(
+        "buffer.d", fullscreenDesc("shadertoy.buffer.d", "buffer_d.frag"));
+    auto &imagePass = graph.fullscreen(
+        "image", fullscreenDesc("shadertoy.image", "image.frag"));
 
-    engine()
-        .graph()
-        .sample(bufferB, bufferA, 0, 1)
+    graph.sample(bufferB, bufferA, 0, 1)
         .sample(bufferC, bufferA, 0, 1)
         .sample(bufferC, bufferB, 0, 2)
         .sample(bufferD, bufferA, 0, 1)
@@ -143,7 +123,7 @@ private:
     for (auto entry : {std::ref(bufferA), std::ref(bufferB), std::ref(bufferC),
                        std::ref(bufferD), std::ref(imagePass)}) {
       auto &pass = entry.get();
-      pass.uniform(0, 0, uniforms);
+      pass.bind(0, 0, uniforms);
       shader_pipelines_.emplace_back(pass);
     }
     engine().output(imagePass);
@@ -174,7 +154,7 @@ private:
     ubo.iTimeDelta = timer().deltaTime();
     ubo.iFrameRate = timer().fps();
     ubo.iFrame = static_cast<int>(shadertoyFrame);
-    ubo.iMouse = isViewportMouseActive() ? shadertoyMouse() : glm::vec4{0.0f};
+    ubo.iMouse = shadertoyMouse();
     ubo.iDate = glm::vec4(static_cast<float>(now->tm_year + 1900),
                           static_cast<float>(now->tm_mon),
                           static_cast<float>(now->tm_mday),
@@ -198,10 +178,6 @@ private:
 
   void configure() override {
     ctx = RenderAppDesc::windowed("shadertoy", "ShaderToy Viewer");
-    ctx.engine.swapchain = {
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR,
-    };
-
     ctx.camera = {
         .locked = true,
     };

@@ -10,6 +10,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <initializer_list>
+#include <memory>
 #include <sstream>
 #include <string_view>
 #include <utility>
@@ -496,9 +497,9 @@ auto ShaderEditor::makeEditor() -> TextEditor {
   return ed;
 }
 
-ShaderEditor::ShaderEditor(ImFont &codeFont)
+ShaderEditor::ShaderEditor(ImFont &codeFont, const core::Device &device)
     : UiComponent("Shader Editor", true, PanelRegion::Workspace),
-      code_font_(codeFont), vert_editor_(makeEditor()),
+      code_font_(codeFont), device_(device), vert_editor_(makeEditor()),
       frag_editor_(makeEditor()) {}
 
 void ShaderEditor::attachGraph(exec::Graph &graph) {
@@ -962,14 +963,11 @@ void ShaderEditor::refreshFileBackedShaders(
     }
 
     try {
-      if (pipeline.updateShaders(std::move(candidate))) {
-        if (active) {
-          loaded_revision_ = pipeline.revision();
-        }
-        setStatus("Hot reloaded: " + target.label(), false);
-      } else {
-        setStatus("Failed to hot reload: " + target.label(), true);
+      apply(target, std::move(candidate));
+      if (active) {
+        loaded_revision_ = pipeline.revision();
       }
+      setStatus("Hot reloaded: " + target.label(), false);
     } catch (const std::exception &error) {
       setStatus("Failed to hot reload: " + target.label() + ": " + error.what(),
                 true);
@@ -981,14 +979,38 @@ void ShaderEditor::refreshFileBackedShaders(
   }
 }
 
+void ShaderEditor::apply(const PipelineTarget &target,
+                         std::vector<pipe::GraphicsShaderStageDesc> shaders) {
+  auto &pipeline = target.pipeline.get();
+  std::vector<std::unique_ptr<res::ShaderModule>> modules;
+  modules.reserve(shaders.size());
+  for (const auto &shader : shaders) {
+    auto module = std::make_unique<res::ShaderModule>(device_);
+    module->update(shader.module);
+    modules.push_back(std::move(module));
+  }
+
+  device_.waitIdle();
+  pipeline.shaders().swap(shaders);
+  pipeline.shaderModules().swap(modules);
+  try {
+    pipeline.create();
+  } catch (...) {
+    pipeline.shaders().swap(shaders);
+    pipeline.shaderModules().swap(modules);
+    throw;
+  }
+}
+
 auto ShaderEditor::applyToPipeline(bool saveFiles) -> bool {
-  auto pipeline = activePipeline();
-  if (!pipeline) {
+  const auto target = activeTarget();
+  if (!target) {
     setStatus("No graphics pipeline available.", true);
     return false;
   }
 
-  auto candidate = pipeline->get().shaders();
+  auto &pipeline = target->pipeline.get();
+  auto candidate = pipeline.shaders();
   auto vert = findShader(candidate, VK_SHADER_STAGE_VERTEX_BIT);
   auto frag = findShader(candidate, VK_SHADER_STAGE_FRAGMENT_BIT);
   if (!vert || !frag ||
@@ -1008,16 +1030,13 @@ auto ShaderEditor::applyToPipeline(bool saveFiles) -> bool {
   frag->get().module.glslCompile.source = fragmentSource;
 
   try {
-    if (!pipeline->get().updateShaders(std::move(candidate))) {
-      setStatus("Could not apply the shaders.", true);
-      return false;
-    }
+    apply(*target, std::move(candidate));
   } catch (const std::exception &error) {
     setStatus("Shader compilation failed: " + std::string(error.what()), true);
     return false;
   }
 
-  loaded_revision_ = pipeline->get().revision();
+  loaded_revision_ = pipeline.revision();
   auto sync = [saveFiles](ShaderEditorFileState &file,
                           const std::string &source) -> std::error_code {
     file.synced_text = source;

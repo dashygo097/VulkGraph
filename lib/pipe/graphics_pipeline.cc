@@ -1,64 +1,44 @@
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/logger.hh"
 #include <algorithm>
+#include <utility>
 #include <vulkan/vulkan_format_traits.hpp>
 
 namespace vulkgraph::pipe {
 
-GraphicsPipeline::GraphicsPipeline(const core::Device &device)
-    : device_(device) {}
+GraphicsPipeline::GraphicsPipeline(const core::Device &device,
+                                   const PipelineLayout &layout)
+    : device_(device), layout_(layout) {}
 
 GraphicsPipeline::~GraphicsPipeline() { destroy(); }
 
-GraphicsPipeline::Version::Version(const core::Device &device,
-                                   const VkPipelineLayoutCreateInfo &layoutInfo,
-                                   VkGraphicsPipelineCreateInfo pipelineInfo,
-                                   std::string_view name)
-    : device_(device) {
-  const auto *input = pipelineInfo.pVertexInputState;
-  if (input && input->vertexBindingDescriptionCount != 0) {
-    const auto *bindings = input->pVertexBindingDescriptions;
-    vertex_bindings_.assign(bindings,
-                            bindings + input->vertexBindingDescriptionCount);
-  }
-  if (vkCreatePipelineLayout(device_.device(), &layoutInfo, nullptr,
-                             &layout_) != VK_SUCCESS) {
-    VULKGRAPH_PIPE_ERROR("Failed to create graphics pipeline layout for '{}'",
-                         name);
-  }
+void GraphicsPipeline::destroy() { pipeline_.reset(); }
 
-  pipelineInfo.layout = layout_;
-  if (vkCreateGraphicsPipelines(device_.device(), VK_NULL_HANDLE, 1,
-                                &pipelineInfo, nullptr,
-                                &pipeline_) != VK_SUCCESS) {
-    if (pipeline_ != VK_NULL_HANDLE) {
-      vkDestroyPipeline(device_.device(), pipeline_, nullptr);
-    }
-    vkDestroyPipelineLayout(device_.device(), layout_, nullptr);
-    VULKGRAPH_PIPE_ERROR("Failed to create graphics pipeline '{}'", name);
-  }
-}
-
-GraphicsPipeline::Version::~Version() {
-  if (pipeline_ != VK_NULL_HANDLE) {
-    vkDestroyPipeline(device_.device(), pipeline_, nullptr);
-  }
-  if (layout_ != VK_NULL_HANDLE) {
-    vkDestroyPipelineLayout(device_.device(), layout_, nullptr);
-  }
-}
-
-void GraphicsPipeline::destroy() {
-  version_.reset();
-  shader_modules_.clear();
-}
-
-auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
-  auto nextDesc = desc;
-
-  if (!nextDesc.isValid()) {
+void GraphicsPipeline::update(const GraphicsPipelineDesc &desc) {
+  if (!desc.isValid()) {
     VULKGRAPH_PIPE_ERROR("Invalid graphics pipeline descriptor");
   }
+
+  std::vector<std::unique_ptr<res::ShaderModule>> modules;
+  modules.reserve(desc.shaders.size());
+  for (const auto &shader : desc.shaders) {
+    auto module = std::make_unique<res::ShaderModule>(device_);
+    module->update(shader.module);
+    modules.push_back(std::move(module));
+  }
+  auto next = desc;
+  shaders_ = std::move(next.shaders);
+  desc_ = std::move(next);
+  shader_modules_ = std::move(modules);
+}
+
+void GraphicsPipeline::create() {
+  if (layout_.layout() == VK_NULL_HANDLE || shaders_.empty() ||
+      shaders_.size() != shader_modules_.size()) {
+    VULKGRAPH_PIPE_ERROR(
+        "Graphics pipeline requires shader modules and a layout");
+  }
+  const auto &nextDesc = desc_;
 
   const auto &bindings = nextDesc.vertexBindings;
   const auto &attributes = nextDesc.vertexAttributes;
@@ -81,9 +61,10 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
       VULKGRAPH_PIPE_ERROR("Vertex binding {} has an invalid input rate",
                            binding->binding);
     }
-    if (std::any_of(bindings.begin(), binding, [binding](const auto &previous) {
-          return previous.binding == binding->binding;
-        })) {
+    if (std::any_of(bindings.begin(), binding,
+                    [binding](const auto &previous) -> bool {
+                      return previous.binding == binding->binding;
+                    })) {
       VULKGRAPH_PIPE_ERROR("Duplicate vertex binding {}", binding->binding);
     }
   }
@@ -156,41 +137,38 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
         nextDesc.name);
   }
 
-  std::vector<std::unique_ptr<res::ShaderModule>> nextShaderModules{};
-  std::vector<VkPipelineShaderStageCreateInfo> shaderStages{};
-
-  nextShaderModules.reserve(nextDesc.shaders.size());
-  shaderStages.reserve(nextDesc.shaders.size());
-
-  for (const auto &shader : nextDesc.shaders) {
-    auto module = std::make_unique<res::ShaderModule>(device_);
-    module->update(shader.module);
-
-    if (!module->valid()) {
-      VULKGRAPH_PIPE_ERROR("Failed to create shader module for pipeline '{}'",
-                           nextDesc.name);
+  std::vector<VkPipelineShaderStageCreateInfo> shaderStages;
+  shaderStages.reserve(shaders_.size());
+  for (size_t index = 0; index < shaders_.size(); ++index) {
+    const auto &shader = shaders_[index];
+    const auto &module = shader_modules_[index];
+    if (!module || !module->valid() ||
+        module->reflection()->stage() != shader.stage) {
+      VULKGRAPH_PIPE_ERROR(
+          "Graphics pipeline '{}' has an incompatible shader stage for '{}'",
+          nextDesc.name, shader.module.label());
+    }
+    if (!layout_.supports(*module->reflection())) {
+      VULKGRAPH_PIPE_ERROR("Shader '{}' requires a different pipeline layout",
+                           shader.module.label());
     }
 
     VkPipelineShaderStageCreateInfo stage{};
     stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stage.stage = shader.stage;
     stage.module = module->module();
-    stage.pName = shader.entryPoint.c_str();
-
+    stage.pName = shader.module.entryPoint().c_str();
     shaderStages.push_back(stage);
-    nextShaderModules.push_back(std::move(module));
   }
 
   VkPipelineVertexInputStateCreateInfo vertexInput{};
   vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
   vertexInput.vertexBindingDescriptionCount =
       static_cast<uint32_t>(bindings.size());
-  vertexInput.pVertexBindingDescriptions =
-      bindings.empty() ? nullptr : bindings.data();
+  vertexInput.pVertexBindingDescriptions = bindings.data();
   vertexInput.vertexAttributeDescriptionCount =
       static_cast<uint32_t>(attributes.size());
-  vertexInput.pVertexAttributeDescriptions =
-      attributes.empty() ? nullptr : attributes.data();
+  vertexInput.pVertexAttributeDescriptions = attributes.data();
 
   auto inputAssembly = nextDesc.inputAssembly.createInfo();
   auto tessellation = nextDesc.tessellation.createInfo();
@@ -200,19 +178,6 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
   auto depthStencil = nextDesc.depthStencil.createInfo();
   auto colorBlend = nextDesc.colorBlend.createInfo();
   auto dynamicState = nextDesc.dynamicState.createInfo();
-
-  VkPipelineLayoutCreateInfo layoutInfo{};
-  layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-  layoutInfo.setLayoutCount =
-      static_cast<uint32_t>(nextDesc.layout.setLayouts.size());
-  layoutInfo.pSetLayouts = nextDesc.layout.setLayouts.empty()
-                               ? nullptr
-                               : nextDesc.layout.setLayouts.data();
-  layoutInfo.pushConstantRangeCount =
-      static_cast<uint32_t>(nextDesc.layout.pushConstants.size());
-  layoutInfo.pPushConstantRanges = nextDesc.layout.pushConstants.empty()
-                                       ? nullptr
-                                       : nextDesc.layout.pushConstants.data();
 
   VkPipelineRenderingCreateInfo rendering{};
   rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
@@ -242,23 +207,20 @@ auto GraphicsPipeline::update(const GraphicsPipelineDesc &desc) -> bool {
   pipelineInfo.basePipelineHandle = nextDesc.basePipeline;
   pipelineInfo.basePipelineIndex = nextDesc.basePipelineIndex;
 
-  auto next = std::make_shared<Version>(device_, layoutInfo, pipelineInfo,
-                                        nextDesc.name);
+  pipelineInfo.layout = layout_.layout();
 
-  shader_modules_ = std::move(nextShaderModules);
-  desc_ = std::move(nextDesc);
-  version_ = std::move(next);
+  const auto device = device_.device();
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  const auto result = vkCreateGraphicsPipelines(
+      device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+  vk::UniquePipeline next{vk::Pipeline{pipeline}, vk::Device{device}};
+  if (result != VK_SUCCESS) {
+    VULKGRAPH_PIPE_ERROR("Failed to create graphics pipeline '{}'", desc_.name);
+  }
+
+  pipeline_ = std::move(next);
   ++revision_;
-
   VULKGRAPH_PIPE_DEBUG("Graphics pipeline '{}' created", desc_.name);
-  return true;
-}
-
-auto GraphicsPipeline::updateShaders(
-    std::vector<GraphicsShaderStageDesc> shaders) -> bool {
-  auto desc = desc_;
-  desc.shaders = std::move(shaders);
-  return update(desc);
 }
 
 } // namespace vulkgraph::pipe

@@ -32,6 +32,7 @@
 #include "vulkgraph/exec/profiler.hh"
 #include "vulkgraph/pipe/attachment.hh"
 #include "vulkgraph/pipe/compute_pipeline.hh"
+#include "vulkgraph/pipe/descriptors/set_layout.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/pipe/targets/swapchain.hh"
 #include "vulkgraph/res/buffer.hh"

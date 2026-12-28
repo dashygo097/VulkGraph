@@ -97,21 +97,52 @@ TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
                                uint32_t framesInFlight,
                                const scene::ResourceTree &resources,
                                const Selection &selection)
-    : device_(device), color_format_(colorFormat), resources_(resources),
-      selection_(selection), descriptor_pool_(device), nearest_sampler_(device),
-      linear_sampler_(device), pipeline_(device) {
+    : device_(device), resources_(resources), selection_(selection),
+      color_format_(colorFormat), layout_(device, set_layouts_),
+      descriptor_pool_(device, set_layouts_), nearest_sampler_(device),
+      linear_sampler_(device), pipeline_(device, layout_) {
   static_assert(sizeof(DisplayUBO) == 32);
   static_assert(offsetof(DisplayUBO, exposure) == 16);
-  pipe::DescriptorSetDesc imageLayoutDesc{};
-  imageLayoutDesc.texture(0, VK_SHADER_STAGE_FRAGMENT_BIT);
-  pipe::DescriptorSetDesc parameterLayoutDesc{};
-  parameterLayoutDesc.uniform(0, VK_SHADER_STAGE_FRAGMENT_BIT);
-  descriptor_pool_.update(pipe::DescriptorPoolDesc::sets(
-      {imageLayoutDesc, parameterLayoutDesc}, framesInFlight * slotsPerFrame));
-  image_sets_ = descriptor_pool_.allocate(imageLayoutDesc,
-                                          framesInFlight * slotsPerFrame);
-  parameter_sets_ = descriptor_pool_.allocate(parameterLayoutDesc,
-                                              framesInFlight * slotsPerFrame);
+  auto fragment = res::ShaderModuleDesc::fragmentGlslSource(
+      shaders::ui_frag, "ui.frag (preview)");
+  fragment.glslCompile.macros.emplace_back("VULKGRAPH_UI_PREVIEW", "1");
+
+  auto desc =
+      pipe::GraphicsPipelineDesc::fullscreen("Inspector preview")
+          .vertexInput(
+              {{0, sizeof(ImDrawVert), VK_VERTEX_INPUT_RATE_VERTEX}},
+              {{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos)},
+               {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv)},
+               {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col)}})
+          .vertexShader(res::ShaderModuleDesc::vertexGlslSource(
+              shaders::ui_vert, "ui.vert"))
+          .fragmentShader(std::move(fragment))
+          .alphaBlend();
+  desc.colorBlend.attachments[0].dstAlphaBlendFactor =
+      VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+  desc.rendering(color_format_);
+  pipeline_.update(desc);
+  for (const auto &module : pipeline_.shaderModules()) {
+    const auto &shader = *module->reflection();
+    layout_.reflect(shader);
+    for (const auto &entry : shader.descriptorSets()) {
+      const auto index = entry.first;
+      if (index >= device_.properties().limits.maxBoundDescriptorSets) {
+        VULKGRAPH_UI_ERROR(
+            "Preview shader descriptor set {} exceeds device limits", index);
+      }
+      while (index >= set_layouts_.size()) {
+        set_layouts_.emplace_back(device_);
+      }
+      set_layouts_[index].reflect(shader, index);
+    }
+  }
+  for (auto &layout : set_layouts_) {
+    layout.create();
+  }
+  layout_.create();
+  descriptor_sets_ = descriptor_pool_.allocates(framesInFlight * slotsPerFrame);
+  pipeline_.create();
   nearest_sampler_.update(res::SamplerDesc::nearestClampToEdge());
   linear_sampler_.update(res::SamplerDesc::linearClampToEdge());
   draws_.reserve(framesInFlight * slotsPerFrame);
@@ -119,12 +150,21 @@ TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
     frames_.push_back(std::make_unique<Frame>(device));
     for (uint32_t slot = 0; slot < slotsPerFrame; ++slot) {
       const auto index = frame * slotsPerFrame + slot;
-      auto &parameters = parameter_sets_[index];
-      auto &uniform = slot < assetSlots
-                          ? frames_.back()->parameters[slot]
-                          : frames_.back()->attachments[slot - assetSlots];
-      parameters.uniform(0, uniform);
-      draws_.push_back({pipeline_, image_sets_[index], parameters});
+      const auto &parameters = descriptor_sets_[index][1];
+      const auto &uniform =
+          slot < assetSlots ? frames_.back()->parameters[slot]
+                            : frames_.back()->attachments[slot - assetSlots];
+      const VkDescriptorBufferInfo info{uniform.buffer(), 0, uniform.size()};
+      VkWriteDescriptorSet write{};
+      write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      write.dstSet = parameters.set();
+      write.dstBinding = 0;
+      write.descriptorCount = 1;
+      write.descriptorType = parameters.type(0);
+      write.pBufferInfo = &info;
+      vkUpdateDescriptorSets(device_.device(), 1, &write, 0, nullptr);
+      draws_.push_back({pipeline_, layout_.layout(), descriptor_sets_[index][0],
+                        parameters});
     }
   }
 }
@@ -253,34 +293,6 @@ auto TexturePreview::validate(const Image &value) const -> std::string_view {
     return "This device cannot sample the image format.";
   }
   return {};
-}
-
-void TexturePreview::createPipeline() {
-  auto fragment = res::ShaderModuleDesc::fragmentGlslSource(
-      shaders::ui_frag, "ui.frag (preview)");
-  fragment.glslCompile.macros.emplace_back("VULKGRAPH_UI_PREVIEW", "1");
-
-  auto desc =
-      pipe::GraphicsPipelineDesc::fullscreen("Inspector preview")
-          .vertexInput(
-              {{0, sizeof(ImDrawVert), VK_VERTEX_INPUT_RATE_VERTEX}},
-              {{0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos)},
-               {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv)},
-               {2, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col)}})
-          .vertexShader(res::ShaderModuleDesc::vertexGlslSource(
-              shaders::ui_vert, "ui.vert"))
-          .fragmentShader(std::move(fragment))
-          .descriptorSetLayout(image_sets_.front().layout())
-          .descriptorSetLayout(parameter_sets_.front().layout())
-          // Keep set 0 and push constants compatible with ImGui.
-          .pushConstant(VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(float) * 4)
-          .alphaBlend();
-  desc.colorBlend.attachments[0].dstAlphaBlendFactor =
-      VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-  desc.rendering(color_format_);
-  if (!pipeline_.update(desc)) {
-    VULKGRAPH_UI_ERROR("Failed to create Inspector preview pipeline");
-  }
 }
 
 void TexturePreview::beginFrame(uint32_t frameIndex) {
@@ -435,9 +447,22 @@ void TexturePreview::bind(const ImDrawList *, const ImDrawCmd *command) {
   const std::array<VkDescriptorSet, 2> sets{draw.images.get().set(),
                                             draw.parameters.get().set()};
   vkCmdBindDescriptorSets(state.CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          draw.pipeline.get().layout(), 0,
-                          static_cast<uint32_t>(sets.size()), sets.data(), 0,
-                          nullptr);
+                          draw.layout, 0, static_cast<uint32_t>(sets.size()),
+                          sets.data(), 0, nullptr);
+}
+
+auto TexturePreview::sample(uint32_t index, VkDescriptorImageInfo image) const
+    -> VkDescriptorSet {
+  const auto &set = descriptor_sets_.at(index).at(0);
+  VkWriteDescriptorSet write{};
+  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  write.dstSet = set.set();
+  write.dstBinding = 0;
+  write.descriptorCount = 1;
+  write.descriptorType = set.type(0);
+  write.pImageInfo = &image;
+  vkUpdateDescriptorSets(device_.device(), 1, &write, 0, nullptr);
+  return set.set();
 }
 
 void TexturePreview::draw(const Image &value, ImVec2 available,
@@ -516,18 +541,6 @@ void TexturePreview::draw(const Image &value, ImVec2 available,
           ? linear_sampler_
           : nearest_sampler_;
   const auto index = frame_index_ * slotsPerFrame + slot;
-  auto &imageSet = image_sets_.at(index);
-  const VkDescriptorImageInfo imageInfo{sampler.sampler(),
-                                        imageView.imageView(), value.layout};
-  VkWriteDescriptorSet write{};
-  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  write.dstSet = imageSet.set();
-  write.dstBinding = 0;
-  write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-  write.descriptorCount = 1;
-  write.pImageInfo = &imageInfo;
-  vkUpdateDescriptorSets(device_.device(), 1, &write, 0, nullptr);
-  parameter_sets_.at(index).flush();
   DisplayUBO parameters{};
   parameters.channel = channel_;
   parameters.exposure = exposure_;
@@ -552,14 +565,15 @@ void TexturePreview::draw(const Image &value, ImVec2 available,
   const ImVec2 visibleMax{std::min(origin.x + available.x, end.x),
                           std::min(origin.y + available.y, end.y)};
   if (visibleMin.x < visibleMax.x && visibleMin.y < visibleMax.y) {
+    const auto imageSet =
+        sample(index, {sampler.sampler(), imageView.imageView(), value.layout});
     ImGui::RenderColorRectWithAlphaCheckerboard(
         &drawList, visibleMin, visibleMax, IM_COL32(0, 0, 0, 0),
         ImGui::GetFontSize() * 0.75f, ImVec2{}, 0.0f);
     drawList.AddCallback(bind, &draws_.at(index));
     const bool flip = flip_y_;
-    drawList.AddImage(reinterpret_cast<ImTextureID>(imageSet.set()), position,
-                      end, {0.0f, flip ? 1.0f : 0.0f},
-                      {1.0f, flip ? 0.0f : 1.0f});
+    drawList.AddImage(reinterpret_cast<ImTextureID>(imageSet), position, end,
+                      {0.0f, flip ? 1.0f : 0.0f}, {1.0f, flip ? 0.0f : 1.0f});
     drawList.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
   }
   drawList.PopClipRect();
@@ -594,10 +608,10 @@ void TexturePreview::draw(const Image &value, ImVec2 available,
 }
 
 auto TexturePreview::canPreview(const pipe::Attachment &attachment) -> bool {
-  const auto info = attachment.descriptorInfo();
-  if (!info.sampler || !info.imageView ||
-      (info.imageLayout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
-       info.imageLayout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)) {
+  const auto layout = attachment.outputLayout();
+  if (!attachment.sampler() || !attachment.sampledView() ||
+      (layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
+       layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)) {
     return false;
   }
   const auto format = static_cast<vk::Format>(attachment.format());
@@ -612,15 +626,12 @@ void TexturePreview::draw(const pipe::Attachment &attachment, ImVec2 position,
       next_attachment_ >= attachmentSlots) {
     return;
   }
-  if (!pipeline_.valid()) {
-    createPipeline();
-  }
 
   const auto slot = next_attachment_++;
   const auto index = frame_index_ * slotsPerFrame + assetSlots + slot;
-  auto &imageSet = image_sets_[index];
-  imageSet.texture(0, attachment);
-  imageSet.flush();
+  const auto imageSet =
+      sample(index, {attachment.sampler(), attachment.sampledView(),
+                     attachment.outputLayout()});
 
   const auto format = static_cast<vk::Format>(attachment.format());
   const std::string_view type = vk::componentNumericFormat(format, 0);
@@ -638,11 +649,10 @@ void TexturePreview::draw(const pipe::Attachment &attachment, ImVec2 position,
           : 1;
   auto &uniform = frames_[frame_index_]->attachments[slot];
   uniform.update(parameters);
-  parameter_sets_[index].flush();
 
   auto &draw = *ImGui::GetWindowDrawList();
   draw.AddCallback(bind, &draws_[index]);
-  draw.AddImage(reinterpret_cast<ImTextureID>(imageSet.set()), position,
+  draw.AddImage(reinterpret_cast<ImTextureID>(imageSet), position,
                 {position.x + size.x, position.y + size.y},
                 {0.0f, flip ? 1.0f : 0.0f}, {1.0f, flip ? 0.0f : 1.0f});
   draw.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
@@ -680,9 +690,6 @@ void TexturePreview::render() {
     requested_probe_.reset();
     completed_probe_.reset();
     texel_.reset();
-  }
-  if (!pipeline_.valid()) {
-    createPipeline();
   }
   if (ImGui::TreeNode("Display settings")) {
     controls(*current, false);

@@ -1,13 +1,17 @@
 #pragma once
 
-#include "vulkgraph/logger.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
+#include "vulkgraph/pipe/descriptors/pool.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
+#include "vulkgraph/pipe/pipeline_layout.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/res/buffers/uniform_buffer.hh"
+#include "vulkgraph/res/texture.hh"
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace vulkgraph::exec {
@@ -30,57 +34,54 @@ public:
       -> const pipe::OffscreenTarget & = 0;
 };
 
-class DescriptorSetsCapability {
+class DescriptorCapability {
 public:
-  virtual ~DescriptorSetsCapability() = default;
-
-  [[nodiscard]] auto descriptorSets(uint32_t frame = 0)
-      -> std::vector<pipe::DescriptorSet> & {
-    return descriptor_sets_.at(frame);
-  }
+  explicit DescriptorCapability(const core::Device &device) noexcept;
+  virtual ~DescriptorCapability() = default;
 
   [[nodiscard]] auto descriptorSets(uint32_t frame = 0) const
       -> const std::vector<pipe::DescriptorSet> & {
     return descriptor_sets_.at(frame);
   }
 
-  auto uniform(uint32_t set, uint32_t binding,
-               const std::vector<res::UniformBuffer> &buffers)
-      -> DescriptorSetsCapability & {
-    if (descriptor_sets_.empty() || buffers.size() != descriptor_sets_.size()) {
-      VULKGRAPH_EXEC_ERROR(
-          "Uniform binding requires one buffer per pass frame");
-    }
-    for (size_t frame = 0; frame < buffers.size(); ++frame) {
-      descriptor_sets_[frame].at(set).uniform(binding, buffers[frame]);
-    }
-    return *this;
-  }
-
-  auto texture(uint32_t set, uint32_t binding, const res::Texture2D &texture)
-      -> DescriptorSetsCapability & {
-    if (descriptor_sets_.empty()) {
-      VULKGRAPH_EXEC_ERROR("Configure the pass before binding textures");
-    }
-    for (auto &sets : descriptor_sets_) {
-      sets.at(set).texture(binding, texture);
-    }
-    return *this;
-  }
-
-  auto texture(uint32_t set, uint32_t binding, const res::Cubemap &cubemap)
-      -> DescriptorSetsCapability & {
-    if (descriptor_sets_.empty()) {
-      VULKGRAPH_EXEC_ERROR("Configure the pass before binding textures");
-    }
-    for (auto &sets : descriptor_sets_) {
-      sets.at(set).texture(binding, cubemap);
-    }
-    return *this;
-  }
+  auto bind(uint32_t set, uint32_t binding, const res::Buffer &buffer)
+      -> DescriptorCapability &;
+  auto bind(uint32_t set, uint32_t binding, const res::BufferSlice &slice)
+      -> DescriptorCapability &;
+  auto bind(uint32_t set, uint32_t binding,
+            const std::vector<res::UniformBuffer> &buffers)
+      -> DescriptorCapability &;
+  auto bind(uint32_t set, uint32_t binding, const res::Texture &texture)
+      -> DescriptorCapability &;
+  void bind(uint32_t set, uint32_t binding, uint32_t frame,
+            const pipe::Attachment &attachment);
 
 protected:
+  void reflectDescriptors(const util::SpvReflection &shader);
+  void allocateDescriptors(uint32_t frames);
+  void createDescriptors();
+  void destroyDescriptors() noexcept;
+  void resetDescriptors() noexcept;
+  void flushDescriptors(uint32_t frame);
+
+  // components
+  std::vector<pipe::DescriptorSetLayout> set_layouts_{};
+  pipe::PipelineLayout layout_;
+
+private:
+  // dependencies
+  const core::Device &device_;
+
+  // components
+  pipe::DescriptorPool descriptor_pool_;
   std::vector<std::vector<pipe::DescriptorSet>> descriptor_sets_{};
+
+  // states
+  std::vector<
+      std::map<std::pair<uint32_t, uint32_t>,
+               std::variant<VkDescriptorBufferInfo, VkDescriptorImageInfo>>>
+      resources_{};
+  std::vector<bool> dirty_{};
 };
 
 } // namespace vulkgraph::exec

@@ -10,7 +10,9 @@ namespace vulkgraph::exec {
 
 class Presentation {
 public:
-  explicit Presentation(Executor &executor, const core::Swapchain &swapchain);
+  explicit Presentation(Executor &executor, const core::Device &device,
+                        const core::CommandPool &commandPool,
+                        const core::Swapchain &swapchain);
   ~Presentation();
 
   Presentation(const Presentation &) = delete;
@@ -28,11 +30,14 @@ public:
 private:
   // dependencies
   Executor &executor_;
+  const core::Device &device_;
   const core::Swapchain &swapchain_;
 
   // components
   std::vector<core::Semaphore> image_available_{};
   std::vector<core::Semaphore> render_finished_{};
+
+  // states
   std::optional<uint32_t> image_index_{};
   bool presentation_pending_{false};
 };

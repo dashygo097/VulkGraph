@@ -209,13 +209,6 @@ BufferSlice::BufferSlice(const Buffer &source, VkDeviceSize offset,
   }
 }
 
-auto BufferSlice::descriptorInfo() const -> VkDescriptorBufferInfo {
-  if (!valid()) {
-    VULKGRAPH_RES_ERROR("Cannot describe an invalid buffer slice");
-  }
-  return {source_.buffer(), offset_, size_};
-}
-
 void Buffer::flush(VkDeviceSize size, VkDeviceSize offset) {
   const auto range = mappedRange(size, offset);
   if ((memory_properties_ & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0) {

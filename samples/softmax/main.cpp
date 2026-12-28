@@ -4,6 +4,7 @@
 #include <iomanip>
 #include <iostream>
 #include <numeric>
+#include <utility>
 #include <vector>
 #include <vulkgraph.hh>
 
@@ -12,76 +13,47 @@ using namespace vulkgraph::core;
 using namespace vulkgraph::exec;
 using namespace vulkgraph::res;
 
+constexpr uint32_t ElementCount = 4096;
+
 auto main(int, char **) -> int {
   vulkgraph::Logger::init(spdlog::level::trace);
 
-  // instance
-  InstanceDesc instDesc{};
-  instDesc.name = "softmax";
-  instDesc.version = VK_MAKE_VERSION(1, 0, 0);
-
   Instance instance;
-  instance.update(instDesc);
-
-  // device
-  DeviceDesc deviceDesc{};
-
+  instance.update({.name = "softmax"});
   Device device{instance};
-  device.update(deviceDesc);
-
-  // command pool
-  CommandPoolDesc commandPoolDesc{};
-  commandPoolDesc.queueRole = CommandQueueRole::Compute;
-
+  device.update({});
   CommandPool commandPool{device};
-  commandPool.update(commandPoolDesc);
+  commandPool.update({.queueRole = CommandQueueRole::Compute});
 
   // buffers
-  constexpr uint32_t ElementCount = 4096;
-
-  std::vector<float> in{};
-  std::vector<float> out{};
-  auto inBuffer = StorageBuffer<float>{device};
-  auto outBuffer = StorageBuffer<float>{device};
-
-  const auto inDesc = StorageBufferDesc::input(ElementCount);
-  const auto outDesc = StorageBufferDesc::output(ElementCount);
-
-  in.resize(ElementCount);
-  out.assign(ElementCount, 0.0f);
-
-  for (uint32_t i = 0; i < ElementCount; ++i) {
-    in[i] = static_cast<float>(i);
-  }
-
-  inBuffer.update(inDesc);
-  outBuffer.update(outDesc);
+  std::vector<float> in(ElementCount);
+  std::vector<float> out(ElementCount);
+  std::iota(in.begin(), in.end(), 0.0f);
+  StorageBuffer<float> inBuffer{device, StorageBufferDesc::input(ElementCount)};
+  StorageBuffer<float> outBuffer{device,
+                                 StorageBufferDesc::output(ElementCount)};
 
   inBuffer.write(in);
-
-  // executor
-  Executor executor{device, commandPool};
 
   // pass
   FileSystem fs;
   fs.update({});
 
-  ComputePassDesc passDesc{};
-  passDesc.storage(0, 0)
-      .storage(0, 1)
-      .shader("softmax",
 #ifdef VULKGRAPH_HAS_SLANG
-              ShaderModuleDesc::computeSlangFile(
-                  fs.resolve("shaders/softmax.slang")))
+  auto shader =
+      ShaderModuleDesc::computeSlangFile(fs.resolve("shaders/softmax.slang"));
 #else
-              ShaderModuleDesc::computeGlslFile(
-                  fs.resolve("shaders/softmax.comp")))
+  auto shader =
+      ShaderModuleDesc::computeGlslFile(fs.resolve("shaders/softmax.comp"));
 #endif
-      .dispatchX(1);
+  ComputePassDesc passDesc{};
+  passDesc.shader("softmax", std::move(shader)).dispatchX(1);
 
-  Graph graph{executor};
+  Executor executor{device, commandPool};
+  Graph graph{executor, device, commandPool};
   auto &pass = graph.compute("softmax", passDesc);
-  pass.descriptorSets().front().storage(0, inBuffer).storage(1, outBuffer);
+
+  pass.bind(0, 0, inBuffer).bind(0, 1, outBuffer);
   pass.read(inBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
             VK_ACCESS_SHADER_READ_BIT)
       .write(outBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,

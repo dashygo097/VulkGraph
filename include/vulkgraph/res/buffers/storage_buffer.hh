@@ -263,10 +263,6 @@ public:
     return static_cast<size_t>(size() / sizeof(ElementType));
   }
 
-  [[nodiscard]] auto descriptorInfo() const -> VkDescriptorBufferInfo {
-    return Buffer::slice(0, size()).descriptorInfo();
-  }
-
   [[nodiscard]] auto slice(size_t elementOffset,
                            size_t elementCount) const & -> BufferSlice {
     if (elementOffset > capacity() ||

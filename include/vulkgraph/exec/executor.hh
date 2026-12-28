@@ -11,18 +11,13 @@
 #include "vulkgraph/pipe/targets/swapchain.hh"
 #include "vulkgraph/res/buffer.hh"
 #include "vulkgraph/scene/geometry/index_buffer.hh"
+#include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/geometry/vertex_buffer.hh"
 #include <cstddef>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string_view>
-#include <utility>
 #include <vector>
-
-namespace vulkgraph::scene {
-class Mesh;
-}
 
 namespace vulkgraph::exec {
 
@@ -54,8 +49,10 @@ public:
   void endRendering();
   void setViewportAndScissor(VkExtent2D extent);
 
-  void bindPipeline(const pipe::GraphicsPipeline &pipeline);
-  void bindPipeline(const pipe::ComputePipeline &pipeline);
+  void bindPipeline(const pipe::GraphicsPipeline &pipeline,
+                    const pipe::PipelineLayout &layout);
+  void bindPipeline(const pipe::ComputePipeline &pipeline,
+                    const pipe::PipelineLayout &layout);
 
   void bindVertices(const scene::Mesh &mesh);
   void bindVertexBuffer(uint32_t vertexBinding,
@@ -92,38 +89,32 @@ public:
   [[nodiscard]] auto framesInFlight() const noexcept -> uint32_t;
   [[nodiscard]] auto commandBuffer() const -> VkCommandBuffer;
 
-  // FIXME: beyond responsibility boundry
-  [[nodiscard]] auto device() const noexcept -> const core::Device & {
-    return device_;
-  }
-
-  [[nodiscard]] auto commandPool() const noexcept -> const core::CommandPool & {
-    return command_pool_;
-  }
-
-  [[nodiscard]] auto queueFlags() const noexcept -> VkQueueFlags;
   [[nodiscard]] auto profiler() const noexcept
       -> std::optional<std::reference_wrapper<Profiler>> {
     return profiler_;
   }
 
 private:
+  // dependencies
   const core::Device &device_;
-  const core::CommandPool &command_pool_;
   std::optional<std::reference_wrapper<Profiler>> profiler_{};
-  std::vector<std::vector<std::shared_ptr<const void>>> pipelines_{};
-  std::shared_ptr<const pipe::GraphicsPipeline::Version> graphics_pipeline_{};
-  std::vector<core::CommandBuffer> command_buffers_{};
-  std::vector<VkImageMemoryBarrier> rendering_end_barriers_{};
 
+  // components
+  std::vector<core::CommandBuffer> command_buffers_{};
+
+  // states
+  VkQueueFlags queue_flags_{0};
+  std::optional<std::vector<VkVertexInputBindingDescription>>
+      graphics_bindings_{};
+  std::vector<VkImageMemoryBarrier> rendering_end_barriers_{};
   uint32_t frame_slot_{0};
   bool recording_{false};
   bool rendering_active_{false};
 
+  // helpers
   void ensureRecording(std::string_view op) const;
   void bindPipeline(VkPipelineBindPoint point, VkPipeline pipeline,
-                    VkPipelineLayout layout,
-                    std::shared_ptr<const void> version);
+                    const pipe::PipelineLayout &layout);
   void transitionImage(VkImageMemoryBarrier barrier,
                        VkImageLayout previousLayout);
   void beginTargetRendering(

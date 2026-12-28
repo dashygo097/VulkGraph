@@ -24,6 +24,7 @@
 #include "vulkgraph/util/input/input_tracer.hh"
 #include "vulkgraph/util/io/filesystem.hh"
 #include "vulkgraph/util/serialization/snapshot.hh"
+#include "vulkgraph/util/shader/reflection.hh"
 #include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
 #include <functional>
@@ -127,6 +128,7 @@ public:
     return font_.snapshot();
   }
 
+  [[nodiscard]] auto fragmentReflection() const -> util::SpvReflection;
   void configureRenderer(VkFormat colorFormat, uint32_t framesInFlight);
   void shutdownRenderer() noexcept;
   void bindGraph(exec::Graph &graph, const exec::Pass &source,

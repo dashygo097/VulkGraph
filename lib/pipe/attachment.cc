@@ -85,9 +85,4 @@ auto Attachment::renderingInfo(VkAttachmentLoadOp loadOp,
   return info;
 }
 
-auto Attachment::descriptorInfo() const noexcept -> VkDescriptorImageInfo {
-  return {sampler_ ? sampler_->sampler() : VK_NULL_HANDLE,
-          sampled_view_ ? sampled_view_->imageView() : view(), outputLayout()};
-}
-
 } // namespace vulkgraph::pipe

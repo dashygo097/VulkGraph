@@ -57,13 +57,14 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
       std::make_unique<Executor>(*device_, *command_pool_, desc.framesInFlight);
   executor_->setProfiler(profiler());
 
-  presentation_ = std::make_unique<Presentation>(*executor_, *swapchain_);
+  presentation_ = std::make_unique<Presentation>(*executor_, *device_,
+                                                 *command_pool_, *swapchain_);
 
   resources_ = std::make_unique<scene::ResourceTree>(*device_, *command_pool_,
                                                      desc.framesInFlight);
   scene_.emplace(*resources_);
 
-  graph_ = std::make_unique<Graph>(*executor_);
+  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_);
   graph_->resize(swapchain_->extent2D());
 
   submitted_timings_.resize(desc.framesInFlight);

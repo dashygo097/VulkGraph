@@ -5,11 +5,15 @@
 
 namespace vulkgraph::exec {
 
-Presentation::Presentation(Executor &executor, const core::Swapchain &swapchain)
-    : executor_(executor), swapchain_(swapchain) {
-  const auto &device = executor_.device();
-  if (!(executor_.queueFlags() & VK_QUEUE_GRAPHICS_BIT) ||
-      device.ignorePresent() || swapchain_.imageCount() == 0) {
+Presentation::Presentation(Executor &executor, const core::Device &device,
+                           const core::CommandPool &commandPool,
+                           const core::Swapchain &swapchain)
+    : executor_(executor), device_(device), swapchain_(swapchain) {
+  const auto &families = device_.queueFamilies();
+  const auto family = commandPool.queueFamily();
+  if (family >= families.size() ||
+      !(families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) ||
+      device_.ignorePresent() || swapchain_.imageCount() == 0) {
     VULKGRAPH_EXEC_ERROR(
         "Presentation requires a graphics queue and a swapchain");
   }
@@ -23,20 +27,19 @@ void Presentation::update() {
                          "with no acquired image");
   }
 
-  const auto &device = executor_.device();
   std::vector<core::Semaphore> available;
   available.reserve(executor_.framesInFlight());
   for (uint32_t i = 0; i < executor_.framesInFlight(); ++i) {
-    available.emplace_back(device);
+    available.emplace_back(device_);
   }
   std::vector<core::Semaphore> finished;
   finished.reserve(swapchain_.imageCount());
   for (size_t i = 0; i < swapchain_.imageCount(); ++i) {
-    finished.emplace_back(device);
+    finished.emplace_back(device_);
   }
   if (presentation_pending_) {
     executor_.waitForPendingSubmissions();
-    vkQueueWaitIdle(device.presentQueue());
+    vkQueueWaitIdle(device_.presentQueue());
   }
   image_available_ = std::move(available);
   render_finished_ = std::move(finished);
@@ -46,7 +49,7 @@ void Presentation::update() {
 Presentation::~Presentation() {
   if (presentation_pending_) {
     executor_.waitForPendingSubmissions();
-    vkQueueWaitIdle(executor_.device().presentQueue());
+    vkQueueWaitIdle(device_.presentQueue());
   }
 }
 
@@ -58,7 +61,7 @@ auto Presentation::acquire(uint64_t timeout) -> VkResult {
   executor_.waitForFrame();
   uint32_t index = 0;
   const auto result = vkAcquireNextImageKHR(
-      executor_.device().device(), swapchain_.swapchain(), timeout,
+      device_.device(), swapchain_.swapchain(), timeout,
       image_available_.at(executor_.frameSlot()).semaphore(), VK_NULL_HANDLE,
       &index);
   if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
@@ -91,7 +94,7 @@ auto Presentation::present() -> VkResult {
   info.pSwapchains = &swapchain;
   info.pImageIndices = &index;
   presentation_pending_ = true;
-  return vkQueuePresentKHR(executor_.device().presentQueue(), &info);
+  return vkQueuePresentKHR(device_.presentQueue(), &info);
 }
 
 auto Presentation::imageIndex() const -> uint32_t {
