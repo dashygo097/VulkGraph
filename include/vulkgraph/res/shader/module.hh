@@ -3,38 +3,29 @@
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/util/shader/glsl.hh"
 #include "vulkgraph/util/shader/slang.hh"
+#include "vulkgraph/util/shader/spirv.hh"
 #include <filesystem>
 
 namespace vulkgraph::res {
 
 enum class ShaderModuleSourceKind {
-  SpirvCode,
   SpirvFile,
   Glsl,
   Slang,
 };
 
 struct ShaderModuleDesc {
-  ShaderModuleSourceKind sourceKind{ShaderModuleSourceKind::SpirvCode};
+  ShaderModuleSourceKind sourceKind{ShaderModuleSourceKind::SpirvFile};
 
-  std::vector<uint32_t> spirv{};
-  std::string spirvPath{};
+  util::SpvCompileDesc spvCompile{};
   util::GlslCompileDesc glslCompile{};
   util::SlangCompileDesc slangCompile{};
-
-  [[nodiscard]] static auto spirvCode(std::vector<uint32_t> spirv)
-      -> ShaderModuleDesc {
-    ShaderModuleDesc desc{};
-    desc.sourceKind = ShaderModuleSourceKind::SpirvCode;
-    desc.spirv = std::move(spirv);
-    return desc;
-  }
 
   [[nodiscard]] static auto spirvFile(const std::filesystem::path &path)
       -> ShaderModuleDesc {
     ShaderModuleDesc desc{};
     desc.sourceKind = ShaderModuleSourceKind::SpirvFile;
-    desc.spirvPath = path.string();
+    desc.spvCompile.path = path;
     return desc;
   }
 
@@ -129,7 +120,7 @@ struct ShaderModuleDesc {
     }
   }
 
-  [[nodiscard]] auto label() const noexcept -> const std::string & {
+  [[nodiscard]] auto label() const -> std::string {
     if (sourceKind == ShaderModuleSourceKind::Glsl) {
       return glslCompile.label;
     }
@@ -138,15 +129,13 @@ struct ShaderModuleDesc {
       return slangCompile.label;
     }
 
-    return spirvPath;
+    return spvCompile.path.string();
   }
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
     switch (sourceKind) {
-    case ShaderModuleSourceKind::SpirvCode:
-      return !spirv.empty();
     case ShaderModuleSourceKind::SpirvFile:
-      return !spirvPath.empty();
+      return spvCompile.isValid();
     case ShaderModuleSourceKind::Glsl:
       return glslCompile.isValid();
     case ShaderModuleSourceKind::Slang:
@@ -184,9 +173,6 @@ private:
   // components
   ShaderModuleDesc desc_{};
   VkShaderModule vk_module_{VK_NULL_HANDLE};
-
-  // helpers
-  [[nodiscard]] auto loadSpirv() const -> std::vector<uint32_t>;
 };
 
 } // namespace vulkgraph::res

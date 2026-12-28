@@ -40,7 +40,7 @@
 #include "vulkgraph/res/texture.hh"
 #include "vulkgraph/res/textures/cubemap.hh"
 #include "vulkgraph/res/textures/storage_image.hh"
-#include "vulkgraph/res/textures/texture2d.hh"
+#include "vulkgraph/res/textures/texture_2d.hh"
 #include "vulkgraph/scene/geometry/geometry.hh"
 #include "vulkgraph/scene/geometry/index_buffer.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"

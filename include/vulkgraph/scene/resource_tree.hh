@@ -3,7 +3,7 @@
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/res/buffers/uniform_buffer.hh"
 #include "vulkgraph/res/textures/cubemap.hh"
-#include "vulkgraph/res/textures/texture2d.hh"
+#include "vulkgraph/res/textures/texture_2d.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/material.hh"
 #include "vulkgraph/scene/prefab.hh"

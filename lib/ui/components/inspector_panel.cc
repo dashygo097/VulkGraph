@@ -5,7 +5,7 @@
 #include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/res/buffers/uniform_buffer.hh"
 #include "vulkgraph/res/textures/cubemap.hh"
-#include "vulkgraph/res/textures/texture2d.hh"
+#include "vulkgraph/res/textures/texture_2d.hh"
 #include "vulkgraph/ui/components/viewport_panel.hh"
 #include <ImGuizmo.h>
 #include <algorithm>

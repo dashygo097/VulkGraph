@@ -7,7 +7,7 @@
 #include "vulkgraph/res/sampler.hh"
 #include "vulkgraph/res/texture.hh"
 #include "vulkgraph/res/textures/cubemap.hh"
-#include "vulkgraph/res/textures/texture2d.hh"
+#include "vulkgraph/res/textures/texture_2d.hh"
 #include <cstddef>
 #include <cstdint>
 #include <utility>

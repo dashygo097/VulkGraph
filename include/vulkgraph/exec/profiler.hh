@@ -86,7 +86,7 @@ private:
   VkQueryPool query_pool_{VK_NULL_HANDLE};
 
   // states
-  std::vector<ProfileScope> scopes_{};
+  std::vector<ProfileScope> scopes_;
   std::vector<size_t> scope_stack_{};
   uint32_t next_query_{0};
   uint32_t timestamp_valid_bits_{0};

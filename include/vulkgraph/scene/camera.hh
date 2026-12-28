@@ -97,9 +97,11 @@ public:
   void update(const CameraDesc &desc);
   void reset();
   void track();
+
   void aspect(float ratio);
   [[nodiscard]] auto constrainedAspect(float outputRatio) const noexcept
       -> std::optional<float>;
+
   void zoom(float scrollOffset);
 
   [[nodiscard]] auto valid() const noexcept -> bool { return created_; }

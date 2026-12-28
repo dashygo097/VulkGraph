@@ -1,8 +1,6 @@
 #include "vulkgraph/res/shader/module.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/util/io/file.hh"
-#include <cstring>
-#include <utility>
+#include "vulkgraph/util/shader/result.hh"
 
 namespace vulkgraph::res {
 
@@ -16,17 +14,34 @@ void ShaderModule::create() {
     return;
   }
 
-  auto code = loadSpirv();
+  util::ShaderCompileResult result{};
+  switch (desc_.sourceKind) {
+  case ShaderModuleSourceKind::SpirvFile:
+    result = util::SpvCompiler::compile(desc_.spvCompile);
+    break;
+  case ShaderModuleSourceKind::Glsl:
+    result = util::GlslCompiler::compile(desc_.glslCompile);
+    break;
+  case ShaderModuleSourceKind::Slang:
+    result = util::SlangCompiler::compile(desc_.slangCompile);
+    break;
+  }
 
-  if (code.empty()) {
+  if (!result) {
+    VULKGRAPH_RES_ERROR("Failed to prepare shader '{}': {}", desc_.label(),
+                        result.error);
+    return;
+  }
+
+  if (result.spv.empty()) {
     VULKGRAPH_RES_ERROR("Shader module SPIR-V is empty");
     return;
   }
 
   VkShaderModuleCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-  info.codeSize = code.size() * sizeof(uint32_t);
-  info.pCode = code.data();
+  info.codeSize = result.spv.size() * sizeof(uint32_t);
+  info.pCode = result.spv.data();
 
   if (vkCreateShaderModule(device_.device(), &info, nullptr, &vk_module_) !=
       VK_SUCCESS) {
@@ -49,60 +64,6 @@ void ShaderModule::update(const ShaderModuleDesc &desc) {
   destroy();
   desc_ = desc;
   create();
-}
-
-auto ShaderModule::loadSpirv() const -> std::vector<uint32_t> {
-  switch (desc_.sourceKind) {
-  case ShaderModuleSourceKind::SpirvCode:
-    return desc_.spirv;
-
-  case ShaderModuleSourceKind::SpirvFile: {
-    std::error_code error;
-    const auto bytes = util::File::readBytes(desc_.spirvPath, error);
-    if (error) {
-      VULKGRAPH_RES_ERROR("Failed to read SPIR-V file '{}': {}",
-                          desc_.spirvPath, error.message());
-    }
-    constexpr auto wordSize = sizeof(uint32_t);
-    constexpr auto headerWords = 5;
-    if (bytes.size() < headerWords * wordSize || bytes.size() % wordSize != 0) {
-      VULKGRAPH_RES_ERROR("Invalid SPIR-V file size: '{}'", desc_.spirvPath);
-    }
-    std::vector<uint32_t> words(bytes.size() / wordSize);
-    std::memcpy(words.data(), bytes.data(), bytes.size());
-    constexpr uint32_t spirvMagic = 0x07230203;
-    if (words.front() != spirvMagic) {
-      VULKGRAPH_RES_ERROR("Invalid SPIR-V header: '{}'", desc_.spirvPath);
-    }
-    return words;
-  }
-
-  case ShaderModuleSourceKind::Glsl: {
-    auto result = util::GlslCompiler::compile(desc_.glslCompile);
-
-    if (!result) {
-      VULKGRAPH_RES_ERROR("Shader compilation failed '{}': {}",
-                          desc_.glslCompile.label, result.error);
-      return {};
-    }
-
-    return std::move(result.spv);
-  }
-
-  case ShaderModuleSourceKind::Slang: {
-    auto result = util::SlangCompiler::compile(desc_.slangCompile);
-
-    if (!result) {
-      VULKGRAPH_RES_ERROR("Slang compilation failed '{}': {}",
-                          desc_.slangCompile.label, result.error);
-      return {};
-    }
-
-    return std::move(result.spv);
-  }
-  }
-
-  return {};
 }
 
 } // namespace vulkgraph::res

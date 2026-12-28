@@ -1,4 +1,4 @@
-#include "vulkgraph/res/textures/texture2d.hh"
+#include "vulkgraph/res/textures/texture_2d.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/res/buffer.hh"
 #include "vulkgraph/util/import/image_loader.hh"
