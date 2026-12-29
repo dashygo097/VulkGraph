@@ -3,7 +3,7 @@
 #include "vulkgraph/scene/geometry/index_buffer.hh"
 #include "vulkgraph/scene/geometry/vertex_buffer.hh"
 #include "vulkgraph/scene/geometry/vertex_import.hh"
-#include "vulkgraph/util/import/obj_loader.hh"
+#include "vulkgraph/util/import/obj.hh"
 #include <limits>
 #include <memory>
 #include <utility>

@@ -6,9 +6,9 @@
 #include "vulkgraph/core/surface.hh"
 #include "vulkgraph/core/swapchain.hh"
 #include "vulkgraph/core/window.hh"
+#include "vulkgraph/exec/capabilities/present.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/graph.hh"
-#include "vulkgraph/exec/presentation.hh"
 #include "vulkgraph/exec/profiler.hh"
 #include "vulkgraph/pipe/pipeline_cache.hh"
 #include "vulkgraph/scene/resource_tree.hh"
@@ -20,6 +20,10 @@
 #include <optional>
 #include <utility>
 #include <vector>
+
+namespace vulkgraph::ui {
+class UI;
+} // namespace vulkgraph::ui
 
 namespace vulkgraph::exec {
 
@@ -49,21 +53,19 @@ public:
   RenderEngine(const RenderEngine &) = delete;
   auto operator=(const RenderEngine &) -> RenderEngine & = delete;
 
-  void create(std::optional<std::reference_wrapper<Pass>> presenter = {});
+  void create();
   void update(const RenderEngineDesc &desc);
-
-  void output(const Pass &source);
-  [[nodiscard]] auto output() const -> const Pass &;
-
+  void attach(ui::UI &ui);
+  void present(const Pass &source);
   [[nodiscard]] auto beginFrame(uint64_t frame = 0) -> bool;
   void endFrame();
-
   void waitIdle() const;
 
   [[nodiscard]] auto completedProfile() const noexcept
       -> const ProfileReport & {
     return completed_profile_;
   }
+
   [[nodiscard]] auto completedFrame() const noexcept -> uint64_t {
     return completed_frame_;
   }
@@ -77,7 +79,6 @@ public:
   [[nodiscard]] auto scene() -> scene::Scene &;
   [[nodiscard]] auto resources() -> scene::ResourceTree &;
   [[nodiscard]] auto executor() -> Executor &;
-  [[nodiscard]] auto presentation() -> Presentation &;
   [[nodiscard]] auto profiler() -> Profiler &;
   [[nodiscard]] auto graph() -> Graph &;
 
@@ -89,7 +90,6 @@ public:
   [[nodiscard]] auto scene() const -> const scene::Scene &;
   [[nodiscard]] auto resources() const -> const scene::ResourceTree &;
   [[nodiscard]] auto executor() const -> const Executor &;
-  [[nodiscard]] auto presentation() const -> const Presentation &;
   [[nodiscard]] auto profiler() const -> const Profiler &;
   [[nodiscard]] auto graph() const -> const Graph &;
 
@@ -110,12 +110,11 @@ private:
   uint32_t profiler_slot_{0};
   ProfileReport completed_profile_{};
   std::unique_ptr<Executor> executor_{};
-  std::unique_ptr<Presentation> presentation_{};
   std::unique_ptr<Graph> graph_{};
 
   // states
-  std::optional<std::reference_wrapper<const Pass>> output_source_{};
-  std::optional<std::reference_wrapper<Pass>> output_pass_{};
+  std::optional<std::reference_wrapper<ui::UI>> ui_{};
+  std::optional<std::reference_wrapper<PresentCapability>> presenter_{};
   std::vector<std::pair<uint64_t, double>> submitted_timings_{};
   std::optional<util::Timer> record_timer_{};
   uint64_t frame_number_{0};
@@ -124,6 +123,8 @@ private:
   bool created_{false};
 
   // helpers
+  [[nodiscard]] auto presentation()
+      -> std::optional<std::reference_wrapper<Pass>>;
   void resize();
 };
 

@@ -1,7 +1,7 @@
 #include "vulkgraph/res/textures/cubemap.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/res/buffer.hh"
-#include "vulkgraph/util/import/image_loader.hh"
+#include "vulkgraph/util/import/image.hh"
 #include <limits>
 
 namespace vulkgraph::res {

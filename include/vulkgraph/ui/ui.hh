@@ -3,6 +3,7 @@
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/core/instance.hh"
 #include "vulkgraph/core/window.hh"
+#include "vulkgraph/exec/capabilities/descriptor.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/pipeline_cache.hh"
@@ -30,6 +31,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -132,13 +134,13 @@ public:
   [[nodiscard]] auto fragmentReflection() const -> util::SpvReflection;
   void configureRenderer(VkFormat colorFormat, uint32_t framesInFlight);
   void shutdownRenderer() noexcept;
-  void bindGraph(exec::Graph &graph, const exec::Pass &source,
-                 const exec::Pass &output);
+  void bindGraph(exec::Graph &graph, const exec::Pass &presenter);
   void unbindGraph() noexcept;
   void addPanel(std::unique_ptr<UiComponent> panel);
   [[nodiscard]] auto viewportAcceptsInput() const -> bool;
   void profile(uint64_t frame, exec::ProfileReport report);
-  void prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture);
+  void prepare(uint32_t frameIndex,
+               VkDescriptorSet viewportTexture = VK_NULL_HANDLE);
   void recordReadback(VkCommandBuffer commandBuffer);
   void render(VkCommandBuffer commandBuffer);
 
@@ -193,7 +195,8 @@ private:
   VkFormat color_format_{VK_FORMAT_UNDEFINED};
   bool created_{false};
   bool frame_started_{false};
-  std::string output_name_{};
+  std::optional<std::reference_wrapper<const exec::DescriptorCapability>>
+      viewport_descriptors_{};
   ImGuiID dockspace_id_{0};
   bool dock_layout_dirty_{false};
   float dpi_scale_{1.0f};

@@ -82,7 +82,10 @@ private:
         .dispatch1D(LocalSize, ElementCount);
 
     auto &graph = engine().graph();
-    auto &pass = graph.compute("vector_ops", passDesc);
+    auto &pass =
+        graph.addPass<ComputePass>("vector_ops", engine().executor(),
+                                   engine().device(), engine().pipelineCache());
+    pass.update(passDesc);
     pass.bind(0, 0, *input_a_)
         .bind(0, 1, *input_b_)
         .bind(0, 2, *output_c_)

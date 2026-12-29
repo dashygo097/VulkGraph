@@ -1,6 +1,7 @@
 #include "vulkgraph/ui/components/exec_graph_panel.hh"
 #include "panel_text.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

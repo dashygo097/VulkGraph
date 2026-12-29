@@ -1,30 +1,24 @@
-#include "vulkgraph/exec/presentation.hh"
+#include "vulkgraph/exec/capabilities/present.hh"
 #include "vulkgraph/core/swapchain.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
+#include <utility>
 
 namespace vulkgraph::exec {
 
-Presentation::Presentation(Executor &executor, const core::Device &device,
-                           const core::CommandPool &commandPool,
-                           const core::Swapchain &swapchain)
-    : executor_(executor), device_(device), swapchain_(swapchain) {
-  const auto &families = device_.queueFamilies();
-  const auto family = commandPool.queueFamily();
-  if (family >= families.size() ||
-      !(families[family].queueFlags & VK_QUEUE_GRAPHICS_BIT) ||
-      device_.ignorePresent() || swapchain_.imageCount() == 0) {
-    VULKGRAPH_EXEC_ERROR(
-        "Presentation requires a graphics queue and a swapchain");
-  }
+PresentCapability::PresentCapability(Executor &executor,
+                                     const core::Device &device,
+                                     const core::Swapchain &swapchain)
+    : executor_(executor), target_(device, swapchain), device_(device),
+      swapchain_(swapchain) {}
 
-  update();
-}
+PresentCapability::~PresentCapability() { destroyTarget(); }
 
-void Presentation::update() {
-  if (image_index_ || swapchain_.imageCount() == 0) {
-    VULKGRAPH_EXEC_ERROR("Presentation update requires a drawable swapchain "
-                         "with no acquired image");
+void PresentCapability::updateTarget(const pipe::SwapchainTargetDesc &desc) {
+  if (image_index_ || !device_.enablePresent() ||
+      swapchain_.imageCount() == 0) {
+    VULKGRAPH_EXEC_ERROR("Present target requires a drawable swapchain "
+                         "with no acquired image and presentation enabled");
   }
 
   std::vector<core::Semaphore> available;
@@ -41,19 +35,28 @@ void Presentation::update() {
     executor_.waitForPendingSubmissions();
     vkQueueWaitIdle(device_.presentQueue());
   }
+  target_.update(desc);
   image_available_ = std::move(available);
   render_finished_ = std::move(finished);
   presentation_pending_ = false;
 }
 
-Presentation::~Presentation() {
+void PresentCapability::destroyTarget() noexcept {
   if (presentation_pending_) {
     executor_.waitForPendingSubmissions();
     vkQueueWaitIdle(device_.presentQueue());
   }
+  image_index_.reset();
+  image_available_.clear();
+  render_finished_.clear();
+  presentation_pending_ = false;
+  target_.destroy();
 }
 
-auto Presentation::acquire(uint64_t timeout) -> VkResult {
+auto PresentCapability::acquire(uint64_t timeout) -> VkResult {
+  if (image_available_.empty()) {
+    VULKGRAPH_EXEC_ERROR("Create the present target before acquiring an image");
+  }
   if (image_index_) {
     VULKGRAPH_EXEC_ERROR(
         "Present the acquired image before acquiring another one");
@@ -70,7 +73,7 @@ auto Presentation::acquire(uint64_t timeout) -> VkResult {
   return result;
 }
 
-auto Presentation::present() -> VkResult {
+auto PresentCapability::present() -> VkResult {
   const auto index = imageIndex();
   const auto available = image_available_.at(executor_.frameSlot()).semaphore();
   const auto finished = render_finished_.at(index).semaphore();
@@ -97,9 +100,9 @@ auto Presentation::present() -> VkResult {
   return vkQueuePresentKHR(device_.presentQueue(), &info);
 }
 
-auto Presentation::imageIndex() const -> uint32_t {
+auto PresentCapability::imageIndex() const -> uint32_t {
   if (!image_index_) {
-    VULKGRAPH_EXEC_ERROR("Presentation has no acquired image");
+    VULKGRAPH_EXEC_ERROR("Present target has no acquired image");
   }
   return *image_index_;
 }

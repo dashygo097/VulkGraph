@@ -10,10 +10,6 @@ RenderApplication::~RenderApplication() {
   }
 }
 
-auto RenderApplication::hasUI() const noexcept -> bool {
-  return static_cast<bool>(ui_);
-}
-
 auto RenderApplication::fs() -> util::FileSystem & {
   if (!fs_) {
     VULKGRAPH_EXEC_ERROR(
@@ -222,19 +218,12 @@ void RenderApplication::initVulkan() {
     if (saved && saved->ui) {
       ui_->restore(*saved->ui);
     }
+    engine_->attach(*ui_);
   }
 
   buildGraph();
 
-  if (ui_) {
-    auto &graph = engine_->graph();
-    auto &pass = graph.ui("ui", {}, engine_->presentation(), *ui_);
-    engine_->create(pass);
-    ui_->bindGraph(graph, engine_->output(), pass);
-    ui_pass_ = pass;
-  } else {
-    engine_->create();
-  }
+  engine_->create();
 }
 
 void RenderApplication::mainLoop() {
@@ -265,10 +254,7 @@ void RenderApplication::mainLoop() {
         }
 
         ui_->viewportAspect(constraint.value_or(0.0f));
-        const auto frame = engine_->executor().frameSlot();
-        const auto &sets = ui_pass_->get().descriptorSets(frame);
-
-        ui_->prepare(frame, sets.front().set());
+        ui_->prepare(engine_->executor().frameSlot());
       }
 
       if (constraint || !ui_) {

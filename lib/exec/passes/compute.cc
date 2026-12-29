@@ -28,17 +28,21 @@ void ComputePass::onDestroy() noexcept {
 
 void ComputePass::update(const ComputePassDesc &desc) {
   ensureConfigurable();
+
   if (pipeline_.valid()) {
     VULKGRAPH_EXEC_ERROR(
         "ComputePass '{}' must be destroyed before updating its "
         "configuration",
         name());
   }
+
   validate(desc);
   pipeline_.update(desc.pipeline);
+
   resetDescriptors();
   reflectDescriptors(*pipeline_.shaderModule()->reflection());
   allocateDescriptors(executor_.framesInFlight());
+
   pipeline_.create();
   desc_ = desc;
 }
@@ -50,16 +54,20 @@ void ComputePass::record() {
   }
 
   const auto frame = executor_.frameSlot();
+
   flushDescriptors(frame);
+
   executor_.bindPipeline(pipeline_, layout_);
   const auto commands = executor_.commandBuffer();
   uint32_t setIndex = 0;
+
   for (const auto &set : descriptorSets(frame)) {
     const auto handle = set.set();
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
                             layout_.layout(), setIndex++, 1, &handle, 0,
                             nullptr);
   }
+
   const auto &groups = desc_.groupCount;
   executor_.dispatch(groups.width, groups.height, groups.depth);
 }

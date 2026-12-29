@@ -11,6 +11,7 @@ struct Material {
 struct Exhibit {
     mat4 model;
     Material material;
+    uint castsShadow;
 };
 
 layout(set = 0, binding = 0, std140) uniform LightUBO {
@@ -25,6 +26,10 @@ layout(set = 0, binding = 1, std140) uniform ExhibitsUBO {
 layout(location = 0) in vec3 position;
 
 void main() {
-    gl_Position = light.viewProjection *
-            exhibits.values[gl_InstanceIndex].model * vec4(position, 1.0);
+    Exhibit exhibit = exhibits.values[gl_InstanceIndex];
+    if (exhibit.castsShadow == 0u) {
+        gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+        return;
+    }
+    gl_Position = light.viewProjection * exhibit.model * vec4(position, 1.0);
 }

@@ -2,9 +2,7 @@
 #include "shaders/present.frag.hh"
 #include "shaders/present.vert.hh"
 #include "vulkgraph/exec/executor.hh"
-#include "vulkgraph/exec/presentation.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/swapchain.hh"
 #include <utility>
@@ -14,9 +12,9 @@ namespace vulkgraph::exec {
 PresentPass::PresentPass(std::string name, Executor &executor,
                          const core::Device &device,
                          pipe::PipelineCache &pipelineCache,
-                         const Presentation &presentation)
-    : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
-      presentation_(presentation), target_(device, presentation.swapchain()),
+                         const core::Swapchain &swapchain)
+    : Pass(std::move(name)), DescriptorCapability(device),
+      PresentCapability(executor, device, swapchain),
       pipeline_(device, layout_, pipelineCache) {}
 
 PresentPass::~PresentPass() { destroy(); }
@@ -37,19 +35,22 @@ void PresentPass::update(const PresentPassDesc &desc) {
           shaders::present_vert, "present.vert"))
       .fragmentShader(res::ShaderModuleDesc::fragmentGlslSource(
           shaders::present_frag, "present.frag"));
+
   pipeline_.update(pipeline);
+
   resetDescriptors();
   for (const auto &module : pipeline_.shaderModules()) {
     reflectDescriptors(*module->reflection());
   }
   allocateDescriptors(executor_.framesInFlight());
+
   pipeline_.create();
   desc_ = desc;
 }
 
 void PresentPass::onCreate() {
   createDescriptors();
-  target_.update({.colorClear = desc_.colorClear});
+  updateTarget({.colorClear = desc_.colorClear});
   if (pipeline_.colorFormats().front() != target_.format()) {
     auto pipeline = pipe::GraphicsPipelineDesc::fullscreen("present");
     pipeline.rendering(target_.format()).shadersList(pipeline_.shaders());
@@ -61,16 +62,12 @@ void PresentPass::onCreate() {
 }
 
 void PresentPass::onDestroy() noexcept {
+  destroyTarget();
   pipeline_.destroy();
   destroyDescriptors();
-  target_.destroy();
 }
 
-void PresentPass::resize(VkExtent2D) {
-  if (pipeline_.colorFormats().front() != target_.format()) {
-    onCreate();
-  }
-}
+void PresentPass::resize(VkExtent2D) { onCreate(); }
 
 void PresentPass::record() {
   if (!pipeline_.valid()) {
@@ -79,7 +76,7 @@ void PresentPass::record() {
 
   const auto frame = executor_.frameSlot();
   flushDescriptors(frame);
-  executor_.beginRendering(target_, presentation_.imageIndex());
+  executor_.beginRendering(target_, imageIndex());
   executor_.bindPipeline(pipeline_, layout_);
 
   const auto handle = descriptorSets(frame).front().set();

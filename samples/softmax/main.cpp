@@ -55,8 +55,9 @@ auto main(int, char **) -> int {
   PipelineCache pipelineCache{device};
   pipelineCache.create();
 
-  Graph graph{executor, device, commandPool, pipelineCache};
-  auto &pass = graph.compute("softmax", passDesc);
+  Graph graph{executor, device, commandPool};
+  auto &pass = graph.addPass<ComputePass>("softmax", executor, device, pipelineCache);
+  pass.update(passDesc);
 
   pass.bind(0, 0, inBuffer).bind(0, 1, outBuffer);
   pass.read(inBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,

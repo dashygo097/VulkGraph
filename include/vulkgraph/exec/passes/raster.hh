@@ -1,20 +1,16 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
-#include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/geometry/vertex_input.hh"
 #include "vulkgraph/scene/scene.hh"
-#include <functional>
-#include <memory>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -124,30 +120,17 @@ struct RasterPassDesc {
 
 class RasterPass final : public Pass,
                          public GraphicsPipelineCapability,
-                         public RenderTargetCapability,
-                         public DescriptorCapability {
+                         public RenderTargetCapability {
 public:
-  explicit RasterPass(std::string name, Executor &executor,
-                      const core::Device &device,
-                      pipe::PipelineCache &pipelineCache);
+  explicit RasterPass(std::string name, const core::Device &device,
+                      pipe::PipelineCache &pipelineCache,
+                      const scene::Scene &scene, Executor &executor);
   ~RasterPass() override;
 
   RasterPass(const RasterPass &) = delete;
   auto operator=(const RasterPass &) -> RasterPass & = delete;
 
   void update(const RasterPassDesc &desc);
-  auto mesh(const scene::Mesh &mesh, uint32_t instanceCount = 1,
-            uint32_t firstInstance = 0) -> RasterPass &;
-  auto scene(const scene::Scene &scene) noexcept -> RasterPass &;
-  void clear() noexcept;
-
-  [[nodiscard]] auto target(uint32_t frameIndex) const
-      -> const pipe::OffscreenTarget & override;
-
-  [[nodiscard]] auto pipeline() noexcept
-      -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> override;
-  [[nodiscard]] auto pipeline() const noexcept -> std::optional<
-      std::reference_wrapper<const pipe::GraphicsPipeline>> override;
 
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
@@ -161,17 +144,12 @@ private:
   void resize(VkExtent2D framebuffer) override;
 
   // dependencies
-  Executor &executor_;
   const core::Device &device_;
+  const scene::Scene &scene_;
+  Executor &executor_;
 
   // components
-  pipe::GraphicsPipeline pipeline_;
   RasterPassDesc desc_{};
-  std::unique_ptr<pipe::OffscreenTarget> target_{};
-  std::vector<
-      std::tuple<std::reference_wrapper<const scene::Mesh>, uint32_t, uint32_t>>
-      meshes_{};
-  std::optional<std::reference_wrapper<const scene::Scene>> scene_{};
 
   // helpers
   void validate(const RasterPassDesc &desc) const;

@@ -1,6 +1,7 @@
 #include "vulkgraph/ui/components/inspector_panel.hh"
 #include "property_table.hh"
 #include "texture_preview.hh"
+#include "vulkgraph/exec/capabilities/descriptor.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/res/buffers/uniform_buffer.hh"
@@ -202,7 +203,7 @@ void InspectorPanel::renderResource() {
       const auto &first = buffer ? buffer->get() : copies->get().front();
       const bool sameSize =
           !copies || std::all_of(copies->get().begin(), copies->get().end(),
-                                 [&first](const auto &copy) {
+                                 [&first](const auto &copy) -> bool {
                                    return copy.size() == first.size();
                                  });
       propertyRow("Size", sameSize
@@ -266,7 +267,7 @@ void InspectorPanel::renderResource() {
     }
 
     const auto &value = texture->get();
-    const auto source = relativePath(value.filePath());
+    const auto source = relativePath(resources_.textureSource(selection_.name));
     if (beginPropertyTable("##texture_summary")) {
       propertyRow("State", value.valid() ? "Valid" : "Invalid");
       propertyRow("Size", std::to_string(value.width()) + " x " +

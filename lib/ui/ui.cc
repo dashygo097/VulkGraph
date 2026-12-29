@@ -312,14 +312,14 @@ void UI::shutdownRenderer() noexcept {
   }
 }
 
-void UI::bindGraph(exec::Graph &graph, const exec::Pass &source,
-                   const exec::Pass &output) {
+void UI::bindGraph(exec::Graph &graph, const exec::Pass &presenter) {
   try {
-    output_name_ = source.name();
-    viewport_panel_->bindGraph(graph, output);
-    graph_panel_->attachGraph(graph, output);
+    viewport_panel_->bindGraph(graph, presenter);
+    graph_panel_->attachGraph(graph, presenter);
     shader_editor_->attachGraph(graph);
-    inspector_panel_->bindGraph(graph, output);
+    inspector_panel_->bindGraph(graph, presenter);
+    viewport_descriptors_ =
+        presenter.capability<exec::DescriptorCapability>();
   } catch (...) {
     unbindGraph();
     throw;
@@ -327,6 +327,7 @@ void UI::bindGraph(exec::Graph &graph, const exec::Pass &source,
 }
 
 void UI::unbindGraph() noexcept {
+  viewport_descriptors_.reset();
   if (viewport_panel_) {
     viewport_panel_->unbindGraph();
   }
@@ -339,7 +340,6 @@ void UI::unbindGraph() noexcept {
   if (graph_panel_) {
     graph_panel_->detachGraph();
   }
-  output_name_.clear();
 }
 
 void UI::destroy() noexcept {
@@ -398,6 +398,10 @@ void UI::prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture) {
       frameIndex >= frames_in_flight_) {
     VULKGRAPH_UI_ERROR("UI prepared with invalid state or frame index {}",
                        frameIndex);
+  }
+  if (viewportTexture == VK_NULL_HANDLE && viewport_descriptors_) {
+    viewportTexture =
+        viewport_descriptors_->get().descriptorSets(frameIndex).at(0).set();
   }
   ImGui::SetCurrentContext(context_.get());
 
@@ -803,9 +807,6 @@ void UI::renderStatusBar() {
         }
         ImGui::SetItemTooltip("%s", hints[index]);
         ImGui::SameLine();
-      }
-      if (ImGui::GetContentRegionAvail().x > ImGui::GetFontSize() * 16.0f) {
-        ImGui::TextDisabled("%s", output_name_.c_str());
       }
       ImGui::EndMenuBar();
     }

@@ -1,12 +1,10 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/descriptor.hh"
+#include "vulkgraph/exec/capabilities/present.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/exec/presentation.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
-#include "vulkgraph/pipe/targets/swapchain.hh"
 #include <string>
 
 namespace vulkgraph::ui {
@@ -15,18 +13,16 @@ class UI;
 
 namespace vulkgraph::exec {
 
-struct UiPassDesc {
-  VkClearColorValue colorClear{{0.0f, 0.0f, 0.0f, 1.0f}};
-};
-
-class UiPass final : public Pass, public DescriptorCapability {
+class UiPass final : public Pass,
+                     public DescriptorCapability,
+                     public PresentCapability {
 public:
-  explicit UiPass(std::string name, Executor &executor,
-                  const core::Device &device, const Presentation &presentation,
-                  ui::UI &ui);
+  explicit UiPass(std::string name, const core::Device &device,
+                  const core::Swapchain &swapchain, ui::UI &ui,
+                  Executor &executor);
   ~UiPass() override;
 
-  void update(const UiPassDesc &desc);
+  void update();
 
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
@@ -40,13 +36,7 @@ private:
   void resize(VkExtent2D framebuffer) override;
 
   // dependencies
-  Executor &executor_;
-  const Presentation &presentation_;
   ui::UI &ui_;
-
-  // components
-  pipe::SwapchainTarget target_;
-  UiPassDesc desc_{};
 };
 
 } // namespace vulkgraph::exec

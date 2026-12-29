@@ -21,10 +21,12 @@ endif()
 target_link_libraries(vulkgraph
   PUBLIC
     "$<BUILD_INTERFACE:Vulkan::Headers>"
-    Vulkan::Vulkan
-    shaderc_combined
+    "$<BUILD_INTERFACE:tinygltf>"
     ${VULKGRAPH_WINDOW_LIBRARY}
     ${VULKGRAPH_PLATFORM_LINK_LIBRARIES}
+    Vulkan::Vulkan
+    shaderc_combined
+    spirv-reflect-static
     glm::glm-header-only
     tinyobjloader
     stb
@@ -33,7 +35,6 @@ target_link_libraries(vulkgraph
     ImGuiColorTextEdit
     imguizmo
     imgui
-    spirv-reflect-static
 )
 target_compile_definitions(vulkgraph PUBLIC VULKGRAPH_WINDOW_BACKEND_${WINDOW_BACKEND}=1)
 
@@ -115,6 +116,7 @@ foreach(dependency
   ImGuizmo
   stb
   tinyobjloader
+  tinygltf
   spdlog
   tomlplusplus
   shaderc

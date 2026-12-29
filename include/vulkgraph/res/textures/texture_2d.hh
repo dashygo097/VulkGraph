@@ -6,9 +6,10 @@
 #include "vulkgraph/res/image_view.hh"
 #include "vulkgraph/res/sampler.hh"
 #include "vulkgraph/res/texture.hh"
+#include <cstdint>
 #include <optional>
-#include <string>
 #include <utility>
+#include <vector>
 
 namespace vulkgraph::res {
 
@@ -17,29 +18,7 @@ struct Texture2DDesc {
   std::optional<ImageViewDesc> view{};
   std::optional<SamplerDesc> sampler{};
 
-  std::string filePath{};
   VkImageLayout layout{VK_IMAGE_LAYOUT_UNDEFINED};
-
-  bool forceRgba{true};
-
-  [[nodiscard]] static auto textureFile(
-      const std::string &path, VkFormat format = VK_FORMAT_R8G8B8A8_SRGB,
-      SamplerDesc sampler = SamplerDesc::linearRepeat()) -> Texture2DDesc {
-    Texture2DDesc desc{};
-    desc.filePath = path;
-    desc.image.format = format;
-    desc.image.tiling = VK_IMAGE_TILING_OPTIMAL;
-    desc.image.usage =
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    desc.image.memoryProperties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    desc.image.layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    desc.image.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    desc.image.samples = VK_SAMPLE_COUNT_1_BIT;
-    desc.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    desc.sampler = sampler;
-    desc.forceRgba = true;
-    return desc;
-  }
 
   [[nodiscard]] static auto
   sampled2D(uint32_t width, uint32_t height, VkFormat format,
@@ -94,15 +73,10 @@ struct Texture2DDesc {
   }
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
-    if (image.format == VK_FORMAT_UNDEFINED) {
-      return false;
-    }
-
-    if (filePath.empty() && (image.width == 0 || image.height == 0)) {
-      return false;
-    }
-
-    return true;
+    return image.isValid() && image.type == VK_IMAGE_TYPE_2D &&
+           image.depth == 1 && image.arrayLayers == 1 &&
+           image.defaultViewType == VK_IMAGE_VIEW_TYPE_2D &&
+           image.layout == VK_IMAGE_LAYOUT_UNDEFINED;
   }
 };
 
@@ -114,10 +88,9 @@ public:
 
   void destroy() noexcept override;
   void update(const Texture2DDesc &desc);
+  void upload(const std::vector<uint8_t> &pixels,
+              std::optional<VkImageLayout> layout = std::nullopt);
 
-  [[nodiscard]] auto filePath() const noexcept -> const std::string & {
-    return desc_.filePath;
-  }
   [[nodiscard]] auto sampler() const noexcept -> VkSampler override {
     return sampler_ ? sampler_->sampler() : VK_NULL_HANDLE;
   }
@@ -134,7 +107,6 @@ private:
   Texture2DDesc desc_{};
   std::optional<Sampler> sampler_{};
 
-  void upload();
   void barrier(VkCommandBuffer commands, VkImageLayout source,
                VkImageLayout target) const;
 };

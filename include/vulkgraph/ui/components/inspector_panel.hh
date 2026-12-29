@@ -1,7 +1,8 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/scene/resource_tree.hh"

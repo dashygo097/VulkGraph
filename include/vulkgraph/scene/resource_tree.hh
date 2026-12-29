@@ -7,6 +7,7 @@
 #include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/material.hh"
 #include "vulkgraph/scene/prefab.hh"
+#include "vulkgraph/util/import/gltf.hh"
 #include <functional>
 #include <map>
 #include <memory>
@@ -64,14 +65,51 @@ public:
     return store(key, std::move(mesh));
   }
 
-  auto loadTexture(std::string_view path, const std::filesystem::path &file)
-      -> res::Texture2D & {
-    const auto key = qualify(directory<res::Texture2D>(), path);
+  template <typename VBO>
+  auto loadGltf(std::string_view path, const std::filesystem::path &file,
+                const VertexImportDesc &layout = VBO::vertexImportDesc())
+      -> Prefab & {
+    const auto key = qualify(directory<Prefab>(), path);
     validate(key);
-    auto texture = std::make_unique<res::Texture2D>(device_, command_pool_);
-    texture->update(res::Texture2DDesc::textureFile(file.string()));
-    return store(key, std::move(texture));
+
+    const auto directoryName = directory<Prefab>();
+    if (std::string_view{key}.substr(0, directoryName.size()) !=
+        directoryName) {
+      VULKGRAPH_SCENE_ERROR("glTF asset path '{}' must be inside {}", key,
+                            directoryName);
+    }
+
+    const auto name = key.substr(directoryName.size());
+    VertexImporter importer;
+    importer.update(layout);
+
+    const auto asset = util::GltfLoader::load(file);
+    ResourceTree imported(device_, command_pool_, frames_in_flight_);
+    std::vector<std::vector<std::string>> meshes(asset.meshes.size());
+
+    for (size_t mesh = 0; mesh < asset.meshes.size(); ++mesh) {
+      for (const auto &primitive : asset.meshes[mesh]) {
+        const auto relative = name + '/' + std::to_string(mesh) + '/' +
+                              std::to_string(meshes[mesh].size());
+        auto meshPath = qualify(directory<Mesh>(), relative);
+        validate(meshPath);
+        imported.createMesh(meshPath, importer.pack<VBO>(primitive.vertices),
+                            primitive.indices);
+        meshes[mesh].push_back(std::move(meshPath));
+      }
+    }
+
+    auto &prefab = imported.createGltf(key, name, asset, meshes);
+    for (const auto &entry : imported.resources_) {
+      validate(entry.first);
+    }
+
+    resources_.merge(imported.resources_);
+    return prefab;
   }
+
+  auto loadTexture(std::string_view path, const std::filesystem::path &file)
+      -> res::Texture2D &;
 
   auto createCubemap(std::string_view path, const res::CubemapDesc &desc)
       -> res::Cubemap & {
@@ -82,13 +120,13 @@ public:
     return store(key, std::move(cubemap));
   }
 
-  auto createPrefab(std::string_view path, const Prefab &prefab) -> Prefab & {
+  auto createPrefab(std::string_view path, Prefab prefab) -> Prefab & {
     const auto key = qualify(directory<Prefab>(), path);
     validate(key);
     if (!prefab.isValid()) {
       VULKGRAPH_SCENE_ERROR("Invalid prefab '{}'", prefab.name);
     }
-    return store(key, std::make_unique<Prefab>(prefab));
+    return store(key, std::make_unique<Prefab>(std::move(prefab)));
   }
 
   template <typename T>
@@ -114,6 +152,9 @@ public:
       -> const res::Texture2D & {
     return get<res::Texture2D>(path);
   }
+
+  [[nodiscard]] auto textureSource(std::string_view path) const
+      -> std::string_view;
 
   [[nodiscard]] auto cubemap(std::string_view path) const
       -> const res::Cubemap & {
@@ -213,6 +254,11 @@ public:
   }
 
 private:
+  auto createGltf(std::string_view key, std::string_view name,
+                  const util::GltfAsset &asset,
+                  const std::vector<std::vector<std::string>> &meshes)
+      -> Prefab &;
+
   using Owner = std::unique_ptr<void, void (*)(void *)>;
 
   // dependencies
@@ -223,6 +269,7 @@ private:
   // components
   std::map<std::string, std::pair<std::type_index, Owner>, std::less<>>
       resources_{};
+  std::map<std::string, std::string, std::less<>> texture_sources_{};
 
   template <typename T>
   [[nodiscard]] static constexpr auto directory() noexcept -> std::string_view {
@@ -245,13 +292,15 @@ private:
   template <typename T>
   auto store(std::string_view key, std::unique_ptr<T> resource) -> T & {
     auto &value = *resource;
-    Owner owner{resource.release(), [](void *data) {
+    Owner owner{resource.release(), [](void *data) -> void {
                   std::default_delete<T>{}(static_cast<T *>(data));
                 }};
+
     if (!resources_.try_emplace(std::string(key), typeid(T), std::move(owner))
              .second) {
       VULKGRAPH_SCENE_ERROR("Resource '{}' already exists", key);
     }
+
     return value;
   }
 
@@ -260,8 +309,10 @@ private:
     if (path.empty() || path.front() == '/') {
       return std::string(path);
     }
+
     std::string key(directory);
     key.append(path);
+
     return key;
   }
 
@@ -271,6 +322,7 @@ private:
         path.find('\0') != std::string_view::npos) {
       VULKGRAPH_SCENE_ERROR("Invalid resource path '{}'", path);
     }
+
     size_t start = 1;
     while (start < path.size()) {
       const auto separator = path.find('/', start);
@@ -286,14 +338,17 @@ private:
       }
       start = separator + 1;
     }
+
     auto directory = std::string(path);
     directory += '/';
+
     const auto child = resources_.lower_bound(directory);
     if (child != resources_.end() &&
         std::string_view(child->first).substr(0, directory.size()) ==
             directory) {
       VULKGRAPH_SCENE_ERROR("Resource path '{}' is already a directory", path);
     }
+
     if (resources_.find(path) != resources_.end()) {
       VULKGRAPH_SCENE_ERROR("Resource '{}' already exists", path);
     }

@@ -2,7 +2,6 @@
 
 #include "vulkgraph/util/import/data.hh"
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <string_view>
 #include <vector>

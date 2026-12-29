@@ -62,6 +62,7 @@ private:
       -> FullscreenPassDesc {
     auto desc =
         FullscreenPassDesc::postProcess(name, VK_FORMAT_R16G16B16A16_SFLOAT);
+    desc.target = desc.target.resolve(engine().swapchain().extent2D());
     auto fragment = ShaderModuleDesc::fragmentGlslFile(
         resolve("shaders/shadertoy/" + fragmentShader));
     fragment.glslCompile.optimization = shaderc_optimization_level_zero;
@@ -95,18 +96,26 @@ private:
   void buildGraph() override {
     shader_pipelines_.clear();
     auto &graph = engine().graph();
-    auto &bufferA = graph.fullscreen(
-        "buffer.a", fullscreenDesc("shadertoy.buffer.a", "buffer_a.frag"));
+    auto &executor = engine().executor();
+    const auto &device = engine().device();
+    auto &pipelineCache = engine().pipelineCache();
 
-    auto &bufferB = graph.fullscreen(
-        "buffer.b", fullscreenDesc("shadertoy.buffer.b", "buffer_b.frag"));
+    auto &bufferA = graph.addPass<FullscreenPass>("buffer.a", executor, device,
+                                                  pipelineCache);
+    bufferA.update(fullscreenDesc("shadertoy.buffer.a", "buffer_a.frag"));
+    auto &bufferB = graph.addPass<FullscreenPass>("buffer.b", executor, device,
+                                                  pipelineCache);
+    bufferB.update(fullscreenDesc("shadertoy.buffer.b", "buffer_b.frag"));
+    auto &bufferC = graph.addPass<FullscreenPass>("buffer.c", executor, device,
+                                                  pipelineCache);
+    bufferC.update(fullscreenDesc("shadertoy.buffer.c", "buffer_c.frag"));
+    auto &bufferD = graph.addPass<FullscreenPass>("buffer.d", executor, device,
+                                                  pipelineCache);
+    bufferD.update(fullscreenDesc("shadertoy.buffer.d", "buffer_d.frag"));
 
-    auto &bufferC = graph.fullscreen(
-        "buffer.c", fullscreenDesc("shadertoy.buffer.c", "buffer_c.frag"));
-    auto &bufferD = graph.fullscreen(
-        "buffer.d", fullscreenDesc("shadertoy.buffer.d", "buffer_d.frag"));
-    auto &imagePass = graph.fullscreen(
-        "image", fullscreenDesc("shadertoy.image", "image.frag"));
+    auto &imagePass =
+        graph.addPass<FullscreenPass>("image", executor, device, pipelineCache);
+    imagePass.update(fullscreenDesc("shadertoy.image", "image.frag"));
 
     graph.sample(bufferB, bufferA, 0, 1)
         .sample(bufferC, bufferA, 0, 1)
@@ -126,7 +135,7 @@ private:
       pass.bind(0, 0, uniforms);
       shader_pipelines_.emplace_back(pass);
     }
-    engine().output(imagePass);
+    engine().present(imagePass);
   }
 
   void onDraw() override {

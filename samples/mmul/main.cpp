@@ -73,7 +73,10 @@ class MMulApplication final : public ComputeApplication {
         .dispatch2D(LocalSize, M, LocalSize, N);
 
     auto &graph = engine().graph();
-    auto &pass = graph.compute("mmul", passDesc);
+    auto &pass =
+        graph.addPass<ComputePass>("mmul", engine().executor(),
+                                   engine().device(), engine().pipelineCache());
+    pass.update(passDesc);
     pass.bind(0, 0, *input_A_)
         .bind(0, 1, *input_B_)
         .bind(0, 2, *output_C_)

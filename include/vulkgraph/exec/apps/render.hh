@@ -10,7 +10,6 @@
 #include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -23,8 +22,8 @@ struct RenderAppDesc {
   util::FileSystemDesc fs{};
   core::WindowDesc window{};
   scene::CameraDesc camera{};
-  std::optional<ui::UiDesc> ui{};
   RenderEngineDesc engine{};
+  std::optional<ui::UiDesc> ui{};
 
   std::filesystem::path cacheDirectory{".cache"};
 
@@ -67,7 +66,6 @@ public:
 
   void run();
   [[nodiscard]] auto snapshot() const -> RenderAppSnapshot;
-  [[nodiscard]] auto hasUI() const noexcept -> bool;
 
 protected:
   RenderAppDesc ctx{};
@@ -111,7 +109,6 @@ private:
   std::unique_ptr<util::Timer> timer_{};
   std::unique_ptr<scene::Camera> camera_{};
   std::unique_ptr<ui::UI> ui_{};
-  std::optional<std::reference_wrapper<UiPass>> ui_pass_{};
 
   // helpers
   void initVulkan();

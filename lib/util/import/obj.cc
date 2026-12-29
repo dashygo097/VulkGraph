@@ -1,4 +1,4 @@
-#include "vulkgraph/util/import/obj_loader.hh"
+#include "vulkgraph/util/import/obj.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/util/io/file.hh"
 #include <array>

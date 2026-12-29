@@ -1,5 +1,6 @@
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/scene/resource_tree.hh"
 #include <utility>
 
 namespace vulkgraph::scene {
@@ -9,6 +10,20 @@ Scene::Scene(const ResourceTree &resources) noexcept : resources_(resources) {}
 Scene::~Scene() = default;
 
 auto Scene::add(std::string_view prefab, NodeId parent, std::string_view name)
+    -> NodeId {
+  const auto &source = resources_.prefab(prefab);
+  const auto first = next_id_;
+  try {
+    return add(source, parent, name);
+  } catch (...) {
+    while (next_id_ != first) {
+      erase(--next_id_);
+    }
+    throw;
+  }
+}
+
+auto Scene::add(const Prefab &prefab, NodeId parent, std::string_view name)
     -> NodeId {
   const auto ancestor = nodes_.find(parent);
   if (parent != 0 && ancestor == nodes_.end()) {
@@ -37,7 +52,7 @@ auto Scene::add(std::string_view prefab, NodeId parent, std::string_view name)
     }
     const auto entry = parents_.try_emplace(id, parent, parentNode).first;
     children_.emplace(parent, id);
-    nodes_.try_emplace(id, resources_, prefab, entry->second.second);
+    nodes_.try_emplace(id, resources_, prefab, entry->second.second, name);
   } catch (...) {
     children_.erase({parent, id});
     parents_.erase(id);
@@ -48,6 +63,9 @@ auto Scene::add(std::string_view prefab, NodeId parent, std::string_view name)
     throw;
   }
   ++next_id_;
+  for (const auto &child : prefab.children) {
+    add(child, id, {});
+  }
   return id;
 }
 
@@ -99,16 +117,20 @@ void Scene::remove(NodeId id) {
     }
   }
   for (auto entry = removed.rbegin(); entry != removed.rend(); ++entry) {
-    const auto parent = parents_.find(*entry);
-    children_.erase({parent->second.first, *entry});
-    nodes_.erase(*entry);
-    parents_.erase(parent);
-    const auto name = node_names_.find(*entry);
-    if (name != node_names_.end()) {
-      const auto named = names_.find(name->second);
-      node_names_.erase(name);
-      names_.erase(named);
-    }
+    erase(*entry);
+  }
+}
+
+void Scene::erase(NodeId id) noexcept {
+  const auto parent = parents_.find(id);
+  children_.erase({parent->second.first, id});
+  nodes_.erase(id);
+  parents_.erase(parent);
+  const auto name = node_names_.find(id);
+  if (name != node_names_.end()) {
+    const auto named = names_.find(name->second);
+    node_names_.erase(name);
+    names_.erase(named);
   }
 }
 
@@ -151,7 +173,9 @@ auto Scene::instances() const -> std::vector<NodeId> {
   std::vector<NodeId> result;
   result.reserve(nodes_.size());
   for (const auto &entry : nodes_) {
-    result.push_back(entry.first);
+    if (!entry.second.primitives().empty()) {
+      result.push_back(entry.first);
+    }
   }
   return result;
 }

@@ -12,9 +12,9 @@ OverlayPass::OverlayPass(std::string name, Executor &executor,
                          pipe::PipelineCache &pipelineCache,
                          const core::CommandPool &commandPool,
                          const Pass &source)
-    : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
-      device_(device), command_pool_(commandPool), source_(source),
-      pipeline_(device, layout_, pipelineCache) {
+    : Pass(std::move(name)), GraphicsPipelineCapability(device, pipelineCache),
+      executor_(executor), device_(device), command_pool_(commandPool),
+      source_(source) {
   dependsOn(source_);
 }
 
@@ -246,22 +246,6 @@ auto OverlayPass::createIndices(const scene::IndexBuffer &indices) const
     buffer->update(std::move(lines));
   }
   return buffer;
-}
-
-auto OverlayPass::pipeline() noexcept
-    -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> {
-  if (pipeline_.valid()) {
-    return pipeline_;
-  }
-  return std::nullopt;
-}
-
-auto OverlayPass::pipeline() const noexcept
-    -> std::optional<std::reference_wrapper<const pipe::GraphicsPipeline>> {
-  if (pipeline_.valid()) {
-    return pipeline_;
-  }
-  return std::nullopt;
 }
 
 } // namespace vulkgraph::exec

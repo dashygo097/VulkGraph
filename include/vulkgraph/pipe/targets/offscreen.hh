@@ -17,6 +17,7 @@ struct OffscreenTargetDesc {
     return color ? color->extent
                  : (depthStencil ? depthStencil->extent : VkExtent2D{});
   }
+
   [[nodiscard]] auto resolve(VkExtent2D framebuffer) const
       -> OffscreenTargetDesc {
     auto desc = *this;

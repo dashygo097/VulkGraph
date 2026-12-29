@@ -39,8 +39,7 @@ void ComputeEngine::update(const ComputeEngineDesc &desc) {
 
   timer_ = std::make_unique<util::Timer>();
 
-  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_,
-                                   *pipeline_cache_);
+  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_);
 }
 
 void ComputeEngine::create() {

@@ -1,38 +1,18 @@
 #pragma once
 
+#include "vulkgraph/pipe/attachment.hh"
 #include "vulkgraph/pipe/descriptors/pool.hh"
-#include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/pipeline_layout.hh"
-#include "vulkgraph/pipe/targets/offscreen.hh"
+#include "vulkgraph/res/buffer.hh"
 #include "vulkgraph/res/buffers/uniform_buffer.hh"
 #include "vulkgraph/res/texture.hh"
 #include <cstdint>
-#include <functional>
 #include <map>
-#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
 
 namespace vulkgraph::exec {
-
-class GraphicsPipelineCapability {
-public:
-  virtual ~GraphicsPipelineCapability() = default;
-
-  [[nodiscard]] virtual auto pipeline() noexcept
-      -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> = 0;
-  [[nodiscard]] virtual auto pipeline() const noexcept -> std::optional<
-      std::reference_wrapper<const pipe::GraphicsPipeline>> = 0;
-};
-
-class RenderTargetCapability {
-public:
-  virtual ~RenderTargetCapability() = default;
-
-  [[nodiscard]] virtual auto target(uint32_t frameIndex) const
-      -> const pipe::OffscreenTarget & = 0;
-};
 
 class DescriptorCapability {
 public:

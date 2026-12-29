@@ -1,5 +1,8 @@
 #include "vulkgraph/exec/engines/render.hh"
+#include "vulkgraph/exec/passes/present.hh"
+#include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/ui/ui.hh"
 
 namespace vulkgraph::exec {
 
@@ -11,10 +14,45 @@ RenderEngine::~RenderEngine() {
   }
 }
 
+void RenderEngine::create() {
+  if (created_) {
+    VULKGRAPH_EXEC_ERROR("RenderEngine is already created");
+  }
+  auto &renderGraph = graph();
+  const auto presentPass = presentation();
+  if (!presentPass) {
+    VULKGRAPH_EXEC_ERROR(
+        "Connect a pass to the swapchain before creating the render engine");
+  }
+  if (ui_ && !presentPass->get().capability<UiPass>()) {
+    VULKGRAPH_EXEC_ERROR("The attached UI requires a UI presentation pass");
+  }
+
+  renderGraph.create();
+  if (ui_) {
+    try {
+      ui_->get().bindGraph(renderGraph, presentPass->get());
+    } catch (...) {
+      renderGraph.destroy();
+      throw;
+    }
+  }
+  presenter_ = presentPass->get().capability<PresentCapability>();
+  created_ = true;
+}
+
+void RenderEngine::attach(ui::UI &ui) {
+  if (created_ || ui_ || presentation()) {
+    VULKGRAPH_EXEC_ERROR("Attach UI before configuring swapchain presentation");
+  }
+  ui_ = ui;
+}
+
 void RenderEngine::update(const RenderEngineDesc &desc) {
   if (instance_) {
     VULKGRAPH_EXEC_ERROR("RenderEngine has already been initialized");
   }
+
   if (!desc.isValid()) {
     VULKGRAPH_EXEC_ERROR("invalid render engine config");
   }
@@ -60,65 +98,48 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
       std::make_unique<Executor>(*device_, *command_pool_, desc.framesInFlight);
   executor_->setProfiler(profiler());
 
-  presentation_ = std::make_unique<Presentation>(*executor_, *device_,
-                                                 *command_pool_, *swapchain_);
-
   resources_ = std::make_unique<scene::ResourceTree>(*device_, *command_pool_,
                                                      desc.framesInFlight);
   scene_.emplace(*resources_);
 
-  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_,
-                                   *pipeline_cache_);
-  graph_->resize(swapchain_->extent2D());
+  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_);
 
   submitted_timings_.resize(desc.framesInFlight);
 }
 
-void RenderEngine::output(const Pass &source) {
-  if (created_ || output_source_) {
-    VULKGRAPH_EXEC_ERROR("Set the render engine output once, before create");
-  }
-
-  const auto producer = graph().getPass<Pass>(source.name());
-  if (!producer || &producer->get() != &source ||
-      !source.capability<RenderTargetCapability>()) {
-    VULKGRAPH_EXEC_ERROR(
-        "Presentation source '{}' must be a render target in the graph",
-        source.name());
-  }
-
-  output_source_ = source;
-}
-
-auto RenderEngine::output() const -> const Pass & {
-  if (!output_source_) {
-    VULKGRAPH_EXEC_ERROR("Select a render engine output before create");
-  }
-
-  return output_source_->get();
-}
-
-void RenderEngine::create(
-    std::optional<std::reference_wrapper<Pass>> presenter) {
+void RenderEngine::present(const Pass &source) {
   auto &renderGraph = graph();
-  if (created_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine is already created");
-  }
-  const auto &source = output();
-  if (output_pass_) {
-    if (presenter && &presenter->get() != &output_pass_->get()) {
-      VULKGRAPH_EXEC_ERROR("The render engine output is already configured");
-    }
-  } else {
-    Pass &target = presenter
-                       ? presenter->get()
-                       : renderGraph.present("present", {}, *presentation_);
-    renderGraph.sample(target, source, 0, 0);
-    output_pass_ = target;
+  auto presentPass = presentation();
+
+  if (!presentPass && ui_) {
+    auto &pass = renderGraph.addPass<UiPass>("ui", *device_, *swapchain_,
+                                             ui_->get(), *executor_);
+    pass.update();
+    presentPass = pass;
+  } else if (!presentPass) {
+    auto &pass = renderGraph.addPass<PresentPass>(
+        "present", *executor_, *device_, *pipeline_cache_, *swapchain_);
+    pass.update({});
+    presentPass = pass;
   }
 
-  renderGraph.create();
-  created_ = true;
+  renderGraph.sample(presentPass->get(), source, 0, 0);
+}
+
+auto RenderEngine::presentation()
+    -> std::optional<std::reference_wrapper<Pass>> {
+  std::optional<std::reference_wrapper<Pass>> presentPass;
+  for (const auto entry : graph().passes()) {
+    if (!entry.get().capability<PresentCapability>()) {
+      continue;
+    }
+    if (presentPass) {
+      VULKGRAPH_EXEC_ERROR("The swapchain requires a single presentation pass");
+    }
+    presentPass = entry;
+  }
+
+  return presentPass;
 }
 
 auto RenderEngine::beginFrame(uint64_t frame) -> bool {
@@ -135,7 +156,7 @@ auto RenderEngine::beginFrame(uint64_t frame) -> bool {
     return false;
   }
 
-  const auto result = presentation_->acquire();
+  const auto result = presenter_->get().acquire();
   switch (result) {
   case VK_SUCCESS:
   case VK_SUBOPTIMAL_KHR:
@@ -190,7 +211,7 @@ void RenderEngine::endFrame() {
   record_timer_->sample();
   const double milliseconds = record_timer_->elapsedMilliseconds();
 
-  const auto result = presentation_->present();
+  const auto result = presenter_->get().present();
   submitted_timings_[profiler_slot_] = {frame_number_, milliseconds};
   record_timer_.reset();
 
@@ -227,8 +248,6 @@ void RenderEngine::resize() {
   device_->waitIdle();
 
   swapchain_->recreate({window_.width(), window_.height()});
-
-  presentation_->update();
 
   graph_->resize(swapchain_->extent2D());
 }
@@ -303,14 +322,6 @@ auto RenderEngine::executor() -> Executor & {
   return *executor_;
 }
 
-auto RenderEngine::presentation() -> Presentation & {
-  if (!presentation_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderEngine::presentation() requested before update");
-  }
-  return *presentation_;
-}
-
 auto RenderEngine::profiler() -> Profiler & {
   if (profilers_.empty()) {
     VULKGRAPH_EXEC_ERROR("RenderEngine::profiler() requested before update");
@@ -379,14 +390,6 @@ auto RenderEngine::executor() const -> const Executor & {
     VULKGRAPH_EXEC_ERROR("RenderEngine::executor() requested before update");
   }
   return *executor_;
-}
-
-auto RenderEngine::presentation() const -> const Presentation & {
-  if (!presentation_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderEngine::presentation() requested before update");
-  }
-  return *presentation_;
 }
 
 auto RenderEngine::profiler() const -> const Profiler & {

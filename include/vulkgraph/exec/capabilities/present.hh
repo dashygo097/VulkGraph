@@ -3,33 +3,39 @@
 #include "vulkgraph/core/swapchain.hh"
 #include "vulkgraph/core/sync/semaphore.hh"
 #include "vulkgraph/exec/executor.hh"
+#include "vulkgraph/pipe/targets/swapchain.hh"
+#include <cstdint>
 #include <optional>
 #include <vector>
 
 namespace vulkgraph::exec {
 
-class Presentation {
+class PresentCapability {
 public:
-  explicit Presentation(Executor &executor, const core::Device &device,
-                        const core::CommandPool &commandPool,
-                        const core::Swapchain &swapchain);
-  ~Presentation();
+  virtual ~PresentCapability();
 
-  Presentation(const Presentation &) = delete;
-  auto operator=(const Presentation &) -> Presentation & = delete;
-
-  void update();
+  PresentCapability(const PresentCapability &) = delete;
+  auto operator=(const PresentCapability &) -> PresentCapability & = delete;
 
   [[nodiscard]] auto acquire(uint64_t timeout = UINT64_MAX) -> VkResult;
   [[nodiscard]] auto present() -> VkResult;
+
+protected:
+  explicit PresentCapability(Executor &executor, const core::Device &device,
+                             const core::Swapchain &swapchain);
+
+  void updateTarget(const pipe::SwapchainTargetDesc &desc);
+  void destroyTarget() noexcept;
   [[nodiscard]] auto imageIndex() const -> uint32_t;
-  [[nodiscard]] auto swapchain() const noexcept -> const core::Swapchain & {
-    return swapchain_;
-  }
+
+  // dependencies
+  Executor &executor_;
+
+  // components
+  pipe::SwapchainTarget target_;
 
 private:
   // dependencies
-  Executor &executor_;
   const core::Device &device_;
   const core::Swapchain &swapchain_;
 

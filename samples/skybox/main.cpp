@@ -1,6 +1,4 @@
 #include "vulkgraph/exec/apps/render.hh"
-#include <vulkgraph.hh>
-
 #include <array>
 #include <cstdint>
 #include <glm/gtc/matrix_transform.hpp>
@@ -8,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vulkgraph.hh>
 
 using namespace vulkgraph::exec;
 using namespace vulkgraph::res;
@@ -37,6 +36,7 @@ struct alignas(16) ExhibitMaterial {
 struct alignas(16) Exhibit {
   glm::mat4 model;
   ExhibitMaterial material;
+  uint32_t castsShadow;
 };
 
 constexpr uint32_t ExhibitCapacity = 8;
@@ -98,21 +98,19 @@ private:
     resources.createPrefab(
         "Copper sphere",
         {.name = "Copper sphere",
-         .mesh = "sphere",
-         .material = "copper",
          .model =
              glm::scale(glm::translate(glm::mat4{1.0f}, {1.86f, 2.31f, 1.68f}),
-                        glm::vec3{0.66f})});
+                        glm::vec3{0.66f}),
+         .primitives = {{"sphere", "copper"}}});
     shadow_casters_.insert(scene.add("Copper sphere"));
 
     resources.createPrefab(
         "Steel sphere",
         {.name = "Steel sphere",
-         .mesh = "sphere",
-         .material = "steel",
          .model =
              glm::scale(glm::translate(glm::mat4{1.0f}, {3.69f, 3.92f, 3.51f}),
-                        glm::vec3{0.62f})});
+                        glm::vec3{0.62f}),
+         .primitives = {{"sphere", "steel"}}});
     shadow_casters_.insert(scene.add("Steel sphere"));
 
     resources.createUniformBuffer<CameraUBO>("camera");
@@ -138,9 +136,9 @@ private:
     const auto mesh = "cornell/" + filename;
     resources.loadMesh<SurfaceVBO>(
         mesh, resolve("objects/cornellbox/" + filename + ".obj"));
-    resources.createPrefab(mesh, {.name = std::string(name),
-                                  .mesh = mesh,
-                                  .material = std::string(material)});
+    resources.createPrefab(mesh,
+                           {.name = std::string(name),
+                            .primitives = {{mesh, std::string(material)}}});
     const auto instance = engine().scene().add(mesh);
     if (castsShadow) {
       shadow_casters_.insert(instance);
@@ -149,17 +147,26 @@ private:
 
   void buildGraph() override {
     auto &graph = engine().graph();
+    const auto &device = engine().device();
+    auto &pipelineCache = engine().pipelineCache();
+    const auto &scene = engine().scene();
+    auto &executor = engine().executor();
+    const auto framebuffer = engine().swapchain().extent2D();
     const auto positionInput = SurfaceVBO::positionInputDesc();
+
     auto shadowDesc = RasterPassDesc::shadowMap(ShadowPass, ShadowExtent,
                                                 DepthFormat, positionInput,
                                                 1.2f, 1.75f, VK_CULL_MODE_NONE);
     shadowDesc.pipeline.vertexShader(ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/shadow/shadow.vert")));
-    auto &shadow = graph.raster(ShadowPass, shadowDesc);
+    auto &shadow = graph.addPass<RasterPass>(ShadowPass, device, pipelineCache,
+                                             scene, executor);
+    shadow.update(shadowDesc);
 
     auto sceneDesc =
         RasterPassDesc::offscreen("Cornell lighting", HdrFormat, DepthFormat,
                                   SurfaceVBO::vertexInputDesc());
+    sceneDesc.target = sceneDesc.target.resolve(framebuffer);
     sceneDesc.target.depthStencil->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     sceneDesc.clearColor(0.0f, 0.0f, 0.0f, 0.0f);
     sceneDesc.pipeline
@@ -168,9 +175,9 @@ private:
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/cornell/cornell.frag")))
         .noCull();
-    auto &lighting = graph.raster("Cornell lighting", sceneDesc);
-
-    lighting.scene(engine().scene());
+    auto &lighting = graph.addPass<RasterPass>("Cornell lighting", device,
+                                               pipelineCache, scene, executor);
+    lighting.update(sceneDesc);
 
     auto &resources = engine().resources();
     const auto &cameraUniforms = resources.uniform("camera");
@@ -188,10 +195,13 @@ private:
 
     auto extractDesc = FullscreenPassDesc::postProcess(
         "Bloom extract", HdrFormat, BloomDownsample);
+    extractDesc.target = extractDesc.target.resolve(framebuffer);
     extractDesc.pipeline.vertexShader(fullscreenVertex)
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/bloom/extract.frag")));
-    auto &extract = graph.fullscreen("Bloom extract", extractDesc);
+    auto &extract = graph.addPass<FullscreenPass>("Bloom extract", executor,
+                                                  device, pipelineCache);
+    extract.update(extractDesc);
 
     auto selectionDesc =
         OverlayPassDesc::wireframe(vulkgraph::pipe::GraphicsPipelineDesc::mesh(
@@ -202,7 +212,10 @@ private:
             resolve("shaders/selection/selection.vert")))
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/selection/selection.frag")));
-    auto &selection = graph.overlay(SelectionOverlay, lighting, selectionDesc);
+    auto &selection = graph.addPass<OverlayPass>(
+        SelectionOverlay, executor, device, pipelineCache,
+        engine().commandPool(), lighting);
+    selection.update(selectionDesc);
     selection.dependsOn(extract);
     selection.bind(0, 0, cameraUniforms).bind(0, 1, exhibitUniforms);
 
@@ -213,19 +226,25 @@ private:
     horizontalShader.glslCompile.macros.emplace_back("HORIZONTAL", "1");
     horizontalDesc.pipeline.setName("Bloom horizontal")
         .fragmentShader(std::move(horizontalShader));
-    auto &horizontal = graph.fullscreen("Bloom horizontal", horizontalDesc);
+    auto &horizontal = graph.addPass<FullscreenPass>(
+        "Bloom horizontal", executor, device, pipelineCache);
+    horizontal.update(horizontalDesc);
 
     auto verticalDesc = horizontalDesc;
     verticalDesc.pipeline.setName("Bloom vertical").fragmentShader(blur);
-    auto &vertical = graph.fullscreen("Bloom vertical", verticalDesc);
+    auto &vertical = graph.addPass<FullscreenPass>("Bloom vertical", executor,
+                                                   device, pipelineCache);
+    vertical.update(verticalDesc);
 
     auto compositeDesc = FullscreenPassDesc::postProcess(
         "Skybox and tone mapping", VK_FORMAT_R8G8B8A8_SRGB);
+    compositeDesc.target = compositeDesc.target.resolve(framebuffer);
     compositeDesc.pipeline.vertexShader(fullscreenVertex)
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/composite/composite.frag")));
-    auto &composite =
-        graph.fullscreen("Skybox and tone mapping", compositeDesc);
+    auto &composite = graph.addPass<FullscreenPass>(
+        "Skybox and tone mapping", executor, device, pipelineCache);
+    composite.update(compositeDesc);
     composite.bind(0, 2, environment).bind(0, 3, cameraUniforms);
 
     graph.sample(lighting, shadow, 0, 2, VK_IMAGE_ASPECT_DEPTH_BIT)
@@ -234,7 +253,7 @@ private:
         .sample(vertical, horizontal, 0, 0)
         .sample(composite, selection, 0, 0)
         .sample(composite, vertical, 0, 1);
-    engine().output(composite);
+    engine().present(composite);
   }
 
   void onDraw() override {
@@ -250,9 +269,7 @@ private:
     auto &resources = engine().resources();
     resources.uniform("camera")[frame].update(cameraUniform);
 
-    auto &shadow = graph.getPass<RasterPass>(ShadowPass)->get();
     auto &overlay = graph.getPass<OverlayPass>(SelectionOverlay)->get();
-    shadow.clear();
 
     const auto &selection = ui().selection();
     const auto selected = selection.type == vulkgraph::ui::SelectionType::Node
@@ -264,14 +281,12 @@ private:
     for (uint32_t index = 0; index < instances.size(); ++index) {
       const auto id = instances[index];
       const auto &node = scene.node(id);
+      const auto &primitive = node.primitives().front();
       exhibits.at(index) = {node.worldTransform(),
-                            node.material()->get().data<ExhibitMaterial>()};
-      const auto &mesh = node.mesh();
-      if (shadow_casters_.find(id) != shadow_casters_.end()) {
-        shadow.mesh(mesh, 1, index);
-      }
+                            primitive.material->get().data<ExhibitMaterial>(),
+                            static_cast<uint32_t>(shadow_casters_.count(id))};
       if (id == selected) {
-        overlay.mesh(mesh, 1, index);
+        overlay.mesh(primitive.mesh, 1, index);
         highlighted = true;
       }
     }

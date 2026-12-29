@@ -2,12 +2,6 @@
 
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/exec/passes/compute.hh"
-#include "vulkgraph/exec/passes/fullscreen.hh"
-#include "vulkgraph/exec/passes/overlay.hh"
-#include "vulkgraph/exec/passes/present.hh"
-#include "vulkgraph/exec/passes/raster.hh"
-#include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/res/buffer.hh"
 #include <functional>
 #include <map>
@@ -24,8 +18,7 @@ namespace vulkgraph::exec {
 class Graph {
 public:
   explicit Graph(Executor &executor, const core::Device &device,
-                 const core::CommandPool &commandPool,
-                 pipe::PipelineCache &pipelineCache);
+                 const core::CommandPool &commandPool);
   ~Graph();
 
   Graph(const Graph &) = delete;
@@ -41,20 +34,11 @@ public:
     return result;
   }
 
-  auto compute(std::string name, const ComputePassDesc &desc) -> ComputePass &;
-  auto raster(std::string name, const RasterPassDesc &desc) -> RasterPass &;
-  auto overlay(std::string name, const Pass &source,
-               const OverlayPassDesc &desc) -> OverlayPass &;
-  auto fullscreen(std::string name, const FullscreenPassDesc &desc)
-      -> FullscreenPass &;
-  auto present(std::string name, const PresentPassDesc &desc,
-               const Presentation &presentation) -> PresentPass &;
-  auto ui(std::string name, const UiPassDesc &desc,
-          const Presentation &presentation, vulkgraph::ui::UI &ui) -> UiPass &;
   auto sample(Pass &consumer, const Pass &source, uint32_t set,
               uint32_t binding,
               VkImageAspectFlagBits aspect = VK_IMAGE_ASPECT_COLOR_BIT)
       -> Graph &;
+
   auto readback(const res::Buffer &buffer) -> Graph &;
   auto readback(const res::BufferSlice &slice) -> Graph &;
 
@@ -105,12 +89,13 @@ private:
   Executor &executor_;
   const core::Device &device_;
   const core::CommandPool &command_pool_;
-  pipe::PipelineCache &pipeline_cache_;
 
   // components
   std::vector<std::unique_ptr<Pass>> passes_{};
 
   // states
+  State state_{State::Building};
+
   std::vector<res::BufferSlice> readbacks_{};
   std::vector<VkMemoryBarrier2> barriers_{};
   std::map<std::tuple<size_t, uint32_t, uint32_t>,
@@ -119,13 +104,7 @@ private:
   std::vector<size_t> ordered_passes_{};
   std::vector<std::vector<size_t>> dependent_passes_{};
 
-  State state_{State::Building};
-  VkExtent2D framebuffer_{};
-
   // helpers
-  template <typename PassT, typename Desc, typename... Args>
-  auto addConfiguredPass(std::string name, const Desc &desc, Args &&...args)
-      -> PassT &;
   void ensureBuilding() const;
   void compile();
   void bindAttachments(size_t consumer);

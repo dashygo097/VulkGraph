@@ -1,6 +1,7 @@
 #include "vulkgraph/exec/passes/fullscreen.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
+#include <memory>
 #include <utility>
 
 namespace vulkgraph::exec {
@@ -8,10 +9,8 @@ namespace vulkgraph::exec {
 FullscreenPass::FullscreenPass(std::string name, Executor &executor,
                                const core::Device &device,
                                pipe::PipelineCache &pipelineCache)
-    : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
-      device_(device), pipeline_(device, layout_, pipelineCache) {}
-
-FullscreenPass::~FullscreenPass() { destroy(); }
+    : Pass(std::move(name)), GraphicsPipelineCapability(device, pipelineCache),
+      executor_(executor), device_(device) {}
 
 void FullscreenPass::onCreate() {
   validate(desc_);
@@ -42,6 +41,7 @@ void FullscreenPass::update(const FullscreenPassDesc &desc) {
   validate(desc);
   auto target = std::make_unique<pipe::OffscreenTarget>(device_);
   target->update(desc.target);
+
   auto pipeline = desc.pipeline;
   pipeline.rendering(desc.target);
   pipeline_.update(pipeline);
@@ -89,15 +89,6 @@ void FullscreenPass::record() {
   executor_.endRendering();
 }
 
-auto FullscreenPass::target(uint32_t) const -> const pipe::OffscreenTarget & {
-  if (!target_) {
-    VULKGRAPH_EXEC_ERROR("FullscreenPass '{}' target requested before create",
-                         name());
-  }
-
-  return *target_;
-}
-
 void FullscreenPass::validate(const FullscreenPassDesc &desc) const {
   if (!desc.target.isValid()) {
     VULKGRAPH_EXEC_ERROR("FullscreenPass '{}' has an invalid target descriptor",
@@ -107,22 +98,6 @@ void FullscreenPass::validate(const FullscreenPassDesc &desc) const {
     VULKGRAPH_EXEC_ERROR(
         "FullscreenPass '{}' has an invalid pipeline descriptor", name());
   }
-}
-
-auto FullscreenPass::pipeline() noexcept
-    -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> {
-  if (pipeline_.valid()) {
-    return pipeline_;
-  }
-  return std::nullopt;
-}
-
-auto FullscreenPass::pipeline() const noexcept
-    -> std::optional<std::reference_wrapper<const pipe::GraphicsPipeline>> {
-  if (pipeline_.valid()) {
-    return pipeline_;
-  }
-  return std::nullopt;
 }
 
 } // namespace vulkgraph::exec

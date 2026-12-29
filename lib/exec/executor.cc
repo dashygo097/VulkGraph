@@ -8,7 +8,6 @@
 #include "vulkgraph/scene/geometry/index_buffer.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/geometry/vertex_buffer.hh"
-#include <algorithm>
 
 namespace vulkgraph::exec {
 

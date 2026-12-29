@@ -11,6 +11,7 @@ struct Material {
 struct Exhibit {
     mat4 model;
     Material material;
+    uint castsShadow;
 };
 
 layout(set = 0, binding = 0, std140) uniform CameraUBO {

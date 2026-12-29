@@ -2,7 +2,8 @@
 
 #include "vulkgraph/core/command/pool.hh"
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
@@ -35,8 +36,7 @@ struct OverlayPassDesc {
 
 class OverlayPass final : public Pass,
                           public GraphicsPipelineCapability,
-                          public RenderTargetCapability,
-                          public DescriptorCapability {
+                          public RenderTargetCapability {
 public:
   explicit OverlayPass(std::string name, Executor &executor,
                        const core::Device &device,
@@ -59,11 +59,6 @@ public:
   [[nodiscard]] auto target(uint32_t frameIndex) const
       -> const pipe::OffscreenTarget & override;
 
-  [[nodiscard]] auto pipeline() noexcept
-      -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> override;
-  [[nodiscard]] auto pipeline() const noexcept -> std::optional<
-      std::reference_wrapper<const pipe::GraphicsPipeline>> override;
-
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
       -> VkQueueFlags override {
@@ -81,7 +76,6 @@ private:
   const Pass &source_;
 
   // components
-  pipe::GraphicsPipeline pipeline_;
   OverlayPassDesc desc_{};
   std::optional<std::reference_wrapper<const scene::Mesh>> mesh_{};
   std::unique_ptr<scene::IndexBuffer> line_indices_;

@@ -68,6 +68,14 @@ endif()
 
 add_subdirectory(3rdparty/glm EXCLUDE_FROM_ALL)
 add_subdirectory(3rdparty/tinyobjloader EXCLUDE_FROM_ALL)
+add_library(tinygltf OBJECT 3rdparty/tinygltf/tiny_gltf_v3.c)
+target_compile_features(tinygltf PRIVATE c_std_11)
+target_compile_definitions(tinygltf PRIVATE TINYGLTF3_ENABLE_FS)
+target_include_directories(tinygltf SYSTEM INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/tinygltf"
+)
+set_target_properties(tinygltf PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 add_subdirectory(3rdparty/spdlog EXCLUDE_FROM_ALL)
 add_subdirectory(3rdparty/tomlplusplus EXCLUDE_FROM_ALL)
 add_subdirectory(3rdparty/ImGuizmo EXCLUDE_FROM_ALL)

@@ -28,8 +28,8 @@ private:
         glm::translate(glm::mat4{1.0f}, {0.0f, -1.4f, -7.0f});
     resources.createPrefab("teapot",
                            {.name = "teapot",
-                            .mesh = "teapot",
-                            .model = glm::scale(placement, glm::vec3{0.04f})});
+                            .model = glm::scale(placement, glm::vec3{0.04f}),
+                            .primitives = {{"teapot"}}});
 
     teapot_ = engine().scene().add("teapot");
     resources.createUniformBuffer<CameraUBO>("camera");
@@ -41,6 +41,7 @@ private:
     auto desc = RasterPassDesc::offscreen(
         "teapot-local", VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT,
         TexturedSurfaceVBO::vertexInputDesc());
+    desc.target = desc.target.resolve(engine().swapchain().extent2D());
     desc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/teapot/teapot.vert")))
@@ -49,24 +50,31 @@ private:
         .noCull();
 
     auto &graph = engine().graph();
-    auto &raster = graph.raster("raster", desc);
+    auto &raster = graph.addPass<RasterPass>(
+        "raster", engine().device(), engine().pipelineCache(), engine().scene(),
+        engine().executor());
+    raster.update(desc);
     auto &resources = engine().resources();
-    raster.scene(engine().scene())
-        .bind(0, 0, resources.uniform("camera"))
+    raster.bind(0, 0, resources.uniform("camera"))
         .bind(0, 1, resources.uniform("teapot_model"))
         .bind(1, 0, resources.texture("teapot"));
 
     auto postDesc = FullscreenPassDesc::postProcess("postprocess",
                                                     VK_FORMAT_R8G8B8A8_UNORM);
+    postDesc.target = postDesc.target.resolve(engine().swapchain().extent2D());
     postDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/postprocess/postprocess.vert")))
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/postprocess/postprocess.frag")));
 
-    auto &post = graph.fullscreen("postprocess", postDesc);
+    auto &post = graph.addPass<FullscreenPass>(
+        "postprocess", engine().executor(), engine().device(),
+        engine().pipelineCache());
+
+    post.update(postDesc);
     graph.sample(post, raster, 1, 0);
-    engine().output(post);
+    engine().present(post);
   }
 
   void onDraw() override {

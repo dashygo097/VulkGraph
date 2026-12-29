@@ -1,6 +1,5 @@
 #include "vulkgraph/ui/components/shader_editor.hh"
 #include "panel_text.hh"
-#include "vulkgraph/exec/capability.hh"
 #include "vulkgraph/util/io/file.hh"
 #include <algorithm>
 #include <array>

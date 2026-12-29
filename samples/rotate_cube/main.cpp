@@ -49,10 +49,13 @@ auto main(int, char **) -> int {
   CommandPool commandPool{device};
   commandPool.update({.queueRole = CommandQueueRole::Graphics});
 
+  // resource & scene
   ResourceTree resources{device, commandPool, MAX_FRAMES_IN_FLIGHT};
 
+  Scene scene{resources};
+
   // cube geometry
-  const auto &cube = resources.createMesh<CubeVBO>(
+  resources.createMesh<CubeVBO>(
       "cube",
       {
           CubeVBO{{-0.5f, -0.5f, -0.5f}, {255, 51, 51, 255}},
@@ -73,14 +76,16 @@ auto main(int, char **) -> int {
           3, 7, 6, 3, 6, 2, // top
       });
 
+  resources.createPrefab("cube", {.name = "cube", .primitives = {{"cube"}}});
+  scene.add("cube");
+
   // render graph
   Executor executor{device, commandPool, MAX_FRAMES_IN_FLIGHT};
-  Presentation presentation{executor, device, commandPool, swapchain};
 
   PipelineCache pipelineCache{device};
   pipelineCache.create();
 
-  Graph graph{executor, device, commandPool, pipelineCache};
+  Graph graph{executor, device, commandPool};
 
   auto &sceneUniforms = resources.createUniformBuffer<CameraUBO>("camera");
   auto &modelUniforms =
@@ -106,11 +111,14 @@ auto main(int, char **) -> int {
           ShaderModuleDesc::fragmentGlslFile(fs.resolve("shaders/cube.frag")))
       .noCull();
 
-  auto &raster = graph.raster("cube", cubeDesc);
-  raster.mesh(cube);
+  auto &raster =
+      graph.addPass<RasterPass>("cube", device, pipelineCache, scene, executor);
+  raster.update(cubeDesc);
   raster.bind(0, 0, sceneUniforms).bind(0, 1, modelUniforms);
 
-  auto &output = graph.present("present", {}, presentation);
+  auto &output = graph.addPass<PresentPass>("present", executor, device,
+                                            pipelineCache, swapchain);
+  output.update({});
   graph.sample(output, raster, 0, 0);
   graph.create();
 
@@ -141,7 +149,7 @@ auto main(int, char **) -> int {
     timer.sample();
     camera.track();
 
-    const auto acquired = presentation.acquire();
+    const auto acquired = output.acquire();
     if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
       break;
     }
@@ -154,7 +162,7 @@ auto main(int, char **) -> int {
         glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f}));
 
     graph.record();
-    const auto presented = presentation.present();
+    const auto presented = output.present();
     timer.endFrame();
     if (presented != VK_SUCCESS) {
       break;

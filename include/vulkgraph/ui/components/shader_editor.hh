@@ -1,7 +1,7 @@
 #pragma once
 
 #include "TextEditor.h"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"

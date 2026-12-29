@@ -2,6 +2,7 @@
 #include "../icons.hh"
 #include "panel_text.hh"
 #include "texture_preview.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/passes/overlay.hh"
 #include "vulkgraph/scene/camera.hh"

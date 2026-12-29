@@ -1,11 +1,10 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/descriptor.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/compute_pipeline.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/res/shader/module.hh"
 #include <string>
 #include <utility>

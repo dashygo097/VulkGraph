@@ -1,4 +1,4 @@
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/descriptor.hh"
 #include "vulkgraph/logger.hh"
 #include <algorithm>
 

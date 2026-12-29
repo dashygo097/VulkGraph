@@ -2,17 +2,16 @@
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/scene/scene.hh"
-#include <algorithm>
-#include <limits>
+#include <memory>
 #include <utility>
 
 namespace vulkgraph::exec {
 
-RasterPass::RasterPass(std::string name, Executor &executor,
-                       const core::Device &device,
-                       pipe::PipelineCache &pipelineCache)
-    : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
-      device_(device), pipeline_(device, layout_, pipelineCache) {}
+RasterPass::RasterPass(std::string name, const core::Device &device,
+                       pipe::PipelineCache &pipelineCache,
+                       const scene::Scene &scene, Executor &executor)
+    : Pass(std::move(name)), GraphicsPipelineCapability(device, pipelineCache),
+      device_(device), scene_(scene), executor_(executor) {}
 
 RasterPass::~RasterPass() { destroy(); }
 
@@ -45,16 +44,21 @@ void RasterPass::update(const RasterPassDesc &desc) {
   validate(desc);
   auto target = std::make_unique<pipe::OffscreenTarget>(device_);
   target->update(desc.target);
+
   auto pipeline = desc.pipeline;
   pipeline.rendering(desc.target);
   pipeline_.update(pipeline);
   resetDescriptors();
+
   for (const auto &module : pipeline_.shaderModules()) {
     reflectDescriptors(*module->reflection());
   }
+
   allocateDescriptors(executor_.framesInFlight());
+
   pipeline_.create();
   target_ = std::move(target);
+
   desc_ = desc;
 }
 
@@ -65,37 +69,6 @@ void RasterPass::resize(VkExtent2D extent) {
   }
   target_->resize(extent);
   desc_.target = desc_.target.resolve(extent);
-}
-
-auto RasterPass::mesh(const scene::Mesh &mesh, uint32_t instanceCount,
-                      uint32_t firstInstance) -> RasterPass & {
-  if (mesh.indexBuffer().buffer() == VK_NULL_HANDLE || instanceCount == 0) {
-    VULKGRAPH_EXEC_ERROR("RasterPass '{}' requires indexed geometry and "
-                         "at least one instance",
-                         name());
-  }
-  const auto existing =
-      std::find_if(meshes_.begin(), meshes_.end(),
-                   [&mesh, firstInstance](const auto &entry) -> bool {
-                     return &std::get<0>(entry).get() == &mesh &&
-                            std::get<2>(entry) == firstInstance;
-                   });
-  if (existing == meshes_.end()) {
-    meshes_.emplace_back(std::cref(mesh), instanceCount, firstInstance);
-  } else {
-    std::get<1>(*existing) = instanceCount;
-  }
-  return *this;
-}
-
-auto RasterPass::scene(const scene::Scene &scene) noexcept -> RasterPass & {
-  scene_ = scene;
-  return *this;
-}
-
-void RasterPass::clear() noexcept {
-  meshes_.clear();
-  scene_.reset();
 }
 
 void RasterPass::record() {
@@ -117,39 +90,26 @@ void RasterPass::record() {
                             nullptr);
   }
 
-  for (const auto &[mesh, instances, firstInstance] : meshes_) {
-    executor_.drawIndices(mesh.get(), instances, firstInstance);
-  }
-
-  if (scene_) {
-    const auto &scene = scene_->get();
-    const auto instances = scene.instances();
-    if (instances.size() > std::numeric_limits<uint32_t>::max()) {
-      VULKGRAPH_EXEC_ERROR("RasterPass '{}' has too many scene instances",
-                           name());
-    }
-    for (uint32_t first = 0; first < instances.size();) {
-      const auto &mesh = scene.node(instances[first]).mesh();
-      uint32_t end = first + 1;
-      while (end < instances.size() &&
-             &scene.node(instances[end]).mesh() == &mesh) {
-        ++end;
+  const auto instances = scene_.instances();
+  for (uint32_t first = 0; first < instances.size();) {
+    const auto &primitives = scene_.node(instances[first]).primitives();
+    uint32_t end = first + 1;
+    while (primitives.size() == 1 && end < instances.size()) {
+      const auto &next = scene_.node(instances[end]).primitives();
+      if (next.size() != 1 || &next.front().mesh != &primitives.front().mesh) {
+        break;
       }
-      executor_.drawIndices(mesh, end - first, first);
-      first = end;
+      ++end;
     }
+
+    for (const auto &primitive : primitives) {
+      executor_.drawIndices(primitive.mesh, end - first, first);
+    }
+
+    first = end;
   }
 
   executor_.endRendering();
-}
-
-auto RasterPass::target(uint32_t) const -> const pipe::OffscreenTarget & {
-  if (!target_) {
-    VULKGRAPH_EXEC_ERROR("RasterPass '{}' target requested before create",
-                         name());
-  }
-
-  return *target_;
 }
 
 void RasterPass::validate(const RasterPassDesc &desc) const {
@@ -161,22 +121,6 @@ void RasterPass::validate(const RasterPassDesc &desc) const {
     VULKGRAPH_EXEC_ERROR("RasterPass '{}' has an invalid pipeline descriptor",
                          name());
   }
-}
-
-auto RasterPass::pipeline() noexcept
-    -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> {
-  if (pipeline_.valid()) {
-    return pipeline_;
-  }
-  return std::nullopt;
-}
-
-auto RasterPass::pipeline() const noexcept
-    -> std::optional<std::reference_wrapper<const pipe::GraphicsPipeline>> {
-  if (pipeline_.valid()) {
-    return pipeline_;
-  }
-  return std::nullopt;
 }
 
 } // namespace vulkgraph::exec

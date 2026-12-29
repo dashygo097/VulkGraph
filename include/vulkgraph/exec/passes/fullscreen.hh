@@ -1,14 +1,12 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
-#include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -46,26 +44,17 @@ struct FullscreenPassDesc {
 
 class FullscreenPass final : public Pass,
                              public GraphicsPipelineCapability,
-                             public RenderTargetCapability,
-                             public DescriptorCapability {
+                             public RenderTargetCapability {
 public:
   explicit FullscreenPass(std::string name, Executor &executor,
                           const core::Device &device,
                           pipe::PipelineCache &pipelineCache);
-  ~FullscreenPass() override;
+  ~FullscreenPass() override = default;
 
   FullscreenPass(const FullscreenPass &) = delete;
   auto operator=(const FullscreenPass &) -> FullscreenPass & = delete;
 
   void update(const FullscreenPassDesc &desc);
-
-  [[nodiscard]] auto target(uint32_t frameIndex) const
-      -> const pipe::OffscreenTarget & override;
-
-  [[nodiscard]] auto pipeline() noexcept
-      -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> override;
-  [[nodiscard]] auto pipeline() const noexcept -> std::optional<
-      std::reference_wrapper<const pipe::GraphicsPipeline>> override;
 
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
@@ -83,9 +72,7 @@ private:
   const core::Device &device_;
 
   // components
-  pipe::GraphicsPipeline pipeline_;
   FullscreenPassDesc desc_{};
-  std::unique_ptr<pipe::OffscreenTarget> target_{};
 
   // helpers
   void validate(const FullscreenPassDesc &desc) const;

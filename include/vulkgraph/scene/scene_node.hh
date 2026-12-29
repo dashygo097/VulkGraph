@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace vulkgraph::scene {
 
@@ -13,11 +14,17 @@ class Mesh;
 struct Prefab;
 class ResourceTree;
 
+struct ScenePrimitive {
+  const Mesh &mesh;
+  std::optional<std::reference_wrapper<const Material>> material;
+};
+
 class SceneNode {
 public:
   explicit SceneNode(
-      const ResourceTree &resources, std::string_view prefab,
-      std::optional<std::reference_wrapper<const SceneNode>> &parent);
+      const ResourceTree &resources, const Prefab &prefab,
+      const std::optional<std::reference_wrapper<const SceneNode>> &parent,
+      std::string_view name = {});
 
   SceneNode(const SceneNode &) = delete;
   auto operator=(const SceneNode &) -> SceneNode & = delete;
@@ -25,11 +32,12 @@ public:
   [[nodiscard]] auto name() const noexcept -> const std::string & {
     return name_;
   }
-  [[nodiscard]] auto mesh() const noexcept -> const Mesh & { return mesh_; }
-  [[nodiscard]] auto material() const noexcept
-      -> std::optional<std::reference_wrapper<const Material>> {
-    return material_;
+  [[nodiscard]] auto primitives() const noexcept
+      -> const std::vector<ScenePrimitive> & {
+    return primitives_;
   }
+  [[nodiscard]] auto extraBool(std::string_view key) const
+      -> std::optional<bool>;
 
   [[nodiscard]] auto transform() const noexcept -> const glm::mat4 & {
     return transform_;
@@ -39,16 +47,15 @@ public:
   [[nodiscard]] auto worldTransform() const -> glm::mat4;
 
 private:
-  SceneNode(const ResourceTree &resources, const Prefab &prefab,
-            std::optional<std::reference_wrapper<const SceneNode>> &parent);
-
   // dependencies
   const std::optional<std::reference_wrapper<const SceneNode>> &parent_;
-  const Mesh &mesh_;
-  const std::optional<std::reference_wrapper<const Material>> material_;
+
+  // components
+  std::vector<ScenePrimitive> primitives_{};
 
   // state
   const std::string name_;
+  const std::string extras_json_;
   const glm::mat4 initial_transform_;
   glm::mat4 transform_;
 };

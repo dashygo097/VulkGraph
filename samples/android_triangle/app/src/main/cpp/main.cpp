@@ -12,6 +12,7 @@
 
 namespace {
 
+using vulkgraph::exec::RasterPass;
 using vulkgraph::exec::RasterPassDesc;
 using vulkgraph::res::ShaderModuleDesc;
 using vulkgraph::scene::CanvasVBO;
@@ -52,23 +53,32 @@ private:
     ctx.fs.userRoot = ctx.fs.appRoot;
   }
 
+  void createResources() override {
+    auto &resources = engine().resources();
+    resources.createMesh<CanvasVBO>("triangle",
+                                    {{{0.0f, -0.60f}, {1.0f, 0.15f, 0.25f}},
+                                     {{0.62f, 0.48f}, {0.15f, 0.95f, 0.45f}},
+                                     {{-0.62f, 0.48f}, {0.24f, 0.42f, 1.0f}}},
+                                    {0, 1, 2});
+    resources.createPrefab("triangle",
+                           {.name = "triangle", .primitives = {{"triangle"}}});
+    engine().scene().add("triangle");
+  }
+
   void buildGraph() override {
-    const auto &mesh = engine().resources().createMesh<CanvasVBO>(
-        "triangle",
-        {{{0.0f, -0.60f}, {1.0f, 0.15f, 0.25f}},
-         {{0.62f, 0.48f}, {0.15f, 0.95f, 0.45f}},
-         {{-0.62f, 0.48f}, {0.24f, 0.42f, 1.0f}}},
-        {0, 1, 2});
     auto desc = RasterPassDesc::offscreen("triangle", VK_FORMAT_R8G8B8A8_UNORM,
                                           CanvasVBO::vertexInputDesc());
+    desc.target = desc.target.resolve(engine().swapchain().extent2D());
     desc.clearColor(0.025f, 0.035f, 0.055f, 1.0f);
     desc.pipeline.noCull()
         .vertexShader(ShaderModuleDesc::vertexGlslSource(vertexShader))
         .fragmentShader(ShaderModuleDesc::fragmentGlslSource(fragmentShader));
 
-    auto &triangle = engine().graph().raster("triangle", desc);
-    triangle.mesh(mesh);
-    engine().output(triangle);
+    auto &triangle = engine().graph().addPass<RasterPass>(
+        "triangle", engine().device(), engine().pipelineCache(),
+        engine().scene(), engine().executor());
+    triangle.update(desc);
+    engine().present(triangle);
   }
 
   [[nodiscard]] auto shouldClose() const -> bool override {

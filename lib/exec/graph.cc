@@ -1,12 +1,7 @@
 #include "vulkgraph/exec/graph.hh"
-#include "vulkgraph/exec/capability.hh"
+#include "vulkgraph/exec/capabilities/descriptor.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/exec/executor.hh"
-#include "vulkgraph/exec/passes/compute.hh"
-#include "vulkgraph/exec/passes/fullscreen.hh"
-#include "vulkgraph/exec/passes/overlay.hh"
-#include "vulkgraph/exec/passes/present.hh"
-#include "vulkgraph/exec/passes/raster.hh"
-#include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/logger.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include <algorithm>
@@ -16,10 +11,8 @@
 namespace vulkgraph::exec {
 
 Graph::Graph(Executor &executor, const core::Device &device,
-             const core::CommandPool &commandPool,
-             pipe::PipelineCache &pipelineCache)
-    : executor_(executor), device_(device), command_pool_(commandPool),
-      pipeline_cache_(pipelineCache) {}
+             const core::CommandPool &commandPool)
+    : executor_(executor), device_(device), command_pool_(commandPool) {}
 
 Graph::~Graph() { destroy(); }
 
@@ -28,67 +21,6 @@ void Graph::ensureBuilding() const {
     VULKGRAPH_EXEC_ERROR(
         "Graph configuration is frozen; destroy it before changing it");
   }
-}
-
-template <typename PassT, typename Desc, typename... Args>
-auto Graph::addConfiguredPass(std::string name, const Desc &desc,
-                              Args &&...args) -> PassT & {
-  ensureBuilding();
-  auto pass =
-      std::make_unique<PassT>(std::move(name), std::forward<Args>(args)...);
-  pass->update(desc);
-  auto &result = *pass;
-  passes_.push_back(std::move(pass));
-  return result;
-}
-
-auto Graph::compute(std::string name, const ComputePassDesc &desc)
-    -> ComputePass & {
-  return addConfiguredPass<ComputePass>(std::move(name), desc, executor_,
-                                        device_, pipeline_cache_);
-}
-
-auto Graph::raster(std::string name, const RasterPassDesc &desc)
-    -> RasterPass & {
-  auto resolved = desc;
-  resolved.target = desc.target.resolve(framebuffer_);
-  return addConfiguredPass<RasterPass>(std::move(name), resolved, executor_,
-                                       device_, pipeline_cache_);
-}
-
-auto Graph::overlay(std::string name, const Pass &source,
-                    const OverlayPassDesc &desc) -> OverlayPass & {
-  const auto producer = getPass<Pass>(source.name());
-  if (!producer || &producer->get() != &source ||
-      !source.capability<RenderTargetCapability>()) {
-    VULKGRAPH_EXEC_ERROR(
-        "Overlay source '{}' must be a render target in the graph",
-        source.name());
-  }
-  return addConfiguredPass<OverlayPass>(std::move(name), desc, executor_,
-                                        device_, pipeline_cache_, command_pool_,
-                                        source);
-}
-
-auto Graph::fullscreen(std::string name, const FullscreenPassDesc &desc)
-    -> FullscreenPass & {
-  auto resolved = desc;
-  resolved.target = desc.target.resolve(framebuffer_);
-  return addConfiguredPass<FullscreenPass>(std::move(name), resolved, executor_,
-                                           device_, pipeline_cache_);
-}
-
-auto Graph::present(std::string name, const PresentPassDesc &desc,
-                    const Presentation &presentation) -> PresentPass & {
-  return addConfiguredPass<PresentPass>(std::move(name), desc, executor_,
-                                        device_, pipeline_cache_, presentation);
-}
-
-auto Graph::ui(std::string name, const UiPassDesc &desc,
-               const Presentation &presentation, vulkgraph::ui::UI &ui)
-    -> UiPass & {
-  return addConfiguredPass<UiPass>(std::move(name), desc, executor_, device_,
-                                   presentation, ui);
 }
 
 auto Graph::sample(Pass &consumer, const Pass &source, uint32_t set,
@@ -236,6 +168,7 @@ void Graph::compile() {
       explicitOrder[producer][consumer] = true;
     }
   }
+
   for (size_t via = 0; via < passCount; ++via) {
     for (size_t producer = 0; producer < passCount; ++producer) {
       if (explicitOrder[producer][via]) {
@@ -252,6 +185,7 @@ void Graph::compile() {
     return a.buffer() == b.buffer() && a.offset() < b.offset() + b.size() &&
            b.offset() < a.offset() + a.size();
   };
+
   const auto mergeAccess =
       [](VkMemoryBarrier2 &barrier, const VkMemoryBarrier2 &source,
          const VkMemoryBarrier2 &destination) noexcept -> void {
@@ -449,14 +383,8 @@ void Graph::resize(VkExtent2D framebuffer) {
     VULKGRAPH_EXEC_ERROR("Graph resize requires a drawable framebuffer");
   }
 
-  if (state_ == State::Building && passes_.empty()) {
-    framebuffer_ = framebuffer;
-    return;
-  }
-
   if (state_ != State::Created) {
-    VULKGRAPH_EXEC_ERROR(
-        "Graph resize requires an empty graph or a created graph");
+    VULKGRAPH_EXEC_ERROR("Graph resize requires a created graph");
   }
 
   executor_.waitForPendingSubmissions();
@@ -469,7 +397,6 @@ void Graph::resize(VkExtent2D framebuffer) {
     refresh();
     throw;
   }
-  framebuffer_ = framebuffer;
   refresh();
 }
 
@@ -492,6 +419,7 @@ void Graph::record() {
   if (state_ != State::Created) {
     VULKGRAPH_EXEC_ERROR("Graph executed before create");
   }
+
   const auto commands = executor_.commandBuffer();
 
   const auto recordBarrier = [this](const VkMemoryBarrier2 &barrier) -> void {

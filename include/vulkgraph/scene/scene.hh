@@ -66,6 +66,11 @@ private:
   std::map<std::string, NodeId, std::less<>> names_{};
   std::map<NodeId, std::string_view> node_names_{};
   NodeId next_id_{1};
+
+  // helpers
+  auto add(const Prefab &prefab, NodeId parent, std::string_view name)
+      -> NodeId;
+  void erase(NodeId id) noexcept;
 };
 
 } // namespace vulkgraph::scene
