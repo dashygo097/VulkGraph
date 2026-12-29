@@ -50,7 +50,8 @@ class FullscreenPass final : public Pass,
                              public DescriptorCapability {
 public:
   explicit FullscreenPass(std::string name, Executor &executor,
-                          const core::Device &device);
+                          const core::Device &device,
+                          pipe::PipelineCache &pipelineCache);
   ~FullscreenPass() override;
 
   FullscreenPass(const FullscreenPass &) = delete;

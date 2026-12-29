@@ -6,9 +6,10 @@
 namespace vulkgraph::exec {
 
 ComputePass::ComputePass(std::string name, Executor &executor,
-                         const core::Device &device)
+                         const core::Device &device,
+                         pipe::PipelineCache &pipelineCache)
     : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
-      pipeline_(device, layout_) {}
+      pipeline_(device, layout_, pipelineCache) {}
 
 ComputePass::~ComputePass() { destroy(); }
 

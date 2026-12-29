@@ -13,10 +13,11 @@ namespace vulkgraph::exec {
 
 PresentPass::PresentPass(std::string name, Executor &executor,
                          const core::Device &device,
+                         pipe::PipelineCache &pipelineCache,
                          const Presentation &presentation)
     : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
       presentation_(presentation), target_(device, presentation.swapchain()),
-      pipeline_(device, layout_) {}
+      pipeline_(device, layout_, pipelineCache) {}
 
 PresentPass::~PresentPass() { destroy(); }
 

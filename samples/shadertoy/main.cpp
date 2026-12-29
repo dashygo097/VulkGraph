@@ -36,7 +36,7 @@ private:
   std::vector<std::reference_wrapper<GraphicsPipelineCapability>>
       shader_pipelines_{};
 
-  glm::vec4 shadertoyMouse() const {
+  [[nodiscard]] auto shadertoyMouse() const -> glm::vec4 {
     const auto &editor = ui();
     const auto viewport = editor.viewport();
     if (viewport.width <= 0.0f || viewport.height <= 0.0f ||

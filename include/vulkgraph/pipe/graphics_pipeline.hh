@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
+#include "vulkgraph/pipe/pipeline_cache.hh"
 #include "vulkgraph/pipe/pipeline_layout.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/res/shader/module.hh"
@@ -1401,7 +1402,7 @@ struct GraphicsPipelineDesc {
 class GraphicsPipeline {
 public:
   explicit GraphicsPipeline(const core::Device &device,
-                            const PipelineLayout &layout);
+                            const PipelineLayout &layout, PipelineCache &cache);
   ~GraphicsPipeline();
 
   GraphicsPipeline(const GraphicsPipeline &) = delete;
@@ -1463,6 +1464,7 @@ private:
   // dependencies
   const core::Device &device_;
   const PipelineLayout &layout_;
+  PipelineCache &cache_;
 
   // components
   GraphicsPipelineDesc desc_{};

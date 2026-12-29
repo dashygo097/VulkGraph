@@ -12,6 +12,7 @@ namespace vulkgraph::exec {
 struct ComputeAppDesc {
   util::FileSystemDesc fs{};
   ComputeEngineDesc engine{};
+  std::filesystem::path cacheDirectory{".cache"};
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
     return fs.isValid() && engine.isValid();
@@ -56,6 +57,7 @@ private:
 
   // helpers
   void initialize();
+  void savePipelineCache();
 };
 
 } // namespace vulkgraph::exec

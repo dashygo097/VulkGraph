@@ -7,8 +7,9 @@
 namespace vulkgraph::pipe {
 
 GraphicsPipeline::GraphicsPipeline(const core::Device &device,
-                                   const PipelineLayout &layout)
-    : device_(device), layout_(layout) {}
+                                   const PipelineLayout &layout,
+                                   PipelineCache &cache)
+    : device_(device), layout_(layout), cache_(cache) {}
 
 GraphicsPipeline::~GraphicsPipeline() { destroy(); }
 
@@ -210,9 +211,24 @@ void GraphicsPipeline::create() {
   pipelineInfo.layout = layout_.layout();
 
   const auto device = device_.device();
+  const auto cache = cache_.cache();
+  VkPipelineCreationFeedback feedback{};
+  std::vector<VkPipelineCreationFeedback> stageFeedback;
+  VkPipelineCreationFeedbackCreateInfo feedbackInfo{};
+  if (cache != VK_NULL_HANDLE && device_.apiVersion() >= VK_API_VERSION_1_3) {
+    stageFeedback.resize(shaderStages.size());
+    feedbackInfo.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO;
+    feedbackInfo.pNext = pipelineInfo.pNext;
+    feedbackInfo.pPipelineCreationFeedback = &feedback;
+    feedbackInfo.pipelineStageCreationFeedbackCount = pipelineInfo.stageCount;
+    feedbackInfo.pPipelineStageCreationFeedbacks = stageFeedback.data();
+    pipelineInfo.pNext = &feedbackInfo;
+  }
+
   VkPipeline pipeline = VK_NULL_HANDLE;
-  const auto result = vkCreateGraphicsPipelines(
-      device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+  const auto result = vkCreateGraphicsPipelines(device, cache, 1, &pipelineInfo,
+                                                nullptr, &pipeline);
   vk::UniquePipeline next{vk::Pipeline{pipeline}, vk::Device{device}};
   if (result != VK_SUCCESS) {
     VULKGRAPH_PIPE_ERROR("Failed to create graphics pipeline '{}'", desc_.name);
@@ -220,7 +236,27 @@ void GraphicsPipeline::create() {
 
   pipeline_ = std::move(next);
   ++revision_;
-  VULKGRAPH_PIPE_DEBUG("Graphics pipeline '{}' created", desc_.name);
+  constexpr auto valid = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT;
+  constexpr auto hit =
+      VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+  uint32_t reportedStages = 0;
+  uint32_t stageHits = 0;
+  for (const auto &stage : stageFeedback) {
+    if (stage.flags & valid) {
+      ++reportedStages;
+      if (stage.flags & hit) {
+        ++stageHits;
+      }
+    }
+  }
+  std::string_view pipelineHit = "unavailable";
+  if (feedback.flags & valid) {
+    pipelineHit = (feedback.flags & hit) != 0 ? "yes" : "no";
+  }
+  VULKGRAPH_PIPE_DEBUG(
+      "Graphics pipeline '{}' created (pipeline cache hit: {}, shader stage "
+      "cache hits: {}/{} reported)",
+      desc_.name, pipelineHit, stageHits, reportedStages);
 }
 
 } // namespace vulkgraph::pipe

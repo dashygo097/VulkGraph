@@ -20,6 +20,7 @@ class PresentPass final : public Pass, public DescriptorCapability {
 public:
   explicit PresentPass(std::string name, Executor &executor,
                        const core::Device &device,
+                       pipe::PipelineCache &pipelineCache,
                        const Presentation &presentation);
   ~PresentPass() override;
 

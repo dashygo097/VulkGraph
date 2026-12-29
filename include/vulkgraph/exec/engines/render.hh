@@ -10,6 +10,7 @@
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/presentation.hh"
 #include "vulkgraph/exec/profiler.hh"
+#include "vulkgraph/pipe/pipeline_cache.hh"
 #include "vulkgraph/scene/resource_tree.hh"
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/util/time/timer.hh"
@@ -70,6 +71,7 @@ public:
   [[nodiscard]] auto instance() -> core::Instance &;
   [[nodiscard]] auto surface() -> core::Surface &;
   [[nodiscard]] auto device() -> core::Device &;
+  [[nodiscard]] auto pipelineCache() -> pipe::PipelineCache &;
   [[nodiscard]] auto swapchain() -> core::Swapchain &;
   [[nodiscard]] auto commandPool() -> core::CommandPool &;
   [[nodiscard]] auto scene() -> scene::Scene &;
@@ -99,6 +101,7 @@ private:
   std::unique_ptr<core::Instance> instance_{};
   std::unique_ptr<core::Surface> surface_{};
   std::unique_ptr<core::Device> device_{};
+  std::unique_ptr<pipe::PipelineCache> pipeline_cache_{};
   std::unique_ptr<core::Swapchain> swapchain_{};
   std::unique_ptr<core::CommandPool> command_pool_{};
   std::unique_ptr<scene::ResourceTree> resources_{};

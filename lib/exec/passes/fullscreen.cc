@@ -6,9 +6,10 @@
 namespace vulkgraph::exec {
 
 FullscreenPass::FullscreenPass(std::string name, Executor &executor,
-                               const core::Device &device)
+                               const core::Device &device,
+                               pipe::PipelineCache &pipelineCache)
     : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
-      device_(device), pipeline_(device, layout_) {}
+      device_(device), pipeline_(device, layout_, pipelineCache) {}
 
 FullscreenPass::~FullscreenPass() { destroy(); }
 

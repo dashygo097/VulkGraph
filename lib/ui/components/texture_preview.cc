@@ -93,14 +93,15 @@ TexturePreview::Frame::Frame(const core::Device &device)
                   res::UniformBuffer{device, sizeof(DisplayUBO)}},
       readback(device) {}
 
-TexturePreview::TexturePreview(const core::Device &device, VkFormat colorFormat,
-                               uint32_t framesInFlight,
+TexturePreview::TexturePreview(const core::Device &device,
+                               pipe::PipelineCache &pipelineCache,
+                               VkFormat colorFormat, uint32_t framesInFlight,
                                const scene::ResourceTree &resources,
                                const Selection &selection)
     : device_(device), resources_(resources), selection_(selection),
       color_format_(colorFormat), layout_(device, set_layouts_),
       descriptor_pool_(device, set_layouts_), nearest_sampler_(device),
-      linear_sampler_(device), pipeline_(device, layout_) {
+      linear_sampler_(device), pipeline_(device, layout_, pipelineCache) {
   static_assert(sizeof(DisplayUBO) == 32);
   static_assert(offsetof(DisplayUBO, exposure) == 16);
   auto fragment = res::ShaderModuleDesc::fragmentGlslSource(

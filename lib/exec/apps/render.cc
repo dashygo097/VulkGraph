@@ -1,5 +1,6 @@
 #include "vulkgraph/exec/apps/render.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/util/io/file.hh"
 
 namespace vulkgraph::exec {
 
@@ -130,6 +131,20 @@ void RenderApplication::run() {
 
   try {
     mainLoop();
+    if (!ctx.cacheDirectory.empty()) {
+      const auto &cache = engine_->pipelineCache();
+      const auto savedCache = cache.snapshot();
+      if (!savedCache.bytes.empty()) {
+        const auto path = fs_->userRoot() / ctx.cacheDirectory /
+                          ("vulkgraph-pipelines-" + cache.key() + ".bin");
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        if (error || !util::File::writeBytes(path, savedCache.bytes, error)) {
+          VULKGRAPH_EXEC_WARN("Could not save pipeline cache '{}': {}",
+                              path.string(), error.message());
+        }
+      }
+    }
     static_cast<void>(snapshot().save(snapshotPath()));
   } catch (...) {
     if (engine_) {
@@ -174,6 +189,21 @@ void RenderApplication::initVulkan() {
   engine_ = std::make_unique<RenderEngine>(window_);
   engine_->update(ctx.engine);
 
+  if (!ctx.cacheDirectory.empty()) {
+    auto &cache = engine_->pipelineCache();
+    const auto path = fs_->userRoot() / ctx.cacheDirectory /
+                      ("vulkgraph-pipelines-" + cache.key() + ".bin");
+    std::error_code error;
+    const pipe::PipelineCacheSnapshot savedCache{
+        util::File::readBytes(path, error)};
+    if (!error && !savedCache.bytes.empty()) {
+      cache.restore(savedCache);
+    } else if (error && error != std::errc::no_such_file_or_directory) {
+      VULKGRAPH_EXEC_WARN("Could not read pipeline cache '{}': {}",
+                          path.string(), error.message());
+    }
+  }
+
   const auto extent = engine_->swapchain().extent2D();
 
   const float outputRatio = static_cast<float>(extent.width) / extent.height;
@@ -184,9 +214,10 @@ void RenderApplication::initVulkan() {
   createResources();
 
   if (ctx.ui) {
-    ui_ = std::make_unique<ui::UI>(
-        window_, engine().instance(), engine().device(), engine().scene(),
-        engine().resources(), *fs_, *camera_, *input_tracer_, *timer_);
+    ui_ = std::make_unique<ui::UI>(window_, engine_->instance(),
+                                   engine_->device(), engine_->pipelineCache(),
+                                   engine_->scene(), engine_->resources(), *fs_,
+                                   *camera_, *input_tracer_, *timer_);
     ui_->update(*ctx.ui);
     if (saved && saved->ui) {
       ui_->restore(*saved->ui);

@@ -1,13 +1,12 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
+#include "vulkgraph/pipe/pipeline_cache.hh"
 #include "vulkgraph/pipe/pipeline_layout.hh"
 #include "vulkgraph/res/shader/module.hh"
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <string_view>
-#include <vector>
 
 namespace vulkgraph::pipe {
 
@@ -23,7 +22,7 @@ struct ComputePipelineDesc {
 class ComputePipeline {
 public:
   explicit ComputePipeline(const core::Device &device,
-                           const PipelineLayout &layout);
+                           const PipelineLayout &layout, PipelineCache &cache);
   ~ComputePipeline();
 
   ComputePipeline(const ComputePipeline &) = delete;
@@ -52,6 +51,7 @@ private:
   // dependencies
   const core::Device &device_;
   const PipelineLayout &layout_;
+  PipelineCache &cache_;
 
   // components
   ComputePipelineDesc desc_{};

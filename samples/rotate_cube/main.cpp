@@ -7,10 +7,10 @@
 
 using namespace vulkgraph::util;
 using namespace vulkgraph::core;
-using namespace vulkgraph::exec;
 using namespace vulkgraph::res;
 using namespace vulkgraph::pipe;
 using namespace vulkgraph::scene;
+using namespace vulkgraph::exec;
 
 struct CameraUBO {
   alignas(16) glm::mat4 view;
@@ -76,7 +76,11 @@ auto main(int, char **) -> int {
   // render graph
   Executor executor{device, commandPool, MAX_FRAMES_IN_FLIGHT};
   Presentation presentation{executor, device, commandPool, swapchain};
-  Graph graph{executor, device, commandPool};
+
+  PipelineCache pipelineCache{device};
+  pipelineCache.create();
+
+  Graph graph{executor, device, commandPool, pipelineCache};
 
   auto &sceneUniforms = resources.createUniformBuffer<CameraUBO>("camera");
   auto &modelUniforms =
@@ -144,8 +148,7 @@ auto main(int, char **) -> int {
     executor.beginRecording();
 
     const auto frame = executor.frameSlot();
-    const auto placement =
-        glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
+    const auto placement = glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
     sceneUniforms[frame].update(CameraUBO{camera.view(), camera.proj()});
     modelUniforms[frame].update(
         glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f}));

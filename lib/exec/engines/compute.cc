@@ -25,6 +25,9 @@ void ComputeEngine::update(const ComputeEngineDesc &desc) {
   device_ = std::make_unique<core::Device>(*instance_);
   device_->update(desc.device);
 
+  pipeline_cache_ = std::make_unique<pipe::PipelineCache>(*device_);
+  pipeline_cache_->create();
+
   command_pool_ = std::make_unique<core::CommandPool>(*device_);
   command_pool_->update(desc.commandPool);
 
@@ -36,7 +39,8 @@ void ComputeEngine::update(const ComputeEngineDesc &desc) {
 
   timer_ = std::make_unique<util::Timer>();
 
-  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_);
+  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_,
+                                   *pipeline_cache_);
 }
 
 void ComputeEngine::create() {
@@ -171,6 +175,14 @@ auto ComputeEngine::device() -> core::Device & {
         "ComputeEngine::device() requested before initialization");
   }
   return *device_;
+}
+
+auto ComputeEngine::pipelineCache() -> pipe::PipelineCache & {
+  if (!pipeline_cache_) {
+    VULKGRAPH_EXEC_ERROR(
+        "ComputeEngine::pipelineCache() requested before initialization");
+  }
+  return *pipeline_cache_;
 }
 
 auto ComputeEngine::commandPool() -> core::CommandPool & {

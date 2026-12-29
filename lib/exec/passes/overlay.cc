@@ -9,11 +9,12 @@ namespace vulkgraph::exec {
 
 OverlayPass::OverlayPass(std::string name, Executor &executor,
                          const core::Device &device,
+                         pipe::PipelineCache &pipelineCache,
                          const core::CommandPool &commandPool,
                          const Pass &source)
     : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
       device_(device), command_pool_(commandPool), source_(source),
-      pipeline_(device, layout_) {
+      pipeline_(device, layout_, pipelineCache) {
   dependsOn(source_);
 }
 

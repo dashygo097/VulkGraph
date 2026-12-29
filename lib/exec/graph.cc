@@ -16,8 +16,10 @@
 namespace vulkgraph::exec {
 
 Graph::Graph(Executor &executor, const core::Device &device,
-             const core::CommandPool &commandPool)
-    : executor_(executor), device_(device), command_pool_(commandPool) {}
+             const core::CommandPool &commandPool,
+             pipe::PipelineCache &pipelineCache)
+    : executor_(executor), device_(device), command_pool_(commandPool),
+      pipeline_cache_(pipelineCache) {}
 
 Graph::~Graph() { destroy(); }
 
@@ -43,7 +45,7 @@ auto Graph::addConfiguredPass(std::string name, const Desc &desc,
 auto Graph::compute(std::string name, const ComputePassDesc &desc)
     -> ComputePass & {
   return addConfiguredPass<ComputePass>(std::move(name), desc, executor_,
-                                        device_);
+                                        device_, pipeline_cache_);
 }
 
 auto Graph::raster(std::string name, const RasterPassDesc &desc)
@@ -51,7 +53,7 @@ auto Graph::raster(std::string name, const RasterPassDesc &desc)
   auto resolved = desc;
   resolved.target = desc.target.resolve(framebuffer_);
   return addConfiguredPass<RasterPass>(std::move(name), resolved, executor_,
-                                       device_);
+                                       device_, pipeline_cache_);
 }
 
 auto Graph::overlay(std::string name, const Pass &source,
@@ -64,7 +66,8 @@ auto Graph::overlay(std::string name, const Pass &source,
         source.name());
   }
   return addConfiguredPass<OverlayPass>(std::move(name), desc, executor_,
-                                        device_, command_pool_, source);
+                                        device_, pipeline_cache_, command_pool_,
+                                        source);
 }
 
 auto Graph::fullscreen(std::string name, const FullscreenPassDesc &desc)
@@ -72,13 +75,13 @@ auto Graph::fullscreen(std::string name, const FullscreenPassDesc &desc)
   auto resolved = desc;
   resolved.target = desc.target.resolve(framebuffer_);
   return addConfiguredPass<FullscreenPass>(std::move(name), resolved, executor_,
-                                           device_);
+                                           device_, pipeline_cache_);
 }
 
 auto Graph::present(std::string name, const PresentPassDesc &desc,
                     const Presentation &presentation) -> PresentPass & {
   return addConfiguredPass<PresentPass>(std::move(name), desc, executor_,
-                                        device_, presentation);
+                                        device_, pipeline_cache_, presentation);
 }
 
 auto Graph::ui(std::string name, const UiPassDesc &desc,

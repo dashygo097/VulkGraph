@@ -21,8 +21,14 @@ public:
   [[nodiscard]] static auto writeText(const std::filesystem::path &path,
                                       std::string_view text,
                                       std::error_code &error) -> bool;
+  [[nodiscard]] static auto writeBytes(const std::filesystem::path &path,
+                                       const std::vector<std::byte> &bytes,
+                                       std::error_code &error) -> bool;
 
 private:
+  static auto write(const std::filesystem::path &path, const char *data,
+                    std::size_t size, std::error_code &error) -> bool;
+
   template <typename Buffer>
   static auto read(const std::filesystem::path &path, std::error_code &error)
       -> Buffer;

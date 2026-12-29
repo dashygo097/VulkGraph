@@ -33,6 +33,9 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
                                                   : "enabled");
   }
 
+  pipeline_cache_ = std::make_unique<pipe::PipelineCache>(*device_);
+  pipeline_cache_->create();
+
   swapchain_ = std::make_unique<core::Swapchain>(*surface_, *device_);
   auto swapchainDesc = desc.swapchain;
 
@@ -64,7 +67,8 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
                                                      desc.framesInFlight);
   scene_.emplace(*resources_);
 
-  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_);
+  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_,
+                                   *pipeline_cache_);
   graph_->resize(swapchain_->extent2D());
 
   submitted_timings_.resize(desc.framesInFlight);
@@ -254,6 +258,14 @@ auto RenderEngine::device() -> core::Device & {
     VULKGRAPH_EXEC_ERROR("RenderEngine::device() requested before update");
   }
   return *device_;
+}
+
+auto RenderEngine::pipelineCache() -> pipe::PipelineCache & {
+  if (!pipeline_cache_) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderEngine::pipelineCache() requested before update");
+  }
+  return *pipeline_cache_;
 }
 
 auto RenderEngine::swapchain() -> core::Swapchain & {

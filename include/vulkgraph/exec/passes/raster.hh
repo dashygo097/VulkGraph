@@ -128,7 +128,8 @@ class RasterPass final : public Pass,
                          public DescriptorCapability {
 public:
   explicit RasterPass(std::string name, Executor &executor,
-                      const core::Device &device);
+                      const core::Device &device,
+                      pipe::PipelineCache &pipelineCache);
   ~RasterPass() override;
 
   RasterPass(const RasterPass &) = delete;

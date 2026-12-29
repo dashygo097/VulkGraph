@@ -40,6 +40,7 @@ class OverlayPass final : public Pass,
 public:
   explicit OverlayPass(std::string name, Executor &executor,
                        const core::Device &device,
+                       pipe::PipelineCache &pipelineCache,
                        const core::CommandPool &commandPool,
                        const Pass &source);
   ~OverlayPass() override;

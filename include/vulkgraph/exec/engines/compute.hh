@@ -6,6 +6,7 @@
 #include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/profiler.hh"
+#include "vulkgraph/pipe/pipeline_cache.hh"
 #include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
 #include <memory>
@@ -46,6 +47,7 @@ public:
 
   [[nodiscard]] auto instance() -> core::Instance &;
   [[nodiscard]] auto device() -> core::Device &;
+  [[nodiscard]] auto pipelineCache() -> pipe::PipelineCache &;
   [[nodiscard]] auto commandPool() -> core::CommandPool &;
   [[nodiscard]] auto executor() -> Executor &;
   [[nodiscard]] auto graph() -> Graph &;
@@ -62,6 +64,7 @@ private:
   // components
   std::unique_ptr<core::Instance> instance_{};
   std::unique_ptr<core::Device> device_{};
+  std::unique_ptr<pipe::PipelineCache> pipeline_cache_{};
   std::unique_ptr<core::CommandPool> command_pool_{};
   std::unique_ptr<Profiler> profiler_{};
   std::unique_ptr<Executor> executor_{};

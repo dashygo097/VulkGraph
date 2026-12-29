@@ -1,3 +1,4 @@
+#include "vulkgraph/exec/apps/render.hh"
 #include <vulkgraph.hh>
 
 #include <array>
@@ -223,7 +224,8 @@ private:
     compositeDesc.pipeline.vertexShader(fullscreenVertex)
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/composite/composite.frag")));
-    auto &composite = graph.fullscreen("Skybox and tone mapping", compositeDesc);
+    auto &composite =
+        graph.fullscreen("Skybox and tone mapping", compositeDesc);
     composite.bind(0, 2, environment).bind(0, 3, cameraUniforms);
 
     graph.sample(lighting, shadow, 0, 2, VK_IMAGE_ASPECT_DEPTH_BIT)

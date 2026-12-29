@@ -10,6 +10,7 @@
 
 using namespace vulkgraph::util;
 using namespace vulkgraph::core;
+using namespace vulkgraph::pipe;
 using namespace vulkgraph::exec;
 using namespace vulkgraph::res;
 
@@ -50,7 +51,11 @@ auto main(int, char **) -> int {
   passDesc.shader("softmax", std::move(shader)).dispatchX(1);
 
   Executor executor{device, commandPool};
-  Graph graph{executor, device, commandPool};
+
+  PipelineCache pipelineCache{device};
+  pipelineCache.create();
+
+  Graph graph{executor, device, commandPool, pipelineCache};
   auto &pass = graph.compute("softmax", passDesc);
 
   pass.bind(0, 0, inBuffer).bind(0, 1, outBuffer);

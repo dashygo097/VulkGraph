@@ -68,7 +68,8 @@ private:
 class ComputePass final : public Pass, public DescriptorCapability {
 public:
   explicit ComputePass(std::string name, Executor &executor,
-                       const core::Device &device);
+                       const core::Device &device,
+                       pipe::PipelineCache &pipelineCache);
   ~ComputePass() override;
 
   ComputePass(const ComputePass &) = delete;

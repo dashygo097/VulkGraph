@@ -62,13 +62,14 @@ void checkVkResult(VkResult result) noexcept {
 } // namespace
 
 UI::UI(core::Window &window, const core::Instance &instance,
-       const core::Device &device, scene::Scene &scene,
+       const core::Device &device, pipe::PipelineCache &pipelineCache,
+       scene::Scene &scene,
        const scene::ResourceTree &resources, const util::FileSystem &fs,
        scene::Camera &camera, const util::InputTracer &input,
        util::Timer &timer)
-    : window_(window), instance_(instance), device_(device), scene_(scene),
-      resources_(resources), fs_(fs), camera_(camera), input_(input),
-      timer_(timer) {}
+    : instance_(instance), device_(device), pipeline_cache_(pipelineCache),
+      resources_(resources), fs_(fs), input_(input), window_(window),
+      scene_(scene), camera_(camera), timer_(timer) {}
 
 UI::~UI() { destroy(); }
 
@@ -244,7 +245,7 @@ void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
     initInfo.Device = device_.device();
     initInfo.QueueFamily = device_.graphicsFamily();
     initInfo.Queue = device_.graphicsQueue();
-    initInfo.PipelineCache = VK_NULL_HANDLE;
+    initInfo.PipelineCache = pipeline_cache_.cache();
     initInfo.DescriptorPoolSize =
         IMGUI_IMPL_VULKAN_MINIMUM_IMAGE_SAMPLER_POOL_SIZE;
     initInfo.Allocator = nullptr;
@@ -270,7 +271,8 @@ void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
     frames_in_flight_ = framesInFlight;
     theme_dirty_ = true;
     preview_ = std::make_unique<TexturePreview>(
-        device_, colorFormat, framesInFlight, resources_, selection_);
+        device_, pipeline_cache_, colorFormat, framesInFlight, resources_,
+        selection_);
     inspector_panel_->preview(*preview_);
   } catch (...) {
     shutdownRenderer();

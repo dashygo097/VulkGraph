@@ -23,8 +23,10 @@ struct RenderAppDesc {
   util::FileSystemDesc fs{};
   core::WindowDesc window{};
   scene::CameraDesc camera{};
-  RenderEngineDesc engine{};
   std::optional<ui::UiDesc> ui{};
+  RenderEngineDesc engine{};
+
+  std::filesystem::path cacheDirectory{".cache"};
 
   [[nodiscard]] static auto
   windowed(std::string appName, std::string windowTitle, uint32_t width = 1200,

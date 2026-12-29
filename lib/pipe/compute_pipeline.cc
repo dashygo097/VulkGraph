@@ -1,12 +1,14 @@
 #include "vulkgraph/pipe/compute_pipeline.hh"
 #include "vulkgraph/logger.hh"
+#include <string_view>
 #include <utility>
 
 namespace vulkgraph::pipe {
 
 ComputePipeline::ComputePipeline(const core::Device &device,
-                                 const PipelineLayout &layout)
-    : device_(device), layout_(layout) {}
+                                 const PipelineLayout &layout,
+                                 PipelineCache &cache)
+    : device_(device), layout_(layout), cache_(cache) {}
 
 ComputePipeline::~ComputePipeline() { destroy(); }
 
@@ -48,9 +50,22 @@ void ComputePipeline::create() {
   info.basePipelineIndex = -1;
 
   const auto device = device_.device();
+  const auto cache = cache_.cache();
+  VkPipelineCreationFeedback feedback{};
+  VkPipelineCreationFeedback stageFeedback{};
+  VkPipelineCreationFeedbackCreateInfo feedbackInfo{};
+  if (cache != VK_NULL_HANDLE && device_.apiVersion() >= VK_API_VERSION_1_3) {
+    feedbackInfo.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO;
+    feedbackInfo.pPipelineCreationFeedback = &feedback;
+    feedbackInfo.pipelineStageCreationFeedbackCount = 1;
+    feedbackInfo.pPipelineStageCreationFeedbacks = &stageFeedback;
+    info.pNext = &feedbackInfo;
+  }
+
   VkPipeline pipeline = VK_NULL_HANDLE;
-  const auto result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info,
-                                               nullptr, &pipeline);
+  const auto result =
+      vkCreateComputePipelines(device, cache, 1, &info, nullptr, &pipeline);
   vk::UniquePipeline next{vk::Pipeline{pipeline}, vk::Device{device}};
   if (result != VK_SUCCESS) {
     VULKGRAPH_PIPE_ERROR("Failed to create compute pipeline '{}'", desc_.name);
@@ -58,7 +73,21 @@ void ComputePipeline::create() {
 
   pipeline_ = std::move(next);
   ++revision_;
-  VULKGRAPH_PIPE_DEBUG("Compute pipeline '{}' created", desc_.name);
+  constexpr auto valid = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT;
+  constexpr auto hit =
+      VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+  std::string_view pipelineHit = "unavailable";
+  if (feedback.flags & valid) {
+    pipelineHit = (feedback.flags & hit) != 0 ? "yes" : "no";
+  }
+  std::string_view stageHit = "unavailable";
+  if (stageFeedback.flags & valid) {
+    stageHit = (stageFeedback.flags & hit) != 0 ? "yes" : "no";
+  }
+  VULKGRAPH_PIPE_DEBUG(
+      "Compute pipeline '{}' created (pipeline cache hit: {}, shader stage "
+      "cache hit: {})",
+      desc_.name, pipelineHit, stageHit);
 }
 
 } // namespace vulkgraph::pipe

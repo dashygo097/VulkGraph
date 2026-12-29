@@ -24,7 +24,8 @@ namespace vulkgraph::exec {
 class Graph {
 public:
   explicit Graph(Executor &executor, const core::Device &device,
-                 const core::CommandPool &commandPool);
+                 const core::CommandPool &commandPool,
+                 pipe::PipelineCache &pipelineCache);
   ~Graph();
 
   Graph(const Graph &) = delete;
@@ -104,6 +105,7 @@ private:
   Executor &executor_;
   const core::Device &device_;
   const core::CommandPool &command_pool_;
+  pipe::PipelineCache &pipeline_cache_;
 
   // components
   std::vector<std::unique_ptr<Pass>> passes_{};

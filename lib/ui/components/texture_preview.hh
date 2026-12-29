@@ -24,7 +24,8 @@ namespace vulkgraph::ui {
 
 class TexturePreview final {
 public:
-  TexturePreview(const core::Device &device, VkFormat colorFormat,
+  TexturePreview(const core::Device &device, pipe::PipelineCache &pipelineCache,
+                 VkFormat colorFormat,
                  uint32_t framesInFlight, const scene::ResourceTree &resources,
                  const Selection &selection);
   ~TexturePreview();

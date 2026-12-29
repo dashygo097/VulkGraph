@@ -5,6 +5,7 @@
 #include "vulkgraph/core/window.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
+#include "vulkgraph/pipe/pipeline_cache.hh"
 #include "vulkgraph/scene/camera.hh"
 #include "vulkgraph/scene/scene.hh"
 #include "vulkgraph/ui/components/camera_panel.hh"
@@ -69,10 +70,10 @@ struct UiSnapshot : util::Snapshot<UiSnapshot> {
 class UI {
 public:
   explicit UI(core::Window &window, const core::Instance &instance,
-              const core::Device &device, scene::Scene &scene,
-              const scene::ResourceTree &resources, const util::FileSystem &fs,
-              scene::Camera &camera, const util::InputTracer &input,
-              util::Timer &timer);
+              const core::Device &device, pipe::PipelineCache &pipelineCache,
+              scene::Scene &scene, const scene::ResourceTree &resources,
+              const util::FileSystem &fs, scene::Camera &camera,
+              const util::InputTracer &input, util::Timer &timer);
   ~UI();
 
   UI(const UI &) = delete;
@@ -148,6 +149,7 @@ private:
   // dependencies
   const core::Instance &instance_;
   const core::Device &device_;
+  pipe::PipelineCache &pipeline_cache_;
   const scene::ResourceTree &resources_;
   const util::FileSystem &fs_;
   const util::InputTracer &input_;

@@ -69,11 +69,23 @@ auto File::readBytes(const std::filesystem::path &path, std::error_code &error)
 
 auto File::writeText(const std::filesystem::path &path, std::string_view text,
                      std::error_code &error) -> bool {
+  return write(path, text.data(), text.size(), error);
+}
+
+auto File::writeBytes(const std::filesystem::path &path,
+                      const std::vector<std::byte> &bytes,
+                      std::error_code &error) -> bool {
+  return write(path, reinterpret_cast<const char *>(bytes.data()), bytes.size(),
+               error);
+}
+
+auto File::write(const std::filesystem::path &path, const char *data,
+                 std::size_t size, std::error_code &error) -> bool {
   if (!path.has_filename()) {
     error = std::make_error_code(std::errc::invalid_argument);
     return false;
   }
-  if (text.size() > std::numeric_limits<std::streamsize>::max()) {
+  if (size > std::numeric_limits<std::streamsize>::max()) {
     error = std::make_error_code(std::errc::file_too_large);
     return false;
   }
@@ -125,8 +137,8 @@ auto File::writeText(const std::filesystem::path &path, std::string_view text,
     errno = 0;
     std::ofstream file(temporary, std::ios::binary);
     if (file) {
-      if (!text.empty()) {
-        file.write(text.data(), static_cast<std::streamsize>(text.size()));
+      if (size != 0) {
+        file.write(data, static_cast<std::streamsize>(size));
       }
       file.close();
     }
