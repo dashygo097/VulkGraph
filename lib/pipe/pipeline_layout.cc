@@ -26,7 +26,7 @@ void PipelineLayout::reflect(const util::SpvReflection &shader) {
     }
     const auto existing =
         std::find_if(push_constants_.begin(), push_constants_.end(),
-                     [&range](const VkPushConstantRange &entry) {
+                     [&range](const VkPushConstantRange &entry) -> bool {
                        return entry.stageFlags == range.stageFlags;
                      });
     if (existing == push_constants_.end()) {
@@ -65,7 +65,7 @@ void PipelineLayout::create() {
   for (const auto &range : push_constants_) {
     const auto existing = std::find_if(
         ranges.begin(), ranges.end(),
-        [&range](const VkPushConstantRange &entry) {
+        [&range](const VkPushConstantRange &entry) -> bool {
           return entry.offset == range.offset && entry.size == range.size;
         });
     if (existing == ranges.end()) {

@@ -38,6 +38,7 @@ void DescriptorSetLayout::reflect(const util::SpvReflection &shader,
     VULKGRAPH_PIPE_ERROR(
         "Destroy the descriptor set layout before reflecting set {}", set);
   }
+
   const auto &sets = shader.descriptorSets();
   const auto reflected = sets.find(set);
   if (reflected == sets.end()) {
@@ -64,8 +65,8 @@ void DescriptorSetLayout::reflect(const util::SpvReflection &shader,
           "Unsupported descriptor type {} at set {}, binding {}",
           static_cast<int>(binding.descriptorType), set, binding.binding);
     }
-    const auto existing =
-        std::find_if(next.begin(), next.end(), [&binding](const auto &entry) {
+    const auto existing = std::find_if(
+        next.begin(), next.end(), [&binding](const auto &entry) -> bool {
           return entry.binding == binding.binding;
         });
     if (existing == next.end()) {

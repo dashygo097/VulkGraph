@@ -21,6 +21,7 @@ void DescriptorSet::create() {
   if (!pool_.valid()) {
     VULKGRAPH_PIPE_ERROR("Descriptor set allocation requires a valid pool");
   }
+
   if ((pool_.flags() & VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT) ==
       0) {
     VULKGRAPH_PIPE_ERROR(
@@ -31,6 +32,7 @@ void DescriptorSet::create() {
   if (layout == VK_NULL_HANDLE) {
     VULKGRAPH_PIPE_ERROR("Descriptor set allocation requires a valid layout");
   }
+
   destroy();
 
   VkDescriptorSetAllocateInfo info{};
@@ -50,6 +52,7 @@ void DescriptorSet::destroy() noexcept {
   if (valid() && pool_.valid()) {
     vkFreeDescriptorSets(device_.device(), pool_.pool(), 1, &set_);
   }
+
   set_ = VK_NULL_HANDLE;
 }
 
@@ -64,9 +67,11 @@ auto DescriptorSet::type(uint32_t binding) const -> VkDescriptorType {
       std::find_if(begin(), end(), [binding](const auto &value) -> bool {
         return value.binding == binding;
       });
+
   if (entry == end()) {
     VULKGRAPH_PIPE_ERROR("Descriptor set has no binding {}", binding);
   }
+
   return entry->descriptorType;
 }
 

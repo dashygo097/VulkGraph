@@ -37,7 +37,7 @@ void RenderEngine::update(const RenderEngineDesc &desc) {
   auto swapchainDesc = desc.swapchain;
 
   if (swapchainDesc.extent.width == 0 || swapchainDesc.extent.height == 0) {
-    swapchainDesc.extent = window_.extent2D();
+    swapchainDesc.extent = {window_.width(), window_.height()};
   }
 
   swapchain_->update(swapchainDesc);

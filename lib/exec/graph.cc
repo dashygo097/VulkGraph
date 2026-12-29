@@ -445,15 +445,19 @@ void Graph::resize(VkExtent2D framebuffer) {
   if (framebuffer.width == 0 || framebuffer.height == 0) {
     VULKGRAPH_EXEC_ERROR("Graph resize requires a drawable framebuffer");
   }
+
   if (state_ == State::Building && passes_.empty()) {
     framebuffer_ = framebuffer;
     return;
   }
+
   if (state_ != State::Created) {
     VULKGRAPH_EXEC_ERROR(
         "Graph resize requires an empty graph or a created graph");
   }
+
   executor_.waitForPendingSubmissions();
+
   try {
     for (const auto index : ordered_passes_) {
       passes_[index]->resize(framebuffer);

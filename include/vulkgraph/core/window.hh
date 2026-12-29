@@ -71,9 +71,6 @@ public:
   Window(const Window &) = delete;
   auto operator=(const Window &) -> Window & = delete;
 
-  [[nodiscard]] auto extent2D() const noexcept -> VkExtent2D {
-    return {width_, height_};
-  }
   [[nodiscard]] auto width() const noexcept -> uint32_t { return width_; }
   [[nodiscard]] auto height() const noexcept -> uint32_t { return height_; }
   [[nodiscard]] auto ratio() const noexcept -> float {

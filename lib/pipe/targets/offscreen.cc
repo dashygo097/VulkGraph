@@ -11,14 +11,17 @@ void OffscreenTarget::update(const OffscreenTargetDesc &desc) {
 
   std::unique_ptr<Attachment> color;
   std::unique_ptr<Attachment> depthStencil;
+
   if (desc.color) {
     color = std::make_unique<Attachment>(device_);
     color->update(*desc.color);
   }
+
   if (desc.depthStencil) {
     depthStencil = std::make_unique<Attachment>(device_);
     depthStencil->update(*desc.depthStencil);
   }
+
   desc_ = desc;
   color_ = std::move(color);
   depth_stencil_ = std::move(depthStencil);
@@ -32,9 +35,11 @@ void OffscreenTarget::resize(VkExtent2D framebuffer) {
   const auto desc = desc_.resolve(framebuffer);
   const auto extent = desc.extent();
   const auto previous = desc_.extent();
+
   if (extent.width == previous.width && extent.height == previous.height) {
     return;
   }
+
   update(desc);
 }
 
