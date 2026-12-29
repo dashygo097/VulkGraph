@@ -16,11 +16,6 @@ enum class ThemeAccent : uint8_t {
   Amber = 4,
 };
 
-enum class ThemeDensity : uint8_t {
-  Comfortable = 1,
-  Compact = 0,
-};
-
 enum class ThemeColorSpace : uint8_t {
   Srgb,
   Linear,
@@ -45,7 +40,6 @@ struct ThemeDesc {
   ThemeAccent accent{ThemeAccent::Red};
   float rounding{3.0f};
   bool dark{true};
-  ThemeDensity density{ThemeDensity::Comfortable};
   float scale{1.0f};
   float textScale{1.0f};
   bool controlBorders{false};
@@ -57,7 +51,6 @@ struct ThemeSnapshot : util::Snapshot<ThemeSnapshot> {
   ThemeAccent accent{ThemeAccent::Red};
   float rounding{3.0f};
   bool dark{true};
-  ThemeDensity density{ThemeDensity::Comfortable};
   float scale{1.0f};
   float textScale{1.0f};
   bool controlBorders{false};
@@ -84,7 +77,6 @@ public:
 private:
   // state
   ThemeAccent accent_{ThemeAccent::Red};
-  ThemeDensity density_{ThemeDensity::Comfortable};
   float rounding_{3.0f};
   bool dark_{true};
   float scale_{1.0f};
@@ -98,7 +90,6 @@ VULKGRAPH_SNAPSHOT_FIELDS(vulkgraph::ui::ThemeSnapshot,
                           VULKGRAPH_SNAPSHOT_FIELD(accent),
                           VULKGRAPH_SNAPSHOT_FIELD(rounding),
                           VULKGRAPH_SNAPSHOT_FIELD(dark),
-                          VULKGRAPH_SNAPSHOT_FIELD(density),
                           VULKGRAPH_SNAPSHOT_FIELD(scale),
                           VULKGRAPH_SNAPSHOT_FIELD(textScale),
                           VULKGRAPH_SNAPSHOT_FIELD(controlBorders));

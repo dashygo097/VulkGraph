@@ -128,8 +128,6 @@ void applyPalette(ImGuiStyle &style, const Palette &palette, bool dark) {
 
 auto ThemeDesc::isValid() const noexcept -> bool {
   return accent <= ThemeAccent::Amber &&
-         (density == ThemeDensity::Compact ||
-          density == ThemeDensity::Comfortable) &&
          std::isfinite(rounding) && rounding >= 0.0f && rounding <= 10.0f &&
          std::isfinite(scale) && scale >= 0.75f && scale <= 2.0f &&
          std::isfinite(textScale) && textScale >= Theme::minTextScale &&
@@ -138,8 +136,6 @@ auto ThemeDesc::isValid() const noexcept -> bool {
 
 auto ThemeSnapshot::isValid() const noexcept -> bool {
   return accent <= ThemeAccent::Amber &&
-         (density == ThemeDensity::Compact ||
-          density == ThemeDensity::Comfortable) &&
          std::isfinite(rounding) && rounding >= 0.0f && rounding <= 10.0f &&
          std::isfinite(scale) && scale >= 0.75f && scale <= 2.0f &&
          std::isfinite(textScale) && textScale >= Theme::minTextScale &&
@@ -151,7 +147,6 @@ void Theme::update(const ThemeDesc &desc) {
     VULKGRAPH_UI_ERROR("Invalid theme descriptor");
   }
   accent_ = desc.accent;
-  density_ = desc.density;
   rounding_ = desc.rounding;
   dark_ = desc.dark;
   scale_ = desc.scale;
@@ -164,7 +159,6 @@ void Theme::restore(const ThemeSnapshot &snapshot) {
     VULKGRAPH_UI_ERROR("Invalid theme snapshot");
   }
   accent_ = snapshot.accent;
-  density_ = snapshot.density;
   rounding_ = snapshot.rounding;
   dark_ = snapshot.dark;
   scale_ = snapshot.scale;
@@ -176,7 +170,6 @@ auto Theme::snapshot() const noexcept -> ThemeSnapshot {
   return {.accent = accent_,
           .rounding = rounding_,
           .dark = dark_,
-          .density = density_,
           .scale = scale_,
           .textScale = text_scale_,
           .controlBorders = control_borders_};
@@ -306,28 +299,26 @@ void Theme::apply(ImGuiStyle &style, float dpiScale,
   style.GrabRounding = rounding;
   style.TabRounding = rounding;
 
-  const bool compact = density_ == ThemeDensity::Compact;
-  const float unit = compact ? 3.0f : 4.0f;
-  style.WindowPadding = {3 * unit, 3 * unit};
-  style.FramePadding = {2 * unit, unit};
-  style.CellPadding = {2 * unit, unit};
-  style.ItemSpacing = {2 * unit, 2 * unit};
-  style.ItemInnerSpacing = {unit, unit};
+  style.WindowPadding = {9.0f, 9.0f};
+  style.FramePadding = {8.0f, 4.0f};
+  style.CellPadding = {8.0f, 4.0f};
+  style.ItemSpacing = {8.0f, 8.0f};
+  style.ItemInnerSpacing = {4.0f, 4.0f};
   style.TouchExtraPadding = ImVec2(0.0f, 0.0f);
-  style.IndentSpacing = 5 * unit;
-  style.ScrollbarSize = compact ? 11.0f : 13.0f;
-  style.GrabMinSize = compact ? 10.0f : 12.0f;
+  style.IndentSpacing = 15.0f;
+  style.ScrollbarSize = 11.0f;
+  style.GrabMinSize = 10.0f;
   style.TabBarBorderSize = 0.0f;
   style.TabBarOverlineSize = 2.0f;
   style.TabCloseButtonMinWidthUnselected = FLT_MAX;
-  style.DockingSeparatorSize = unit;
-  style.TabMinWidthBase = 8 * unit;
+  style.DockingSeparatorSize = 3.0f;
+  style.TabMinWidthBase = 24.0f;
   style.TreeLinesFlags = ImGuiTreeNodeFlags_DrawLinesToNodes;
   style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
   style.ButtonTextAlign = ImVec2(0.5f, 0.5f);
   style.SelectableTextAlign = ImVec2(0.0f, 0.5f);
   style.SeparatorTextBorderSize = 1.0f;
-  style.SeparatorTextPadding = ImVec2(0.0f, unit);
+  style.SeparatorTextPadding = ImVec2(0.0f, 4.0f);
   style.WindowMinSize = ImVec2(140.0f, 100.0f);
 
   style.WindowBorderSize = 0.0f;

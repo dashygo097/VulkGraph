@@ -908,20 +908,6 @@ void UI::renderThemeControls() {
     ImGui::EndMenu();
   }
 
-  if (ImGui::BeginMenu("Density")) {
-    if (ImGui::MenuItem("Comfortable", nullptr,
-                        theme.density == ThemeDensity::Comfortable)) {
-      theme.density = ThemeDensity::Comfortable;
-      changed = true;
-    }
-    if (ImGui::MenuItem("Compact", nullptr,
-                        theme.density == ThemeDensity::Compact)) {
-      theme.density = ThemeDensity::Compact;
-      changed = true;
-    }
-    ImGui::EndMenu();
-  }
-
   if (ImGui::BeginMenu("Interface font")) {
     if (ImGui::MenuItem("Inter", nullptr, font.body == FontFamily::Inter)) {
       font.body = FontFamily::Inter;
