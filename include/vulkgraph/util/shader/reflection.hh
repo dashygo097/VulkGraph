@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vulkan/vulkan.h>
 
@@ -27,6 +28,11 @@ public:
     return push_constants_;
   }
 
+  [[nodiscard]] auto storageBufferAccesses() const noexcept
+      -> const std::map<std::pair<uint32_t, uint32_t>, VkAccessFlags> & {
+    return storage_buffer_accesses_;
+  }
+
 private:
   SpvReflection() = default;
 
@@ -35,6 +41,8 @@ private:
   std::map<uint32_t, std::vector<VkDescriptorSetLayoutBinding>>
       descriptor_sets_{};
   std::vector<VkPushConstantRange> push_constants_{};
+  std::map<std::pair<uint32_t, uint32_t>, VkAccessFlags>
+      storage_buffer_accesses_{};
 };
 
 } // namespace vulkgraph::util

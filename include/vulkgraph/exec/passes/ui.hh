@@ -3,7 +3,6 @@
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/exec/capabilities/descriptor.hh"
 #include "vulkgraph/exec/capabilities/present.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include <string>
 
@@ -18,11 +17,9 @@ class UiPass final : public Pass,
                      public PresentCapability {
 public:
   explicit UiPass(std::string name, const core::Device &device,
-                  const core::Swapchain &swapchain, ui::UI &ui,
-                  Executor &executor);
+                  const core::Swapchain &swapchain, const Pass &source,
+                  ui::UI &ui);
   ~UiPass() override;
-
-  void update();
 
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
@@ -30,10 +27,8 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void onCreate() override;
-  void onDestroy() noexcept override;
-  void record() override;
-  void resize(VkExtent2D framebuffer) override;
+  [[nodiscard]] auto onPrepare(VkCommandBuffer commands) -> bool override;
+  void onRecord(VkCommandBuffer commands) override;
 
   // dependencies
   ui::UI &ui_;

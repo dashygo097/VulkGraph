@@ -1,7 +1,6 @@
 #pragma once
 
 #include "TextEditor.h"
-#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
@@ -32,7 +31,7 @@ struct ShaderEditorPipelineState {
 
 class ShaderEditor final : public UiComponent {
 public:
-  explicit ShaderEditor(ImFont &codeFont, const core::Device &device);
+  explicit ShaderEditor(ImFont &codeFont);
   ~ShaderEditor() override = default;
 
   void attachGraph(exec::Graph &graph);
@@ -54,15 +53,9 @@ private:
     }
   };
 
-  struct PipelineSource {
-    std::reference_wrapper<const exec::Pass> pass;
-    std::reference_wrapper<exec::GraphicsPipelineCapability> capability;
-  };
-
   // dependencies
   std::reference_wrapper<ImFont> code_font_;
-  const core::Device &device_;
-  std::vector<PipelineSource> pipeline_sources_{};
+  std::vector<std::reference_wrapper<exec::Pass>> pipeline_sources_{};
 
   // components
   TextEditor vert_editor_;
@@ -85,7 +78,7 @@ private:
   [[nodiscard]] auto collectTargets() -> std::vector<PipelineTarget>;
   [[nodiscard]] auto activeTarget() -> std::optional<PipelineTarget>;
   [[nodiscard]] auto activePipeline()
-      -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>>;
+      -> std::optional<std::reference_wrapper<const pipe::GraphicsPipeline>>;
   [[nodiscard]] auto hasPipeline() const -> bool;
   [[nodiscard]] auto activeTargetKey() -> std::string;
 
@@ -93,8 +86,6 @@ private:
   void reloadFromPipelineIfChanged();
   void refreshFileBackedShaders(const std::vector<PipelineTarget> &targets);
   [[nodiscard]] auto applyToPipeline(bool saveFiles) -> bool;
-  void apply(const PipelineTarget &target,
-             std::vector<pipe::GraphicsShaderStageDesc> shaders);
   void renderTargetSelector(const std::vector<PipelineTarget> &targets);
 
   // editor state

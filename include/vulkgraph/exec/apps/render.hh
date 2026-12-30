@@ -58,7 +58,7 @@ struct RenderAppSnapshot : util::Snapshot<RenderAppSnapshot> {
 
 class RenderApplication {
 public:
-  explicit RenderApplication() = default;
+  explicit RenderApplication();
   virtual ~RenderApplication();
 
   RenderApplication(const RenderApplication &) = delete;
@@ -71,18 +71,19 @@ protected:
   RenderAppDesc ctx{};
 
   [[nodiscard]] auto fs() -> util::FileSystem &;
-  [[nodiscard]] auto fs() const -> const util::FileSystem &;
   [[nodiscard]] auto engine() -> RenderEngine &;
-  [[nodiscard]] auto engine() const -> const RenderEngine &;
   [[nodiscard]] auto window() noexcept -> core::Window &;
-  [[nodiscard]] auto window() const noexcept -> const core::Window &;
-  [[nodiscard]] auto inputTracer() -> util::InputTracer &;
-  [[nodiscard]] auto inputTracer() const -> const util::InputTracer &;
   [[nodiscard]] auto camera() -> scene::Camera &;
-  [[nodiscard]] auto camera() const -> const scene::Camera &;
   [[nodiscard]] auto timer() -> util::Timer &;
-  [[nodiscard]] auto timer() const -> const util::Timer &;
+  [[nodiscard]] auto inputTracer() -> util::InputTracer &;
   [[nodiscard]] auto ui() -> ui::UI &;
+
+  [[nodiscard]] auto fs() const -> const util::FileSystem &;
+  [[nodiscard]] auto engine() const -> const RenderEngine &;
+  [[nodiscard]] auto window() const noexcept -> const core::Window &;
+  [[nodiscard]] auto inputTracer() const -> const util::InputTracer &;
+  [[nodiscard]] auto camera() const -> const scene::Camera &;
+  [[nodiscard]] auto timer() const -> const util::Timer &;
   [[nodiscard]] auto ui() const -> const ui::UI &;
 
   [[nodiscard]] auto resolve(std::string_view path) const
@@ -93,22 +94,21 @@ protected:
   virtual void configure() {}
   virtual void onDraw() {}
   virtual void createResources() {}
-  virtual void buildGraph() = 0;
+  [[nodiscard]] virtual auto buildGraph() -> const Pass & = 0;
   [[nodiscard]] virtual auto shouldClose() const -> bool { return false; }
-
   [[nodiscard]] virtual auto snapshotPath() const -> std::filesystem::path {
     return "snapshot.toml";
   }
 
 private:
   // components
-  core::Window window_{};
+  std::unique_ptr<core::Window> window_{};
   std::unique_ptr<util::FileSystem> fs_{};
   std::unique_ptr<RenderEngine> engine_{};
   std::unique_ptr<util::InputTracer> input_tracer_{};
   std::unique_ptr<util::Timer> timer_{};
   std::unique_ptr<scene::Camera> camera_{};
-  std::unique_ptr<ui::UI> ui_{};
+  std::optional<ui::UI> ui_{};
 
   // helpers
   void initVulkan();

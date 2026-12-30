@@ -38,6 +38,7 @@ void CommandBuffer::begin(VkCommandBufferUsageFlags flags) {
   if (!valid() || pending_) {
     VULKGRAPH_CORE_ERROR("Cannot begin an invalid or pending command buffer");
   }
+
   VkCommandBufferBeginInfo info{};
   info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
   info.flags = flags;
@@ -63,6 +64,7 @@ void CommandBuffer::submit(const VkSubmitInfo &synchronization) {
   if (!valid() || pending_) {
     VULKGRAPH_CORE_ERROR("Cannot submit an invalid or pending command buffer");
   }
+
   if (synchronization.commandBufferCount != 0 ||
       (synchronization.waitSemaphoreCount != 0 &&
        (!synchronization.pWaitSemaphores ||
@@ -116,16 +118,19 @@ void CommandBuffer::reset(VkCommandBufferResetFlags flags) {
   if (!valid()) {
     VULKGRAPH_CORE_ERROR("Cannot reset an invalid command buffer");
   }
+
   if ((command_pool_.flags() &
        VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT) == 0) {
     VULKGRAPH_CORE_ERROR(
         "Command buffer reset requires a pool supporting individual resets");
   }
+
   if (const auto result = wait(); result != VK_SUCCESS) {
     VULKGRAPH_CORE_ERROR(
         "Failed to wait before resetting command buffer. VkResult: {}",
         static_cast<int>(result));
   }
+
   const auto result = vkResetCommandBuffer(vk_command_buffer_, flags);
   if (result != VK_SUCCESS) {
     VULKGRAPH_CORE_ERROR("Failed to reset command buffer. VkResult: {}",
@@ -141,6 +146,7 @@ void CommandBuffer::destroy() noexcept {
                          &vk_command_buffer_);
     vk_command_buffer_ = VK_NULL_HANDLE;
   }
+
   completion_.reset();
 }
 

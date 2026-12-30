@@ -2,8 +2,11 @@
 
 #include "vulkgraph/core/command/pool.hh"
 #include "vulkgraph/core/device.hh"
+#include "vulkgraph/util/time/timer.hh"
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,14 +36,16 @@ struct ProfileSample {
 
 struct ProfileReport {
   bool gpuTimestampsEnabled{false};
+  std::optional<double> gpuBatchMilliseconds{};
   std::vector<ProfileSample> gpuSamples{};
   std::vector<ProfileSample> cpuSamples{};
 
   [[nodiscard]] auto empty() const noexcept -> bool {
-    return gpuSamples.empty() && cpuSamples.empty();
+    return !gpuBatchMilliseconds && gpuSamples.empty() && cpuSamples.empty();
   }
 
-  [[nodiscard]] static auto aggregate(const std::vector<ProfileReport> &reports)
+  [[nodiscard]] static auto aggregate(
+      const std::vector<std::reference_wrapper<const ProfileReport>> &reports)
       -> ProfileReport;
   void log() const;
 };
@@ -58,11 +63,12 @@ public:
 
   void update(const ProfilerDesc &desc);
 
-  void beginFrame(VkCommandBuffer commandBuffer);
-  void endFrame();
+  void beginCapture(VkCommandBuffer commandBuffer);
+  void endCapture();
 
   void
-  beginScope(VkCommandBuffer commandBuffer, std::string_view name,
+  beginScope(VkCommandBuffer commandBuffer,
+             std::optional<std::string_view> name,
              VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
   void endScope(
       VkCommandBuffer commandBuffer,
@@ -84,6 +90,7 @@ private:
   // components
   ProfilerDesc desc_{};
   VkQueryPool query_pool_{VK_NULL_HANDLE};
+  util::Timer timer_{};
 
   // states
   std::vector<ProfileScope> scopes_;
@@ -91,7 +98,8 @@ private:
   uint32_t next_query_{0};
   uint32_t timestamp_valid_bits_{0};
   float timestamp_period_{0.0F};
-  bool frame_active_{false};
+  bool active_{false};
+  std::optional<double> record_ms_{};
 
   // helpers
   [[nodiscard]] auto queryCount() const noexcept -> uint32_t;

@@ -3,9 +3,9 @@
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/core/instance.hh"
 #include "vulkgraph/core/window.hh"
-#include "vulkgraph/exec/capabilities/descriptor.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/pass.hh"
+#include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/pipe/pipeline_cache.hh"
 #include "vulkgraph/scene/camera.hh"
 #include "vulkgraph/scene/scene.hh"
@@ -21,6 +21,7 @@
 #include "vulkgraph/ui/components/ui_component.hh"
 #include "vulkgraph/ui/components/viewport_panel.hh"
 #include "vulkgraph/ui/font.hh"
+#include "vulkgraph/ui/scene_editor.hh"
 #include "vulkgraph/ui/selection.hh"
 #include "vulkgraph/ui/theme.hh"
 #include "vulkgraph/util/input/input_tracer.hh"
@@ -34,6 +35,10 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace vulkgraph::exec {
+class RenderEngine;
+} // namespace vulkgraph::exec
 
 namespace vulkgraph::ui {
 
@@ -134,13 +139,14 @@ public:
   [[nodiscard]] auto fragmentReflection() const -> util::SpvReflection;
   void configureRenderer(VkFormat colorFormat, uint32_t framesInFlight);
   void shutdownRenderer() noexcept;
-  void bindGraph(exec::Graph &graph, const exec::Pass &presenter);
+  void attach(exec::RenderEngine &engine, const exec::Pass &source);
+  void bindGraph(exec::RenderEngine &engine);
   void unbindGraph() noexcept;
   void addPanel(std::unique_ptr<UiComponent> panel);
   [[nodiscard]] auto viewportAcceptsInput() const -> bool;
   void profile(uint64_t frame, exec::ProfileReport report);
-  void prepare(uint32_t frameIndex,
-               VkDescriptorSet viewportTexture = VK_NULL_HANDLE);
+  void prepare(exec::RenderEngine &engine);
+  void prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture);
   void recordReadback(VkCommandBuffer commandBuffer);
   void render(VkCommandBuffer commandBuffer);
 
@@ -159,6 +165,7 @@ private:
   scene::Scene &scene_;
   scene::Camera &camera_;
   util::Timer &timer_;
+  std::optional<std::reference_wrapper<const exec::UiPass>> pass_{};
 
   // components
   std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context_{
@@ -167,6 +174,7 @@ private:
   std::vector<uint32_t> fragment_spirv_;
   std::unique_ptr<TexturePreview> preview_;
   Font font_{};
+  SceneEditor scene_editor_;
   std::unique_ptr<ViewportPanel> viewport_panel_;
   std::unique_ptr<ResourcesPanel> resources_panel_;
   std::unique_ptr<ExecGraphPanel> graph_panel_;
@@ -195,8 +203,6 @@ private:
   VkFormat color_format_{VK_FORMAT_UNDEFINED};
   bool created_{false};
   bool frame_started_{false};
-  std::optional<std::reference_wrapper<const exec::DescriptorCapability>>
-      viewport_descriptors_{};
   ImGuiID dockspace_id_{0};
   bool dock_layout_dirty_{false};
   float dpi_scale_{1.0f};

@@ -15,7 +15,7 @@ public:
   Semaphore(Semaphore &&other) noexcept;
   auto operator=(Semaphore &&other) -> Semaphore & = delete;
 
-  [[nodiscard]] auto semaphore() const noexcept -> VkSemaphore {
+  [[nodiscard]] auto semaphore() const noexcept -> const VkSemaphore & {
     return vk_semaphore_;
   }
 

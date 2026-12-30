@@ -69,4 +69,72 @@ auto SwapchainTarget::depthStencil() const -> const Attachment & {
   return *depth_stencil_;
 }
 
+void SwapchainTarget::begin(VkCommandBuffer commands,
+                            uint32_t imageIndex) const {
+  const auto color = colorInfo(imageIndex);
+  VkImageMemoryBarrier barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.image = image(imageIndex);
+  barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0,
+                       nullptr, 0, nullptr, 1, &barrier);
+
+  VkRenderingAttachmentInfo depth{};
+  VkRenderingInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+  info.renderArea.extent = extent();
+  info.layerCount = 1;
+  info.colorAttachmentCount = 1;
+  info.pColorAttachments = &color;
+  if (hasDepthStencil()) {
+    const auto &attachment = depthStencil();
+    depth = attachment.renderingInfo(VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                     {.depthStencil = depthClear()});
+    attachment.transition(commands, VK_IMAGE_LAYOUT_UNDEFINED,
+                          depth.imageLayout);
+    if (attachment.aspects() & VK_IMAGE_ASPECT_DEPTH_BIT) {
+      info.pDepthAttachment = &depth;
+    }
+    if (attachment.aspects() & VK_IMAGE_ASPECT_STENCIL_BIT) {
+      info.pStencilAttachment = &depth;
+    }
+  }
+  device_.cmdBeginRendering()(commands, &info);
+  const auto size = extent();
+  const VkViewport viewport{
+      0, 0, static_cast<float>(size.width), static_cast<float>(size.height),
+      0, 1};
+  const VkRect2D scissor{{0, 0}, size};
+  vkCmdSetViewport(commands, 0, 1, &viewport);
+  vkCmdSetScissor(commands, 0, 1, &scissor);
+}
+
+void SwapchainTarget::end(VkCommandBuffer commands, uint32_t imageIndex) const {
+  device_.cmdEndRendering()(commands);
+  VkImageMemoryBarrier barrier{};
+  barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+  barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  barrier.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+  barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.image = image(imageIndex);
+  barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+  vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                       VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0,
+                       nullptr, 1, &barrier);
+
+  constexpr auto depthLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  if (hasDepthStencil() && depthStencil().outputLayout() != depthLayout) {
+    depthStencil().transition(commands, depthLayout,
+                              depthStencil().outputLayout());
+  }
+}
+
 } // namespace vulkgraph::pipe

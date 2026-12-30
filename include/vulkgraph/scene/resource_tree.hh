@@ -24,14 +24,8 @@ namespace vulkgraph::scene {
 class ResourceTree {
 public:
   explicit ResourceTree(const core::Device &device,
-                        const core::CommandPool &commandPool,
-                        uint32_t framesInFlight)
-      : device_(device), command_pool_(commandPool),
-        frames_in_flight_(framesInFlight) {
-    if (frames_in_flight_ == 0) {
-      VULKGRAPH_SCENE_ERROR("Resource tree requires at least one frame slot");
-    }
-  }
+                        const core::CommandPool &commandPool)
+      : device_(device), command_pool_(commandPool) {}
   ~ResourceTree() = default;
 
   ResourceTree(const ResourceTree &) = delete;
@@ -84,7 +78,7 @@ public:
     importer.update(layout);
 
     const auto asset = util::GltfLoader::load(file);
-    ResourceTree imported(device_, command_pool_, frames_in_flight_);
+    ResourceTree imported(device_, command_pool_);
     std::vector<std::vector<std::string>> meshes(asset.meshes.size());
 
     for (size_t mesh = 0; mesh < asset.meshes.size(); ++mesh) {
@@ -131,17 +125,10 @@ public:
 
   template <typename T>
   auto createUniformBuffer(std::string_view path, const T &initial = {})
-      -> std::vector<res::UniformBuffer> & {
-    const auto key =
-        qualify(directory<std::vector<res::UniformBuffer>>(), path);
-    validate(key);
-    auto buffers = std::make_unique<std::vector<res::UniformBuffer>>();
-    buffers->reserve(frames_in_flight_);
-    for (uint32_t frame = 0; frame < frames_in_flight_; ++frame) {
-      buffers->emplace_back(device_, sizeof(T));
-      buffers->back().update(initial);
-    }
-    return store(key, std::move(buffers));
+      -> res::UniformBuffer & {
+    auto &buffer = create<res::UniformBuffer>(path, device_, sizeof(T));
+    buffer.update(initial);
+    return buffer;
   }
 
   [[nodiscard]] auto mesh(std::string_view path) const -> const Mesh & {
@@ -169,14 +156,13 @@ public:
     return get<Prefab>(path);
   }
 
-  [[nodiscard]] auto uniform(std::string_view path)
-      -> std::vector<res::UniformBuffer> & {
-    return get<std::vector<res::UniformBuffer>>(path);
+  [[nodiscard]] auto uniform(std::string_view path) -> res::UniformBuffer & {
+    return get<res::UniformBuffer>(path);
   }
 
   [[nodiscard]] auto uniform(std::string_view path) const
-      -> const std::vector<res::UniformBuffer> & {
-    return get<std::vector<res::UniformBuffer>>(path);
+      -> const res::UniformBuffer & {
+    return get<res::UniformBuffer>(path);
   }
 
   template <typename T>
@@ -264,7 +250,6 @@ private:
   // dependencies
   const core::Device &device_;
   const core::CommandPool &command_pool_;
-  const uint32_t frames_in_flight_;
 
   // components
   std::map<std::string, std::pair<std::type_index, Owner>, std::less<>>
@@ -282,8 +267,7 @@ private:
       return "/materials/";
     } else if constexpr (std::is_same_v<T, Prefab>) {
       return "/prefabs/";
-    } else if constexpr (std::is_same_v<T, res::UniformBuffer> ||
-                         std::is_same_v<T, std::vector<res::UniformBuffer>>) {
+    } else if constexpr (std::is_same_v<T, res::UniformBuffer>) {
       return "/buffers/";
     }
     return {};

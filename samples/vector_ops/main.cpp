@@ -82,20 +82,13 @@ private:
         .dispatch1D(LocalSize, ElementCount);
 
     auto &graph = engine().graph();
-    auto &pass =
-        graph.addPass<ComputePass>("vector_ops", engine().executor(),
-                                   engine().device(), engine().pipelineCache());
+    auto &pass = graph.addPass<ComputePass>("vector_ops", engine().device(),
+                                            engine().pipelineCache());
     pass.update(passDesc);
     pass.bind(0, 0, *input_a_)
         .bind(0, 1, *input_b_)
         .bind(0, 2, *output_c_)
         .bind(1, 0, *params_);
-    pass.read(*input_a_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-              VK_ACCESS_SHADER_READ_BIT)
-        .read(*input_b_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-              VK_ACCESS_SHADER_READ_BIT)
-        .write(*output_c_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-               VK_ACCESS_SHADER_WRITE_BIT);
     graph.readback(*output_c_);
   }
 
@@ -123,7 +116,9 @@ private:
           {.name = "cpu", .milliseconds = timer().elapsedMilliseconds()});
     }
 
-    const auto cpuStats = ProfileReport::aggregate(cpuRuns).cpuSamples.front();
+    const auto cpuStats =
+        ProfileReport::aggregate({cpuRuns.cbegin(), cpuRuns.cend()})
+            .cpuSamples.front();
 
     for (uint32_t i = 0; i < ElementCount; ++i) {
       if (!std::isfinite(gpuResult[i]) ||

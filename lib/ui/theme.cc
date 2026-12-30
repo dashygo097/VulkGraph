@@ -299,11 +299,11 @@ void Theme::apply(ImGuiStyle &style, float dpiScale,
   style.GrabRounding = rounding;
   style.TabRounding = rounding;
 
-  style.WindowPadding = {9.0f, 9.0f};
+  style.WindowPadding = {10.0f, 9.0f};
   style.FramePadding = {8.0f, 4.0f};
   style.CellPadding = {8.0f, 4.0f};
-  style.ItemSpacing = {8.0f, 8.0f};
-  style.ItemInnerSpacing = {4.0f, 4.0f};
+  style.ItemSpacing = {7.0f, 6.0f};
+  style.ItemInnerSpacing = {4.0f, 3.0f};
   style.TouchExtraPadding = ImVec2(0.0f, 0.0f);
   style.IndentSpacing = 15.0f;
   style.ScrollbarSize = 11.0f;
@@ -311,7 +311,7 @@ void Theme::apply(ImGuiStyle &style, float dpiScale,
   style.TabBarBorderSize = 0.0f;
   style.TabBarOverlineSize = 2.0f;
   style.TabCloseButtonMinWidthUnselected = FLT_MAX;
-  style.DockingSeparatorSize = 3.0f;
+  style.DockingSeparatorSize = 2.0f;
   style.TabMinWidthBase = 24.0f;
   style.TreeLinesFlags = ImGuiTreeNodeFlags_DrawLinesToNodes;
   style.WindowTitleAlign = ImVec2(0.0f, 0.5f);

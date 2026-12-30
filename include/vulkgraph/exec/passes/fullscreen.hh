@@ -3,7 +3,6 @@
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
 #include "vulkgraph/exec/capabilities/render_target.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
@@ -46,8 +45,7 @@ class FullscreenPass final : public Pass,
                              public GraphicsPipelineCapability,
                              public RenderTargetCapability {
 public:
-  explicit FullscreenPass(std::string name, Executor &executor,
-                          const core::Device &device,
+  explicit FullscreenPass(std::string name, const core::Device &device,
                           pipe::PipelineCache &pipelineCache);
   ~FullscreenPass() override = default;
 
@@ -62,17 +60,11 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void onCreate() override;
-  void onDestroy() noexcept override;
-  void record() override;
-  void resize(VkExtent2D framebuffer) override;
-
-  // dependencies
-  Executor &executor_;
-  const core::Device &device_;
+  void onRecord(VkCommandBuffer commands) override;
 
   // components
-  FullscreenPassDesc desc_{};
+  pipe::GraphicsPipelineDesc pipeline_desc_{};
+  pipe::OffscreenTargetDesc target_desc_{};
 
   // helpers
   void validate(const FullscreenPassDesc &desc) const;

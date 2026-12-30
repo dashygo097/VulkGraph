@@ -20,13 +20,7 @@ void GraphicsPipeline::update(const GraphicsPipelineDesc &desc) {
     VULKGRAPH_PIPE_ERROR("Invalid graphics pipeline descriptor");
   }
 
-  std::vector<std::unique_ptr<res::ShaderModule>> modules;
-  modules.reserve(desc.shaders.size());
-  for (const auto &shader : desc.shaders) {
-    auto module = std::make_unique<res::ShaderModule>(device_);
-    module->update(shader.module);
-    modules.push_back(std::move(module));
-  }
+  auto modules = compile(desc.shaders);
   auto next = desc;
   shaders_ = std::move(next.shaders);
   desc_ = std::move(next);
@@ -34,8 +28,46 @@ void GraphicsPipeline::update(const GraphicsPipelineDesc &desc) {
 }
 
 void GraphicsPipeline::create() {
-  if (layout_.layout() == VK_NULL_HANDLE || shaders_.empty() ||
-      shaders_.size() != shader_modules_.size()) {
+  pipeline_ = build(shaders_, shader_modules_);
+  ++revision_;
+}
+
+void GraphicsPipeline::reload(std::vector<GraphicsShaderStageDesc> shaders) {
+  auto desc = desc_;
+  desc.shadersList(std::move(shaders));
+  if (!valid() || !desc.isValid()) {
+    VULKGRAPH_PIPE_ERROR(
+        "Reload requires a created graphics pipeline and valid shaders");
+  }
+
+  auto modules = compile(desc.shaders);
+  auto next = build(desc.shaders, modules);
+  device_.waitIdle();
+  pipeline_ = std::move(next);
+  shaders_ = std::move(desc.shaders);
+  shader_modules_ = std::move(modules);
+  ++revision_;
+}
+
+auto GraphicsPipeline::compile(
+    const std::vector<GraphicsShaderStageDesc> &shaders) const
+    -> std::vector<std::unique_ptr<res::ShaderModule>> {
+  std::vector<std::unique_ptr<res::ShaderModule>> modules;
+  modules.reserve(shaders.size());
+  for (const auto &shader : shaders) {
+    auto module = std::make_unique<res::ShaderModule>(device_);
+    module->update(shader.module);
+    modules.push_back(std::move(module));
+  }
+  return modules;
+}
+
+auto GraphicsPipeline::build(
+    const std::vector<GraphicsShaderStageDesc> &shaders,
+    const std::vector<std::unique_ptr<res::ShaderModule>> &modules) const
+    -> vk::UniquePipeline {
+  if (layout_.layout() == VK_NULL_HANDLE || shaders.empty() ||
+      shaders.size() != modules.size()) {
     VULKGRAPH_PIPE_ERROR(
         "Graphics pipeline requires shader modules and a layout");
   }
@@ -139,19 +171,19 @@ void GraphicsPipeline::create() {
   }
 
   std::vector<VkPipelineShaderStageCreateInfo> shaderStages;
-  shaderStages.reserve(shaders_.size());
-  for (size_t index = 0; index < shaders_.size(); ++index) {
-    const auto &shader = shaders_[index];
-    const auto &module = shader_modules_[index];
+  shaderStages.reserve(shaders.size());
+  for (size_t index = 0; index < shaders.size(); ++index) {
+    const auto &shader = shaders[index];
+    const auto &module = modules[index];
     if (!module || !module->valid() ||
         module->reflection()->stage() != shader.stage) {
       VULKGRAPH_PIPE_ERROR(
           "Graphics pipeline '{}' has an incompatible shader stage for '{}'",
           nextDesc.name, shader.module.label());
     }
-    if (!layout_.supports(*module->reflection())) {
-      VULKGRAPH_PIPE_ERROR("Shader '{}' requires a different pipeline layout",
-                           shader.module.label());
+    if (const auto reason = layout_.incompatibility(*module->reflection())) {
+      VULKGRAPH_PIPE_ERROR("Shader '{}' is incompatible with pipeline '{}': {}",
+                           shader.module.label(), nextDesc.name, *reason);
     }
 
     VkPipelineShaderStageCreateInfo stage{};
@@ -234,8 +266,6 @@ void GraphicsPipeline::create() {
     VULKGRAPH_PIPE_ERROR("Failed to create graphics pipeline '{}'", desc_.name);
   }
 
-  pipeline_ = std::move(next);
-  ++revision_;
   constexpr auto valid = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT;
   constexpr auto hit =
       VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
@@ -257,6 +287,7 @@ void GraphicsPipeline::create() {
       "Graphics pipeline '{}' created (pipeline cache hit: {}, shader stage "
       "cache hits: {}/{} reported)",
       desc_.name, pipelineHit, stageHits, reportedStages);
+  return next;
 }
 
 } // namespace vulkgraph::pipe

@@ -63,12 +63,11 @@ private:
         "key_light", LightUBO{projection * view, glm::vec4{direction, 0.0f}});
   }
 
-  void buildGraph() override {
+  auto buildGraph() -> const Pass & override {
     auto &graph = engine().graph();
     auto &device = engine().device();
     auto &cache = engine().pipelineCache();
     auto &scene = engine().scene();
-    auto &executor = engine().executor();
     const auto &sceneUniforms = engine().resources().uniform("scene");
     const auto &lightUniforms = engine().resources().uniform("key_light");
 
@@ -82,15 +81,13 @@ private:
         SurfaceVBO::positionInputDesc(), 0.9f, 1.6f, VK_CULL_MODE_NONE);
     shadowDesc.pipeline.vertexShader(std::move(shadowVertex));
 
-    auto &shadow =
-        graph.addPass<RasterPass>("Shadows", device, cache, scene, executor);
+    auto &shadow = graph.addPass<RasterPass>("Shadows", device, cache, scene);
     shadow.update(shadowDesc);
     shadow.bind(0, 0, sceneUniforms).bind(0, 1, lightUniforms);
 
     auto desc = RasterPassDesc::offscreen("glTF scene", VK_FORMAT_R8G8B8A8_SRGB,
                                           VK_FORMAT_D32_SFLOAT,
                                           SurfaceVBO::vertexInputDesc());
-    desc.target = desc.target.resolve(engine().swapchain().extent2D());
     desc.clearColor(0.023f, 0.032f, 0.05f, 1.0f);
     desc.pipeline.vertexShader(vertex)
         .fragmentShader(
@@ -98,11 +95,12 @@ private:
         .noCull();
 
     auto &raster =
-        graph.addPass<RasterPass>("glTF scene", device, cache, scene, executor);
+        graph.addPass<RasterPass>("glTF scene", device, cache, scene);
     raster.update(desc);
     raster.bind(0, 0, sceneUniforms).bind(0, 1, lightUniforms);
-    graph.sample(raster, shadow, 0, 2, VK_IMAGE_ASPECT_DEPTH_BIT);
-    engine().present(raster);
+    raster.bind(0, 2, shadow.target(), VK_IMAGE_ASPECT_DEPTH_BIT);
+    raster.dependsOn(shadow);
+    return raster;
   }
 
   void onDraw() override {
@@ -119,8 +117,7 @@ private:
                                       glm::vec4{material.emissive, 0.0f},
                                       {material.metallic, material.roughness}};
     }
-    const auto frame = engine().executor().frameSlot();
-    engine().resources().uniform("scene")[frame].update(uniform);
+    engine().resources().uniform("scene").update(uniform);
   }
 };
 

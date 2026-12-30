@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <numeric>
 #include <spdlog/fmt/fmt.h>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace vulkgraph::ui {
 namespace {
@@ -23,9 +27,9 @@ void timingStat(std::string_view label, std::string_view value) {
 
 } // namespace
 
-FPSPanel::FPSPanel(util::Timer &timer)
-    : UiComponent("Performance", true, PanelRegion::Diagnostics),
-      timer_(timer) {
+FPSPanel::FPSPanel(util::Timer &timer, Selection &selection)
+    : UiComponent("Performance", true, PanelRegion::Diagnostics), timer_(timer),
+      selection_(selection) {
   clear();
   if (timer_.maxFPS() > 0.0f) {
     max_fps_edit_ = timer_.maxFPS();
@@ -60,27 +64,14 @@ void FPSPanel::report(uint64_t frame, exec::ProfileReport report) {
     }
     refresh_timer_.emplace();
 
-    std::vector<exec::ProfileReport> reports;
+    std::vector<std::reference_wrapper<const exec::ProfileReport>> reports;
     for (size_t i = 0; i < profiles_.size(); ++i) {
       if (frame_numbers_[i] > displayed_frame_ && frame_numbers_[i] <= frame &&
           !profiles_[i].empty()) {
         reports.push_back(profiles_[i]);
       }
     }
-    const auto average = exec::ProfileReport::aggregate(reports);
-    displayed_profile_ = profiles_[found - frame_numbers_.begin()];
-    const auto apply = [](auto &samples, const auto &averages) {
-      for (auto &sample : samples) {
-        const auto match = std::find_if(
-            averages.begin(), averages.end(),
-            [&](const auto &value) { return value.name == sample.name; });
-        if (match != averages.end()) {
-          sample = *match;
-        }
-      }
-    };
-    apply(displayed_profile_.cpuSamples, average.cpuSamples);
-    apply(displayed_profile_.gpuSamples, average.gpuSamples);
+    displayed_profile_ = exec::ProfileReport::aggregate(reports);
     displayed_frame_ = frame;
   }
 }
@@ -198,7 +189,7 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
       std::min(static_cast<float>(FPS_PANEL_HISTORY_SIZE), plotWidth / 2.0f));
   const auto visible = std::min(slots, sample_count_);
   const float spacing = plotWidth / static_cast<float>(slots);
-  float hoveredTime = 0.0f;
+  std::optional<uint32_t> hoveredSample;
   const bool clicked = ImGui::IsItemClicked();
   const ImVec2 mouse = ImGui::GetIO().MousePos;
   const bool hovering =
@@ -214,7 +205,7 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
         std::max(1.0f, plotHeight * std::min(duration / ceiling, 1.0f));
     const bool slow = duration > budget;
     if (hovering && mouse.x >= left && mouse.x < right) {
-      hoveredTime = duration;
+      hoveredSample = sample;
       draw->AddRectFilled({left, plotMin.y}, {right, plotMax.y}, grid);
     }
     const float top = plotMax.y - barHeight;
@@ -253,13 +244,132 @@ void FPSPanel::renderHistory(float budget, float ceiling) {
                   latest);
   }
 
-  if (hoveredTime > 0.0f && ImGui::BeginTooltip()) {
-    panelText(fmt::format("{:.2f} ms", hoveredTime));
+  if (hoveredSample && ImGui::BeginTooltip()) {
+    const auto index = *hoveredSample;
+    const float hoveredTime = frame_times_[index];
+    const auto &profile = profiles_[index];
+    panelText(fmt::format("Frame {}  ·  {:.2f} ms", frame_numbers_[index],
+                          hoveredTime));
     if (hoveredTime > budget) {
       panelText(fmt::format("{:.2f} ms over budget", hoveredTime - budget),
                 ImGuiCol_TextDisabled);
     }
+    if (!profile.cpuSamples.empty()) {
+      panelText(fmt::format("CPU record  {:.2f} ms",
+                            profile.cpuSamples.front().milliseconds));
+    }
+    if (profile.gpuBatchMilliseconds) {
+      panelText(
+          fmt::format("GPU batch  {:.2f} ms", *profile.gpuBatchMilliseconds));
+    }
     ImGui::EndTooltip();
+  }
+}
+
+void FPSPanel::renderGpuPasses() {
+  const auto &profile =
+      selected_sample_ ? profiles_[*selected_sample_] : latest();
+  std::vector<std::reference_wrapper<const exec::ProfileSample>> passes;
+  passes.reserve(profile.gpuSamples.size());
+  for (const auto &pass : profile.gpuSamples) {
+    if (std::isfinite(pass.milliseconds) && pass.milliseconds >= 0.0) {
+      passes.emplace_back(pass);
+    }
+  }
+  if (passes.empty()) {
+    panelMessage(!profile.empty() && !profile.gpuTimestampsEnabled
+                     ? "GPU timestamps are unavailable."
+                     : "Waiting for GPU timings.");
+    return;
+  }
+
+  std::sort(passes.begin(), passes.end(),
+            [](const exec::ProfileSample &left,
+               const exec::ProfileSample &right) -> bool {
+              return left.milliseconds == right.milliseconds
+                         ? left.name < right.name
+                         : left.milliseconds > right.milliseconds;
+            });
+  const double longest = passes.front().get().milliseconds;
+  const auto period =
+      selected_sample_
+          ? fmt::format("Frame {}", frame_numbers_[*selected_sample_])
+          : std::string{"Recent average"};
+  if (profile.gpuBatchMilliseconds &&
+      std::isfinite(*profile.gpuBatchMilliseconds)) {
+    panelText(fmt::format("{}  ·  {:.2f} ms GPU batch", period,
+                          *profile.gpuBatchMilliseconds),
+              ImGuiCol_TextDisabled);
+  } else {
+    panelText(period, ImGuiCol_TextDisabled);
+  }
+
+  const auto &style = ImGui::GetStyle();
+  const float textHeight = ImGui::GetTextLineHeight();
+  const float gap = std::max(2.0f, style.ItemInnerSpacing.y);
+  const float meterHeight = std::max(2.0f, std::round(textHeight * 0.16f));
+  const float rowHeight = textHeight + gap * 2.0f + meterHeight;
+  auto *draw = ImGui::GetWindowDrawList();
+
+  for (const exec::ProfileSample &pass : passes) {
+    const bool selected =
+        selection_.type == SelectionType::Pass && selection_.name == pass.name;
+    const auto origin = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    ImGui::PushID(pass.name.c_str());
+    if (ImGui::Selectable("##timing", selected, 0, {width, rowHeight})) {
+      selection_ = {SelectionType::Pass, pass.name};
+    }
+    ImGui::PopID();
+    if (!ImGui::IsItemVisible()) {
+      continue;
+    }
+
+    const auto time = pass.milliseconds > 0.0 && pass.milliseconds < 0.001
+                          ? std::string{"<0.001 ms"}
+                          : fmt::format("{:.3f} ms", pass.milliseconds);
+    const auto timeWidth = ImGui::CalcTextSize(time.c_str()).x;
+    const float right = origin.x + width - style.ItemInnerSpacing.x;
+    const float timeX = std::max(origin.x, right - timeWidth);
+    const float textY = rowTextY(origin.y + textHeight * 0.5f);
+    const float labelEnd = timeX - style.ItemSpacing.x;
+    const ImVec2 meterStart{origin.x, origin.y + textHeight + gap};
+    draw->PushClipRect(origin, {origin.x + width, origin.y + rowHeight}, true);
+    if (labelEnd > origin.x) {
+      const char *end = pass.name.c_str() + pass.name.size();
+      ImGui::RenderTextEllipsis(draw, {origin.x, textY},
+                                {labelEnd, meterStart.y}, labelEnd,
+                                pass.name.c_str(), end, nullptr);
+    }
+    draw->AddText({timeX, textY}, ImGui::GetColorU32(ImGuiCol_Text),
+                  time.c_str());
+    if (right > meterStart.x) {
+      const float bottom = meterStart.y + meterHeight;
+      draw->AddRectFilled(meterStart, {right, bottom},
+                          ImGui::GetColorU32(ImGuiCol_Border, 0.45f),
+                          meterHeight * 0.5f);
+      if (longest > 0.0 && pass.milliseconds > 0.0) {
+        const auto fraction = static_cast<float>(pass.milliseconds / longest);
+        const float fill = meterStart.x + (right - meterStart.x) * fraction;
+        draw->AddRectFilled(
+            meterStart, {fill, bottom},
+            ImGui::GetColorU32(ImGuiCol_TextLink, selected ? 0.95f : 0.55f),
+            meterHeight * 0.5f);
+      }
+    }
+    draw->PopClipRect();
+
+    if (ImGui::BeginItemTooltip()) {
+      panelText(pass.name);
+      panelText(time);
+      if (!selected_sample_ && pass.captureCount > 1) {
+        panelText(fmt::format("{:.3f}–{:.3f} ms across {} frames",
+                              pass.minMilliseconds, pass.maxMilliseconds,
+                              pass.captureCount),
+                  ImGuiCol_TextDisabled);
+      }
+      ImGui::EndTooltip();
+    }
   }
 }
 
@@ -343,28 +453,8 @@ void FPSPanel::render() {
     panelHeading(fmt::format("{:.2f} ms", frame_times_[*selected_sample_]),
                  "Selected frame");
   }
-  if (selected_sample_ || ImGui::CollapsingHeader("GPU pass times")) {
-    const auto &profile =
-        selected_sample_ ? profiles_[*selected_sample_] : latest();
-    if (profile.gpuSamples.empty()) {
-      panelMessage(profile.empty() || profile.gpuTimestampsEnabled
-                       ? "Waiting for GPU timings."
-                       : "GPU timestamps are disabled or unavailable.");
-    } else if (ImGui::BeginTable("##pass_times", 2, ImGuiTableFlags_RowBg)) {
-      ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
-      ImGui::TableSetupColumn(selected_sample_ ? "GPU ms" : "Avg GPU ms",
-                              ImGuiTableColumnFlags_WidthFixed);
-      ImGui::TableHeadersRow();
-      for (size_t i = 1; i < profile.gpuSamples.size(); ++i) {
-        const auto &pass = profile.gpuSamples[i];
-        ImGui::TableNextRow();
-        ImGui::TableSetColumnIndex(0);
-        panelText(pass.name);
-        ImGui::TableSetColumnIndex(1);
-        panelText(fmt::format("{:.2f}", pass.milliseconds));
-      }
-      ImGui::EndTable();
-    }
+  if (ImGui::CollapsingHeader("GPU passes", ImGuiTreeNodeFlags_DefaultOpen)) {
+    renderGpuPasses();
   }
   if (!ImGui::CollapsingHeader("Frame statistics")) {
     return;

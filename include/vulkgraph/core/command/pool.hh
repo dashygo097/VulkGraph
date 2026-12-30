@@ -55,6 +55,8 @@ public:
   }
   [[nodiscard]] auto queue() const noexcept -> VkQueue { return queue_; }
 
+  [[nodiscard]] auto queueFlags() const -> VkQueueFlags;
+
   [[nodiscard]] auto flags() const noexcept -> VkCommandPoolCreateFlags {
     return flags_;
   }

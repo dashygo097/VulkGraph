@@ -57,6 +57,19 @@ auto SpvReflection::parse(const std::vector<uint32_t> &code,
           {binding.binding,
            static_cast<VkDescriptorType>(binding.descriptor_type),
            binding.count, result.stage_, nullptr});
+      if (binding.descriptor_type ==
+          SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
+        const bool canRead = (binding.decoration_flags &
+                              SPV_REFLECT_DECORATION_NON_READABLE) == 0;
+        const bool canWrite = (binding.decoration_flags &
+                               SPV_REFLECT_DECORATION_NON_WRITABLE) == 0;
+        const VkAccessFlags access = (canRead ? VK_ACCESS_SHADER_READ_BIT : 0) |
+                                     (canWrite ? VK_ACCESS_SHADER_WRITE_BIT : 0);
+        if (access != 0) {
+          result.storage_buffer_accesses_.emplace(
+              std::pair{set.set, binding.binding}, access);
+        }
+      }
     }
   }
 

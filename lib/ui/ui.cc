@@ -1,10 +1,11 @@
 #include "vulkgraph/ui/ui.hh"
 #include "components/texture_preview.hh"
-#include "icons.hh"
 #include "shaders/ui.frag.hh"
 #include "shaders/ui.vert.hh"
+#include "vulkgraph/exec/engines/render.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/ui/icons.hh"
 #include "vulkgraph/util/shader/glsl.hh"
 #include <ImGuizmo.h>
 #include <algorithm>
@@ -63,13 +64,12 @@ void checkVkResult(VkResult result) noexcept {
 
 UI::UI(core::Window &window, const core::Instance &instance,
        const core::Device &device, pipe::PipelineCache &pipelineCache,
-       scene::Scene &scene,
-       const scene::ResourceTree &resources, const util::FileSystem &fs,
-       scene::Camera &camera, const util::InputTracer &input,
-       util::Timer &timer)
+       scene::Scene &scene, const scene::ResourceTree &resources,
+       const util::FileSystem &fs, scene::Camera &camera,
+       const util::InputTracer &input, util::Timer &timer)
     : instance_(instance), device_(device), pipeline_cache_(pipelineCache),
       resources_(resources), fs_(fs), input_(input), window_(window),
-      scene_(scene), camera_(camera), timer_(timer) {}
+      scene_(scene), camera_(camera), timer_(timer), scene_editor_(scene) {}
 
 UI::~UI() { destroy(); }
 
@@ -148,7 +148,7 @@ void UI::create() {
 
     viewport_panel_ = std::make_unique<ViewportPanel>(
         viewport_, viewport_focused_, viewport_hovered_, scene_, camera_,
-        selection_);
+        selection_, scene_editor_);
     viewport_panel_->flipY(viewport_flip_y_);
 
     const auto onSelect = [this](Selection selection) -> void {
@@ -156,14 +156,16 @@ void UI::create() {
     };
 
     inspector_panel_ = std::make_unique<InspectorPanel>(
-        device_, scene_, resources_, fs_, selection_, *viewport_panel_);
+        device_, scene_, resources_, fs_, selection_, *viewport_panel_,
+        scene_editor_);
     inspector_panel_->viewportAspect(window_.ratio());
     graph_panel_ = std::make_unique<ExecGraphPanel>(selection_, onSelect);
     filesystem_panel_ = std::make_unique<FileSystemPanel>(fs_);
     camera_panel_ = std::make_unique<CameraPanel>(camera_, viewport_);
-    scene_panel_ = std::make_unique<ScenePanel>(scene_, selection_);
-    fps_panel_ = std::make_unique<FPSPanel>(timer_);
-    shader_editor_ = std::make_unique<ShaderEditor>(font_.editor(), device_);
+    scene_panel_ =
+        std::make_unique<ScenePanel>(scene_, selection_, *viewport_panel_);
+    fps_panel_ = std::make_unique<FPSPanel>(timer_, selection_);
+    shader_editor_ = std::make_unique<ShaderEditor>(font_.editor());
     logging_panel_ = std::make_unique<LoggingPanel>();
     resources_panel_ = std::make_unique<ResourcesPanel>(resources_, selection_);
 
@@ -270,9 +272,9 @@ void UI::configureRenderer(VkFormat colorFormat, uint32_t framesInFlight) {
     color_format_ = colorFormat;
     frames_in_flight_ = framesInFlight;
     theme_dirty_ = true;
-    preview_ = std::make_unique<TexturePreview>(
-        device_, pipeline_cache_, colorFormat, framesInFlight, resources_,
-        selection_);
+    preview_ = std::make_unique<TexturePreview>(device_, pipeline_cache_,
+                                                colorFormat, framesInFlight,
+                                                resources_, selection_);
     inspector_panel_->preview(*preview_);
   } catch (...) {
     shutdownRenderer();
@@ -312,14 +314,26 @@ void UI::shutdownRenderer() noexcept {
   }
 }
 
-void UI::bindGraph(exec::Graph &graph, const exec::Pass &presenter) {
+void UI::attach(exec::RenderEngine &engine, const exec::Pass &source) {
+  if (!created_ || pass_) {
+    VULKGRAPH_UI_ERROR("Attach an initialized editor to the render graph once");
+  }
+  pass_ = engine.graph().addPass<exec::UiPass>(
+      "ui", device_, engine.swapchain(), source, *this);
+}
+
+void UI::bindGraph(exec::RenderEngine &engine) {
+  if (!pass_) {
+    VULKGRAPH_UI_ERROR("Attach the editor before binding its panels");
+  }
+  auto &graph = engine.graph();
+  const auto &pass = pass_->get();
+  configureRenderer(engine.swapchain().format(), engine.framesInFlight());
   try {
-    viewport_panel_->bindGraph(graph, presenter);
-    graph_panel_->attachGraph(graph, presenter);
+    viewport_panel_->bindGraph(graph, pass);
+    graph_panel_->attachGraph(graph, pass);
     shader_editor_->attachGraph(graph);
-    inspector_panel_->bindGraph(graph, presenter);
-    viewport_descriptors_ =
-        presenter.capability<exec::DescriptorCapability>();
+    inspector_panel_->bindGraph(graph, pass);
   } catch (...) {
     unbindGraph();
     throw;
@@ -327,7 +341,6 @@ void UI::bindGraph(exec::Graph &graph, const exec::Pass &presenter) {
 }
 
 void UI::unbindGraph() noexcept {
-  viewport_descriptors_.reset();
   if (viewport_panel_) {
     viewport_panel_->unbindGraph();
   }
@@ -344,6 +357,8 @@ void UI::unbindGraph() noexcept {
 
 void UI::destroy() noexcept {
   unbindGraph();
+  scene_editor_.clear();
+  pass_.reset();
   shutdownRenderer();
   dock_components_.clear();
   panels_.clear();
@@ -393,15 +408,19 @@ void UI::addPanel(std::unique_ptr<UiComponent> panel) {
   }
 }
 
+void UI::prepare(exec::RenderEngine &engine) {
+  if (!pass_) {
+    VULKGRAPH_UI_ERROR("Attach the editor before preparing a frame");
+  }
+  configureRenderer(engine.swapchain().format(), engine.framesInFlight());
+  prepare(engine.frameSlot(), engine.descriptor(pass_->get(), 0));
+}
+
 void UI::prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture) {
   if (frame_started_ || color_format_ == VK_FORMAT_UNDEFINED ||
       frameIndex >= frames_in_flight_) {
     VULKGRAPH_UI_ERROR("UI prepared with invalid state or frame index {}",
                        frameIndex);
-  }
-  if (viewportTexture == VK_NULL_HANDLE && viewport_descriptors_) {
-    viewportTexture =
-        viewport_descriptors_->get().descriptorSets(frameIndex).at(0).set();
   }
   ImGui::SetCurrentContext(context_.get());
 
@@ -422,6 +441,34 @@ void UI::prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture) {
   ImGuizmo::BeginFrame();
   frame_started_ = true;
 
+  if (scene_editor_.editing() &&
+      (selection_.type != SelectionType::Node ||
+       selection_.instance != scene_editor_.editing() ||
+       ImGui::GetIO().AppFocusLost ||
+       ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+    scene_editor_.cancel();
+  } else if (scene_editor_.editing() && !scene_editor_.previewing() &&
+             !ImGui::IsAnyItemActive()) {
+    scene_editor_.commit();
+  }
+
+  const auto *focused = ImGui::GetCurrentContext()->NavWindow;
+  const std::string_view focusedName = focused ? focused->RootWindow->Name : "";
+  const bool editingScene = focusedName == scene_panel_->name() ||
+                            focusedName == inspector_panel_->name() ||
+                            focusedName == viewport_panel_->name() ||
+                            focusedName == fullscreenViewportName;
+  if (editingScene && !hadPopup && !ImGui::GetIO().WantTextInput &&
+      !ImGui::IsAnyItemActive() && !scene_editor_.editing()) {
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) {
+      scene_editor_.undo();
+    } else if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift |
+                                        ImGuiKey_Z) ||
+               ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) {
+      scene_editor_.redo();
+    }
+  }
+
   if (viewport_panel_->fullscreenRequested() ||
       ImGui::IsKeyPressed(ImGuiKey_F11, false)) {
     switchLayoutMode();
@@ -433,9 +480,7 @@ void UI::prepare(uint32_t frameIndex, VkDescriptorSet viewportTexture) {
   fps_panel_->sampleFrame();
   shader_editor_->update();
   preview_->beginFrame(frameIndex);
-  inspector_panel_->frame(frameIndex);
-  viewport_panel_->prepare(frameIndex, viewportTexture, *preview_,
-                           viewport_input_blocked_);
+  viewport_panel_->prepare(viewportTexture, *preview_, viewport_input_blocked_);
   viewport_ = {};
   viewport_focused_ = false;
   viewport_hovered_ = false;
@@ -582,11 +627,11 @@ void UI::setupDockingLayout() {
   const float height = std::max(1.0f, size.y);
   const float fontSize = ImGui::GetFontSize();
   const float leftWidth =
-      std::min(width * 0.24f,
-               std::clamp(width * 0.19f, fontSize * 15.0f, fontSize * 22.0f));
+      std::min(width * 0.25f,
+               std::clamp(width * 0.18f, fontSize * 13.0f, fontSize * 21.0f));
   const float rightWidth =
-      std::min(width * 0.27f,
-               std::clamp(width * 0.22f, fontSize * 18.0f, fontSize * 26.0f));
+      std::min(width * 0.29f,
+               std::clamp(width * 0.23f, fontSize * 17.0f, fontSize * 27.0f));
 
   ImGui::DockBuilderRemoveNode(dockspace_id_);
   ImGui::DockBuilderAddNode(dockspace_id_, ImGuiDockNodeFlags_DockSpace);
@@ -596,11 +641,13 @@ void UI::setupDockingLayout() {
   ImGuiID center = dockspace_id_;
   ImGuiID left = 0;
   ImGuiID right = 0;
-  if (width >= fontSize * 36.0f) {
-    left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, leftWidth / width,
+  if (width >= fontSize * 39.0f) {
+    const bool wide = width >= fontSize * 66.0f;
+    const float sidebarWidth = wide ? leftWidth : width * 0.31f;
+    left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, sidebarWidth / width,
                                        nullptr, &center);
     right = left;
-    if (width >= fontSize * 64.0f) {
+    if (wide) {
       right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right,
                                           rightWidth / (width - leftWidth),
                                           nullptr, &center);
@@ -609,16 +656,12 @@ void UI::setupDockingLayout() {
   left = left != 0 ? left : center;
   right = right != 0 ? right : center;
   ImGuiID diagnostics = right;
-  if (right != center && height >= fontSize * 24.0f) {
+  if (right != center && right != left && height >= fontSize * 28.0f) {
     const float diagnosticsHeight =
-        std::min(height * 0.38f, std::clamp(height * 0.33f, fontSize * 10.0f,
-                                            fontSize * 19.0f));
-    const bool sharedSidebar = right == left;
+        std::min(height * 0.35f, std::clamp(height * 0.29f, fontSize * 10.0f,
+                                            fontSize * 17.0f));
     diagnostics = ImGui::DockBuilderSplitNode(
         right, ImGuiDir_Down, diagnosticsHeight / height, nullptr, &right);
-    if (sharedSidebar) {
-      left = right;
-    }
   }
 
   for (const UiComponent &panel : dock_components_) {
@@ -647,7 +690,7 @@ void UI::setupDockingLayout() {
   }
   if (left != center) {
     ImGui::DockBuilderGetNode(left)->SelectedTabId =
-        ImHashStr("#TAB", 0, ImHashStr(resources_panel_->name().c_str()));
+        ImHashStr("#TAB", 0, ImHashStr(scene_panel_->name().c_str()));
   }
   if (right != center && right != left) {
     ImGui::DockBuilderGetNode(right)->SelectedTabId =
@@ -672,7 +715,7 @@ void UI::renderMainMenu() {
 
   const auto &style = ImGui::GetStyle();
   const float menuWidth =
-      ImGui::CalcTextSize("vulkgraphFileViewPanelsAppearance").x +
+      ImGui::CalcTextSize("vulkgraphFileEditViewPanelsAppearance").x +
       10.0f * style.ItemSpacing.x + 2.0f * style.WindowPadding.x;
   if (ImGui::GetContentRegionAvail().x >= menuWidth) {
     ImGui::TextColored(style.Colors[ImGuiCol_TextLink], "vulkgraph");
@@ -684,6 +727,23 @@ void UI::renderMainMenu() {
       window_.requestClose();
     }
 
+    ImGui::EndMenu();
+  }
+
+  if (ImGui::BeginMenu("Edit")) {
+    const auto &io = ImGui::GetIO();
+    const bool available = !scene_editor_.editing() && !io.WantTextInput;
+    if (ImGui::MenuItem("Undo Transform",
+                        io.ConfigMacOSXBehaviors ? "Cmd+Z" : "Ctrl+Z", false,
+                        available && scene_editor_.canUndo())) {
+      scene_editor_.undo();
+    }
+    if (ImGui::MenuItem("Redo Transform",
+                        io.ConfigMacOSXBehaviors ? "Cmd+Shift+Z"
+                                                 : "Ctrl+Shift+Z",
+                        false, available && scene_editor_.canRedo())) {
+      scene_editor_.redo();
+    }
     ImGui::EndMenu();
   }
 
@@ -772,42 +832,58 @@ void UI::renderStatusBar() {
         std::snprintf(cpu.data(), cpu.size(), "CPU %.2f ms###cpu",
                       profile.cpuSamples.front().milliseconds);
       }
-      if (profile.gpuSamples.empty()) {
+      if (!profile.gpuBatchMilliseconds) {
         const char *state = profile.empty() || profile.gpuTimestampsEnabled
                                 ? "GPU pending"
                                 : "GPU timing off";
         std::snprintf(gpu.data(), gpu.size(), "%s###gpu", state);
       } else {
         std::snprintf(gpu.data(), gpu.size(), "GPU %.2f ms###gpu",
-                      profile.gpuSamples.front().milliseconds);
+                      *profile.gpuBatchMilliseconds);
       }
+      const auto warningCount = Logger::getUiSink()->count(spdlog::level::warn);
       std::snprintf(warnings.data(), warnings.size(), "Warnings %zu###warnings",
-                    Logger::getUiSink()->count(spdlog::level::warn));
+                    warningCount);
       const auto &style = ImGui::GetStyle();
       const char *labels[] = {cpu.data(), gpu.data(), warnings.data()};
       const char *hints[] = {
           "Average CPU time preparing and recording a frame (1 s refresh)",
-          "Average GPU time for the render graph (1 s refresh)",
+          "Average measured GPU batch time per frame (1 s refresh)",
           "Warnings and errors in the log"};
       UiComponent &performance = *fps_panel_;
       UiComponent &logging = *logging_panel_;
       const std::reference_wrapper<UiComponent> panels[] = {
           performance, performance, logging};
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{});
       for (size_t index = 0; index < std::size(labels); ++index) {
         const float width =
             ImGui::CalcTextSize(labels[index], nullptr, true).x +
             2.0f * style.FramePadding.x;
-        if (ImGui::GetContentRegionAvail().x < width) {
+        const float remaining = ImGui::GetContentRegionAvail().x;
+        if (remaining < width) {
           break;
+        }
+        if (&panels[index].get() == &logging) {
+          ImGui::SetCursorPosX(ImGui::GetCursorPosX() + remaining - width);
+          if (warningCount != 0) {
+            ImGui::PushStyleColor(ImGuiCol_Text,
+                                  theme_.color(ThemeColor::Warning, theme_color_space_));
+          }
         }
         if (ImGui::Button(labels[index])) {
           auto &panel = panels[index].get();
           panel.openRef() = true;
           ImGui::SetWindowFocus(panel.name().c_str());
         }
+        if (&panels[index].get() == &logging && warningCount != 0) {
+          ImGui::PopStyleColor();
+        }
         ImGui::SetItemTooltip("%s", hints[index]);
-        ImGui::SameLine();
+        if (index + 1 < std::size(labels)) {
+          ImGui::SameLine();
+        }
       }
+      ImGui::PopStyleColor();
       ImGui::EndMenuBar();
     }
   }
@@ -817,6 +893,7 @@ void UI::renderStatusBar() {
 void UI::select(Selection selection) { selection_ = std::move(selection); }
 
 void UI::renderWorkspacePanels() {
+  const auto previous = selection_;
   for (auto component : dock_components_) {
     auto &panel = component.get();
     if (panel.open()) {
@@ -837,6 +914,12 @@ void UI::renderWorkspacePanels() {
         inspector_panel_->viewportAspect(viewportAspect());
       }
     }
+  }
+
+  if (selection_.type != SelectionType::None &&
+      (selection_.type != previous.type || selection_.name != previous.name ||
+       selection_.instance != previous.instance)) {
+    inspector_panel_->openRef() = true;
   }
 
   if (viewport_focus_requested_ && viewport_panel_->open()) {

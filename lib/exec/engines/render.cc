@@ -1,255 +1,231 @@
 #include "vulkgraph/exec/engines/render.hh"
 #include "vulkgraph/exec/passes/present.hh"
-#include "vulkgraph/exec/passes/ui.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/ui/ui.hh"
+#include "vulkgraph/util/time/timer.hh"
+#include <functional>
+#include <string_view>
 
 namespace vulkgraph::exec {
+namespace {
 
-RenderEngine::RenderEngine(core::Window &window) noexcept : window_(window) {}
-
-RenderEngine::~RenderEngine() {
-  if (device_) {
-    device_->waitIdle();
+template <typename T>
+auto component(const std::unique_ptr<T> &object, std::string_view name) -> T & {
+  if (!object) {
+    VULKGRAPH_EXEC_ERROR("RenderEngine::{} requires update", name);
   }
+  return *object;
 }
 
-void RenderEngine::create() {
-  if (created_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine is already created");
-  }
-  auto &renderGraph = graph();
-  const auto presentPass = presentation();
-  if (!presentPass) {
-    VULKGRAPH_EXEC_ERROR(
-        "Connect a pass to the swapchain before creating the render engine");
-  }
-  if (ui_ && !presentPass->get().capability<UiPass>()) {
-    VULKGRAPH_EXEC_ERROR("The attached UI requires a UI presentation pass");
-  }
+} // namespace
 
-  renderGraph.create();
-  if (ui_) {
-    try {
-      ui_->get().bindGraph(renderGraph, presentPass->get());
-    } catch (...) {
-      renderGraph.destroy();
-      throw;
-    }
-  }
-  presenter_ = presentPass->get().capability<PresentCapability>();
-  created_ = true;
-}
+RenderEngine::RenderEngine(
+    std::optional<std::reference_wrapper<core::Window>> window) noexcept
+    : window_(window) {}
 
-void RenderEngine::attach(ui::UI &ui) {
-  if (created_ || ui_ || presentation()) {
-    VULKGRAPH_EXEC_ERROR("Attach UI before configuring swapchain presentation");
-  }
-  ui_ = ui;
-}
+RenderEngine::~RenderEngine() { waitIdle(); }
 
 void RenderEngine::update(const RenderEngineDesc &desc) {
-  if (instance_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine has already been initialized");
+  if (instance_ || !desc.isValid() || (window_ && !desc.swapchain.isValid())) {
+    VULKGRAPH_EXEC_ERROR(
+        "RenderEngine requires an initial, valid configuration");
   }
 
-  if (!desc.isValid()) {
-    VULKGRAPH_EXEC_ERROR("invalid render engine config");
-  }
-
+  auto instanceDesc = desc.instance;
+  instanceDesc.presentation = window_.has_value();
   instance_ = std::make_unique<core::Instance>();
-  instance_->update(desc.instance);
+  instance_->update(instanceDesc);
 
-  surface_ = std::make_unique<core::Surface>(*instance_, window_);
-
-  device_ = std::make_unique<core::Device>(*instance_, *surface_);
+  if (window_) {
+    surface_ = std::make_unique<core::Surface>(*instance_, window_->get());
+  }
+  device_ = surface_ ? std::make_unique<core::Device>(*instance_, *surface_)
+                     : std::make_unique<core::Device>(*instance_);
   device_->update(desc.device);
 
-  if (!device_->enablePresent()) {
-    VULKGRAPH_EXEC_ERROR("render engine requires present queue to be {}",
-                         device_->ignorePresent() ? "supported and enabled"
-                                                  : "enabled");
+  if (window_) {
+    if (!device_->enablePresent()) {
+      VULKGRAPH_EXEC_ERROR("Windowed rendering requires a presentation queue");
+    }
+
+    auto &window = window_->get();
+    auto swapchainDesc = desc.swapchain;
+    if (swapchainDesc.extent.width == 0 || swapchainDesc.extent.height == 0) {
+      swapchainDesc.extent = {window.width(), window.height()};
+    }
+    swapchain_ = std::make_unique<core::Swapchain>(*surface_, *device_);
+    swapchain_->update(swapchainDesc);
+    (void)window.consumeFramebufferResized();
   }
 
   pipeline_cache_ = std::make_unique<pipe::PipelineCache>(*device_);
   pipeline_cache_->create();
 
-  swapchain_ = std::make_unique<core::Swapchain>(*surface_, *device_);
-  auto swapchainDesc = desc.swapchain;
-
-  if (swapchainDesc.extent.width == 0 || swapchainDesc.extent.height == 0) {
-    swapchainDesc.extent = {window_.width(), window_.height()};
-  }
-
-  swapchain_->update(swapchainDesc);
-
-  (void)window_.consumeFramebufferResized();
-
   command_pool_ = std::make_unique<core::CommandPool>(*device_);
   command_pool_->update(desc.commandPool);
+  resources_ = std::make_unique<scene::ResourceTree>(*device_, *command_pool_);
+  scene_ = std::make_unique<scene::Scene>(*resources_);
+  descriptor_pool_ = std::make_unique<pipe::DescriptorPool>(*device_);
+  submitted_frames_.resize(window_ ? desc.framesInFlight : 1);
 
-  for (uint32_t slot = 0; slot < desc.framesInFlight; ++slot) {
+  for (uint32_t slot = 0; slot < framesInFlight(); ++slot) {
     auto profiler = std::make_unique<Profiler>(*device_, *command_pool_);
     profiler->update(desc.profiler);
     profilers_.push_back(std::move(profiler));
   }
+  graph_ = std::make_unique<Graph>();
+}
 
-  executor_ =
-      std::make_unique<Executor>(*device_, *command_pool_, desc.framesInFlight);
-  executor_->setProfiler(profiler());
+void RenderEngine::create(VkExtent2D extent) {
+  if (!graph_ || !commands_.empty()) {
+    VULKGRAPH_EXEC_ERROR("Create the render engine once after update");
+  }
 
-  resources_ = std::make_unique<scene::ResourceTree>(*device_, *command_pool_,
-                                                     desc.framesInFlight);
-  scene_.emplace(*resources_);
+  if (swapchain_) {
+    extent = swapchain_->extent2D();
+  }
 
-  graph_ = std::make_unique<Graph>(*executor_, *device_, *command_pool_);
+  if (extent.width == 0 || extent.height == 0) {
+    VULKGRAPH_EXEC_ERROR("RenderEngine requires a nonzero framebuffer extent");
+  }
 
-  submitted_timings_.resize(desc.framesInFlight);
+  auto commands = command_pool_->allocate(framesInFlight());
+  graph_->create(command_pool_->queueFlags());
+  try {
+    graph_->resize(extent);
+    std::vector<std::reference_wrapper<pipe::DescriptorSets>> requests;
+    for (Pass &pass : graph_->executionOrder()) {
+      if (const auto sets = pass.resource<pipe::DescriptorSets>()) {
+        requests.push_back(*sets);
+      }
+    }
+    std::vector<VkCommandBuffer> handles;
+    handles.reserve(commands.size());
+    for (const auto &buffer : commands) {
+      handles.push_back(buffer.buffer());
+    }
+    descriptor_pool_->allocate(requests, handles);
+  } catch (...) {
+    graph_->destroy();
+    throw;
+  }
+  commands_ = std::move(commands);
 }
 
 void RenderEngine::present(const Pass &source) {
-  auto &renderGraph = graph();
-  auto presentPass = presentation();
-
-  if (!presentPass && ui_) {
-    auto &pass = renderGraph.addPass<UiPass>("ui", *device_, *swapchain_,
-                                             ui_->get(), *executor_);
-    pass.update();
-    presentPass = pass;
-  } else if (!presentPass) {
-    auto &pass = renderGraph.addPass<PresentPass>(
-        "present", *executor_, *device_, *pipeline_cache_, *swapchain_);
-    pass.update({});
-    presentPass = pass;
+  if (!swapchain_ || !graph_ || !commands_.empty()) {
+    VULKGRAPH_EXEC_ERROR("Select the presentation source after windowed update "
+                         "and before create");
   }
 
-  renderGraph.sample(presentPass->get(), source, 0, 0);
+  graph_
+      ->addPass<PresentPass>("present", *device_, *pipeline_cache_, *swapchain_,
+                             source)
+      .update({});
 }
 
-auto RenderEngine::presentation()
-    -> std::optional<std::reference_wrapper<Pass>> {
-  std::optional<std::reference_wrapper<Pass>> presentPass;
-  for (const auto entry : graph().passes()) {
-    if (!entry.get().capability<PresentCapability>()) {
-      continue;
-    }
-    if (presentPass) {
-      VULKGRAPH_EXEC_ERROR("The swapchain requires a single presentation pass");
-    }
-    presentPass = entry;
+auto RenderEngine::descriptor(const Pass &pass, uint32_t set) const
+    -> VkDescriptorSet {
+  if (!frame_active_) {
+    VULKGRAPH_EXEC_ERROR("Render descriptors require an active frame");
   }
-
-  return presentPass;
+  const auto sets = pass.resource<const pipe::DescriptorSets>();
+  if (!sets) {
+    VULKGRAPH_EXEC_ERROR("Pass '{}' has no descriptor sets", pass.name());
+  }
+  return sets->get().at(set, commands_[frame_slot_].buffer()).set();
 }
 
 auto RenderEngine::beginFrame(uint64_t frame) -> bool {
-  if (!created_ || record_timer_) {
+  if (commands_.empty() || frame_active_ ||
+      (swapchain_ && swapchain_->acquired())) {
     VULKGRAPH_EXEC_ERROR(
         "Begin a frame on a created render engine with no active frame");
   }
 
-  if (window_.consumeFramebufferResized()) {
-    resize();
-  }
-
-  if (window_.shouldClose()) {
-    return false;
-  }
-
-  const auto result = presenter_->get().acquire();
-  switch (result) {
-  case VK_SUCCESS:
-  case VK_SUBOPTIMAL_KHR:
-    break;
-  case VK_NOT_READY:
-  case VK_TIMEOUT:
-    return false;
-  case VK_ERROR_OUT_OF_DATE_KHR:
-    resize();
-    return false;
-  case VK_ERROR_SURFACE_LOST_KHR:
-    VULKGRAPH_EXEC_ERROR("The render window surface was lost");
-  default:
-    VULKGRAPH_EXEC_ERROR("Swapchain acquire failed: {}",
-                         static_cast<int>(result));
-  }
-
-  acquired_suboptimal_ = result == VK_SUBOPTIMAL_KHR;
-  profiler_slot_ = executor_->frameSlot();
-  completed_profile_ = profiler().collect();
-  executor_->setProfiler(profiler());
-  executor_->beginRecording();
-  frame_number_ = frame ? frame : frame_number_ + 1;
-
-  const auto [submittedFrame, recordMs] = submitted_timings_[profiler_slot_];
-  completed_frame_ = submittedFrame;
-
-  if (submittedFrame) {
-    completed_profile_.cpuSamples.push_back(
-        {.name = "Record", .milliseconds = recordMs});
-    if (profiler().logReport()) {
-      for (const auto &sample : completed_profile_.gpuSamples) {
-        VULKGRAPH_EXEC_TRACE("GPU {}: {:.6f} ms", sample.name,
-                             sample.milliseconds);
-      }
+  if (swapchain_) {
+    auto &window = window_->get();
+    if (window.consumeFramebufferResized() ||
+        presentation_result_ == VK_ERROR_OUT_OF_DATE_KHR ||
+        presentation_result_ == VK_SUBOPTIMAL_KHR) {
+      resize(presentation_result_ == VK_ERROR_OUT_OF_DATE_KHR);
+      presentation_result_ = VK_SUCCESS;
     }
+    if (window.shouldClose()) {
+      return false;
+    }
+    const auto result = swapchain_->acquire(commands_[frame_slot_]);
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+      presentation_result_ = result;
+      return false;
+    }
+    if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+      return false;
+    }
+    completed_profile_ = profilers_[frame_slot_]->collect();
+    completed_frame_ = submitted_frames_[frame_slot_];
   }
 
-  record_timer_.emplace();
+  frame_number_ = frame ? frame : frame_number_ + 1;
+  frame_active_ = true;
   return true;
 }
 
 void RenderEngine::endFrame() {
-  if (!record_timer_) {
+  if (!frame_active_) {
     VULKGRAPH_EXEC_ERROR("Begin a render engine frame before ending it");
   }
 
-  profiler().beginScope(executor_->commandBuffer(), "render_graph");
-  graph_->record();
-  profiler().endScope(executor_->commandBuffer());
+  auto &buffer = commands_[frame_slot_];
+  buffer.reset();
+  buffer.begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
+  const auto commands = buffer.buffer();
+  auto &profile = *profilers_[frame_slot_];
+  profile.beginCapture(commands);
+  profile.beginScope(commands, std::nullopt);
 
-  record_timer_->sample();
-  const double milliseconds = record_timer_->elapsedMilliseconds();
+  for (const Pass &pass : std::as_const(*graph_).executionOrder()) {
+    profile.beginScope(commands, std::string_view{pass.name()});
+    graph_->record(commands, pass);
+    profile.endScope(commands);
+  }
 
-  const auto result = presenter_->get().present();
-  submitted_timings_[profiler_slot_] = {frame_number_, milliseconds};
-  record_timer_.reset();
+  profile.endScope(commands);
+  profile.endCapture();
+  buffer.end();
+  frame_active_ = false;
 
-  switch (result) {
-  case VK_SUCCESS:
-    if (acquired_suboptimal_) {
-      resize();
-    }
-    return;
-  case VK_NOT_READY:
-  case VK_TIMEOUT:
-    return;
-  case VK_ERROR_OUT_OF_DATE_KHR:
-  case VK_SUBOPTIMAL_KHR:
-    resize();
-    return;
-  case VK_ERROR_SURFACE_LOST_KHR:
-    VULKGRAPH_EXEC_ERROR("The render window surface was lost");
-  default:
-    VULKGRAPH_EXEC_ERROR("Swapchain presentation failed: {}",
-                         static_cast<int>(result));
+  if (swapchain_) {
+    presentation_result_ = swapchain_->present(buffer);
+    submitted_frames_[frame_slot_] = frame_number_;
+    frame_slot_ = (frame_slot_ + 1) % framesInFlight();
+  } else {
+    buffer.submitAndWait();
+    completed_profile_ = profile.collect();
+    completed_frame_ = frame_number_;
   }
 }
 
-void RenderEngine::resize() {
-  window_.waitUntilDrawable();
-
-  (void)window_.consumeFramebufferResized();
-
-  if (window_.shouldClose()) {
+void RenderEngine::resize(bool force) {
+  auto &window = window_->get();
+  window.waitUntilDrawable();
+  (void)window.consumeFramebufferResized();
+  if (window.shouldClose()) {
     return;
   }
 
-  device_->waitIdle();
+  const auto previous = swapchain_->extent2D();
+  const auto format = swapchain_->format();
+  swapchain_->resize({window.width(), window.height()}, force);
+  const auto extent = swapchain_->extent2D();
 
-  swapchain_->recreate({window_.width(), window_.height()});
-
-  graph_->resize(swapchain_->extent2D());
+  if (previous.width != extent.width || previous.height != extent.height ||
+      format != swapchain_->format()) {
+    util::Timer timer;
+    graph_->resize(extent);
+    timer.sample();
+    VULKGRAPH_EXEC_DEBUG("Graph resize to {}x{} took {:.2f} ms", extent.width,
+                         extent.height, timer.elapsedMilliseconds());
+  }
 }
 
 void RenderEngine::waitIdle() const {
@@ -258,152 +234,50 @@ void RenderEngine::waitIdle() const {
   }
 }
 
-auto RenderEngine::instance() -> core::Instance & {
-  if (!instance_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::instance() requested before update");
-  }
-  return *instance_;
-}
-
-auto RenderEngine::surface() -> core::Surface & {
-  if (!surface_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::surface() requested before update");
-  }
-  return *surface_;
-}
-
-auto RenderEngine::device() -> core::Device & {
-  if (!device_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::device() requested before update");
-  }
-  return *device_;
-}
-
-auto RenderEngine::pipelineCache() -> pipe::PipelineCache & {
-  if (!pipeline_cache_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderEngine::pipelineCache() requested before update");
-  }
-  return *pipeline_cache_;
-}
-
-auto RenderEngine::swapchain() -> core::Swapchain & {
-  if (!swapchain_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::swapchain() requested before update");
-  }
-  return *swapchain_;
-}
-
-auto RenderEngine::commandPool() -> core::CommandPool & {
-  if (!command_pool_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::commandPool() requested before update");
-  }
-  return *command_pool_;
-}
-
-auto RenderEngine::scene() -> scene::Scene & {
-  if (!scene_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::scene() requested before update");
-  }
-  return *scene_;
-}
-
-auto RenderEngine::resources() -> scene::ResourceTree & {
-  if (!resources_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::resources() requested before update");
-  }
-  return *resources_;
-}
-
-auto RenderEngine::executor() -> Executor & {
-  if (!executor_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::executor() requested before update");
-  }
-  return *executor_;
-}
-
-auto RenderEngine::profiler() -> Profiler & {
-  if (profilers_.empty()) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::profiler() requested before update");
-  }
-  return *profilers_[profiler_slot_];
-}
-
-auto RenderEngine::graph() -> Graph & {
-  if (!graph_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::graph() requested before update");
-  }
-  return *graph_;
-}
-
 auto RenderEngine::instance() const -> const core::Instance & {
-  if (!instance_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::instance() requested before update");
-  }
-  return *instance_;
-}
-
-auto RenderEngine::surface() const -> const core::Surface & {
-  if (!surface_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::surface() requested before update");
-  }
-  return *surface_;
+  return component(instance_, "instance");
 }
 
 auto RenderEngine::device() const -> const core::Device & {
-  if (!device_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::device() requested before update");
-  }
-  return *device_;
+  return component(device_, "device");
 }
 
 auto RenderEngine::swapchain() const -> const core::Swapchain & {
-  if (!swapchain_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::swapchain() requested before update");
-  }
-  return *swapchain_;
+  return component(swapchain_, "swapchain");
 }
 
 auto RenderEngine::commandPool() const -> const core::CommandPool & {
-  if (!command_pool_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::commandPool() requested before update");
-  }
-  return *command_pool_;
+  return component(command_pool_, "commandPool");
+}
+
+auto RenderEngine::scene() -> scene::Scene & {
+  return component(scene_, "scene");
 }
 
 auto RenderEngine::scene() const -> const scene::Scene & {
-  if (!scene_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::scene() requested before update");
-  }
-  return *scene_;
+  return component(scene_, "scene");
+}
+
+auto RenderEngine::resources() -> scene::ResourceTree & {
+  return component(resources_, "resources");
 }
 
 auto RenderEngine::resources() const -> const scene::ResourceTree & {
-  if (!resources_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::resources() requested before update");
-  }
-  return *resources_;
+  return component(resources_, "resources");
 }
 
-auto RenderEngine::executor() const -> const Executor & {
-  if (!executor_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::executor() requested before update");
-  }
-  return *executor_;
+auto RenderEngine::pipelineCache() -> pipe::PipelineCache & {
+  return component(pipeline_cache_, "pipelineCache");
 }
 
-auto RenderEngine::profiler() const -> const Profiler & {
-  if (profilers_.empty()) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::profiler() requested before update");
-  }
-  return *profilers_[profiler_slot_];
-}
+auto RenderEngine::graph() -> Graph & { return component(graph_, "graph"); }
 
 auto RenderEngine::graph() const -> const Graph & {
-  if (!graph_) {
-    VULKGRAPH_EXEC_ERROR("RenderEngine::graph() requested before update");
-  }
-  return *graph_;
+  return component(graph_, "graph");
+}
+
+auto RenderEngine::pipelineCache() const -> const pipe::PipelineCache & {
+  return component(pipeline_cache_, "pipelineCache");
 }
 
 } // namespace vulkgraph::exec

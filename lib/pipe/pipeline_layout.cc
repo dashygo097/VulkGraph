@@ -100,9 +100,25 @@ void PipelineLayout::destroy() noexcept {
 }
 
 auto PipelineLayout::supports(const util::SpvReflection &shader) const -> bool {
+  return !incompatibility(shader);
+}
+
+auto PipelineLayout::incompatibility(const util::SpvReflection &shader) const
+    -> std::optional<std::string> {
   for (const auto &[set, reflected] : shader.descriptorSets()) {
-    if (set >= set_layouts_.size() || !set_layouts_[set].supports(reflected)) {
-      return false;
+    if (set >= set_layouts_.size()) {
+      return fmt::format("descriptor set {} is not in the current layout", set);
+    }
+    const auto &layout = set_layouts_[set];
+    if (!layout.supports(reflected)) {
+      for (const auto &binding : reflected) {
+        if (!layout.supports({binding})) {
+          return fmt::format(
+              "set {}, binding {} requires type {}, count {}, stages 0x{:x}",
+              set, binding.binding, static_cast<int>(binding.descriptorType),
+              binding.descriptorCount, binding.stageFlags);
+        }
+      }
     }
   }
   for (const auto &range : shader.pushConstants()) {
@@ -116,10 +132,13 @@ auto PipelineLayout::supports(const util::SpvReflection &shader) const -> bool {
                               (entry.stageFlags & range.stageFlags) ==
                                   range.stageFlags;
                      })) {
-      return false;
+      return fmt::format(
+          "push constants at offset {} with size {} and stages 0x{:x} "
+          "are not covered by the current layout",
+          range.offset, range.size, range.stageFlags);
     }
   }
-  return true;
+  return std::nullopt;
 }
 
 } // namespace vulkgraph::pipe

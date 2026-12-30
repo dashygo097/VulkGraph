@@ -21,7 +21,7 @@ struct ComputeAppDesc {
 
 class ComputeApplication {
 public:
-  explicit ComputeApplication() = default;
+  explicit ComputeApplication();
   virtual ~ComputeApplication() = default;
 
   ComputeApplication(const ComputeApplication &) = delete;
@@ -34,11 +34,13 @@ protected:
   ComputeAppDesc ctx{};
 
   [[nodiscard]] auto fs() -> util::FileSystem &;
-  [[nodiscard]] auto fs() const -> const util::FileSystem &;
   [[nodiscard]] auto engine() -> ComputeEngine &;
-  [[nodiscard]] auto engine() const -> const ComputeEngine &;
   [[nodiscard]] auto timer() -> util::Timer &;
+
+  [[nodiscard]] auto fs() const -> const util::FileSystem &;
+  [[nodiscard]] auto engine() const -> const ComputeEngine &;
   [[nodiscard]] auto timer() const -> const util::Timer &;
+
   [[nodiscard]] auto resolve(std::string_view path) const
       -> std::filesystem::path {
     return fs().resolve(path);
@@ -53,7 +55,7 @@ private:
   // components
   std::unique_ptr<util::FileSystem> fs_{};
   std::unique_ptr<util::Timer> timer_{};
-  ComputeEngine engine_{};
+  std::unique_ptr<ComputeEngine> engine_{};
 
   // helpers
   void initialize();

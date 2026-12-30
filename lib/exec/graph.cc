@@ -1,18 +1,10 @@
 #include "vulkgraph/exec/graph.hh"
-#include "vulkgraph/exec/capabilities/descriptor.hh"
-#include "vulkgraph/exec/capabilities/render_target.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
 #include <algorithm>
 #include <queue>
 #include <unordered_map>
 
 namespace vulkgraph::exec {
-
-Graph::Graph(Executor &executor, const core::Device &device,
-             const core::CommandPool &commandPool)
-    : executor_(executor), device_(device), command_pool_(commandPool) {}
 
 Graph::~Graph() { destroy(); }
 
@@ -21,59 +13,6 @@ void Graph::ensureBuilding() const {
     VULKGRAPH_EXEC_ERROR(
         "Graph configuration is frozen; destroy it before changing it");
   }
-}
-
-auto Graph::sample(Pass &consumer, const Pass &source, uint32_t set,
-                   uint32_t binding, VkImageAspectFlagBits aspect) -> Graph & {
-  ensureBuilding();
-  if (&consumer == &source || !source.capability<RenderTargetCapability>() ||
-      (aspect != VK_IMAGE_ASPECT_COLOR_BIT &&
-       aspect != VK_IMAGE_ASPECT_DEPTH_BIT)) {
-    VULKGRAPH_EXEC_ERROR(
-        "Pass '{}' requires another color or depth target for sampling",
-        consumer.name());
-  }
-  size_t consumerIndex = passes_.size();
-  size_t sourceIndex = passes_.size();
-  for (size_t index = 0; index < passes_.size(); ++index) {
-    if (passes_[index].get() == &consumer) {
-      consumerIndex = index;
-    }
-    if (passes_[index].get() == &source) {
-      sourceIndex = index;
-    }
-  }
-  if (consumerIndex == passes_.size() || sourceIndex == passes_.size()) {
-    VULKGRAPH_EXEC_ERROR(
-        "Both passes must belong to the graph before connecting them");
-  }
-
-  const auto descriptors = consumer.capability<DescriptorCapability>();
-  if (!descriptors || set >= descriptors->get().descriptorSets(0).size()) {
-    VULKGRAPH_EXEC_ERROR("Pass '{}' does not declare descriptor set {}",
-                         consumer.name(), set);
-  }
-
-  const auto &descriptorsForSet = descriptors->get().descriptorSets().at(set);
-  if (!descriptorsForSet.has(binding) ||
-      descriptorsForSet.type(binding) !=
-          VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) {
-    VULKGRAPH_EXEC_ERROR(
-        "Pass '{}' has no sampled attachment at set {}, binding {}",
-        consumer.name(), set, binding);
-  }
-
-  const auto location = std::tuple{consumerIndex, set, binding};
-
-  if (sampled_targets_.count(location)) {
-    VULKGRAPH_EXEC_ERROR("Pass '{}' already samples at set {}, binding {}",
-                         consumer.name(), set, binding);
-  }
-
-  consumer.dependsOn(source);
-  sampled_targets_.emplace(location, std::pair{sourceIndex, aspect});
-
-  return *this;
 }
 
 auto Graph::readback(const res::Buffer &buffer) -> Graph & {
@@ -90,7 +29,7 @@ auto Graph::readback(const res::BufferSlice &slice) -> Graph & {
   return *this;
 }
 
-void Graph::compile() {
+void Graph::compile(VkQueueFlags queueFlags) {
   const size_t passCount = passes_.size();
   std::unordered_map<std::string, size_t> indices{};
   indices.reserve(passCount);
@@ -105,16 +44,16 @@ void Graph::compile() {
     }
   }
 
-  const auto queueFlags =
-      device_.queueFamilies().at(command_pool_.queueFamily()).queueFlags;
+  std::vector<std::vector<std::pair<res::BufferSlice, VkMemoryBarrier2>>>
+      bufferAccesses;
+  bufferAccesses.reserve(passCount);
   for (const auto &pass : passes_) {
-    const auto flags = pass->requiredQueueFlags();
-    if ((queueFlags & flags) != flags) {
-      VULKGRAPH_EXEC_ERROR(
-          "Pass '{}' requires queue flags {:#x}, queue provides {:#x}",
-          pass->name(), flags, queueFlags);
+    if (pass->requiredQueueFlags() & ~queueFlags) {
+      VULKGRAPH_EXEC_ERROR("The command queue cannot execute pass '{}'",
+                           pass->name());
     }
-    for (const auto &[slice, scope] : pass->buffers()) {
+    const auto &accesses = bufferAccesses.emplace_back(pass->buffers());
+    for (const auto &[slice, scope] : accesses) {
       if (!slice.valid()) {
         VULKGRAPH_EXEC_ERROR("Pass '{}' refers to an invalid buffer range",
                              pass->name());
@@ -193,13 +132,14 @@ void Graph::compile() {
       return;
     }
     barrier.srcStageMask |= source.srcStageMask | source.dstStageMask;
-    barrier.srcAccessMask |= source.srcAccessMask | source.dstAccessMask;
+    barrier.srcAccessMask |= source.srcAccessMask;
     barrier.dstStageMask |= destination.srcStageMask | destination.dstStageMask;
     barrier.dstAccessMask |=
         destination.srcAccessMask | destination.dstAccessMask;
   };
 
-  std::vector<VkMemoryBarrier2> barriers(passCount + 1);
+  decltype(buffer_barriers_) bufferBarriers(passCount);
+  decltype(image_barriers_) imageBarriers(passCount);
   for (size_t from = 0; from < passCount; ++from) {
     const auto &source = *passes_[from];
     if (explicitOrder[from][from]) {
@@ -211,8 +151,8 @@ void Graph::compile() {
       const bool unordered =
           from != to && !explicitOrder[from][to] && !explicitOrder[to][from];
       bool reads = false;
-      for (const auto &[input, access] : destination.buffers()) {
-        for (const auto &[output, previous] : source.buffers()) {
+      for (const auto &[input, access] : bufferAccesses[to]) {
+        for (const auto &[output, previous] : bufferAccesses[from]) {
           if (!overlaps(input, output)) {
             continue;
           }
@@ -228,7 +168,6 @@ void Graph::compile() {
                 input.offset(), input.offset() + input.size());
           }
           reads |= access.dstStageMask && previous.srcStageMask;
-          mergeAccess(barriers[to], previous, access);
         }
       }
       for (const auto &[input, access] : destination.textures()) {
@@ -245,7 +184,6 @@ void Graph::compile() {
                 reinterpret_cast<const void *>(output.get().image()));
           }
           reads |= access.dstStageMask && previous.srcStageMask;
-          mergeAccess(barriers[to], previous, access);
         }
       }
       if (unordered && reads) {
@@ -285,40 +223,87 @@ void Graph::compile() {
     VULKGRAPH_EXEC_ERROR("Graph contains a dependency cycle");
   }
 
+  for (const auto to : ordered) {
+    for (const auto &[slice, access] : bufferAccesses[to]) {
+      VkMemoryBarrier2 scope{};
+      for (const auto &previous : bufferAccesses) {
+        for (const auto &[source, use] : previous) {
+          if (overlaps(slice, source)) {
+            mergeAccess(scope, use, access);
+          }
+        }
+      }
+      if (scope.srcStageMask) {
+        bufferBarriers[to].emplace_back(slice, scope);
+      }
+    }
+
+    for (const auto &[texture, access] : passes_[to]->textures()) {
+      VkMemoryBarrier2 scope{};
+      const auto image = texture.get().image();
+      for (const auto &pass : passes_) {
+        for (const auto &[source, use] : pass->textures()) {
+          if (source.get().image() == image) {
+            mergeAccess(scope, use, access);
+          }
+        }
+      }
+      if (scope.srcStageMask) {
+        auto &barriers = imageBarriers[to];
+        const auto existing =
+            std::find_if(barriers.begin(), barriers.end(),
+                         [image](const auto &entry) -> bool {
+                           return entry.first.get().image() == image;
+                         });
+        if (existing == barriers.end()) {
+          barriers.emplace_back(texture, scope);
+        } else {
+          auto &merged = existing->second;
+          merged.srcStageMask |= scope.srcStageMask;
+          merged.srcAccessMask |= scope.srcAccessMask;
+          merged.dstStageMask |= scope.dstStageMask;
+          merged.dstAccessMask |= scope.dstAccessMask;
+        }
+      }
+    }
+  }
+
+  decltype(readback_barriers_) readbackBarriers(passCount);
   for (const auto &slice : readbacks_) {
     if (!slice.valid() || !slice.hostVisible()) {
       VULKGRAPH_EXEC_ERROR(
           "Graph readback requires a valid host-visible buffer range");
     }
-    VkMemoryBarrier2 readback{};
-    for (const auto &pass : passes_) {
-      for (const auto &[output, access] : pass->buffers()) {
-        if (overlaps(slice, output)) {
-          mergeAccess(readback, access,
-                      {.dstStageMask = VK_PIPELINE_STAGE_HOST_BIT,
-                       .dstAccessMask = VK_ACCESS_HOST_READ_BIT});
+    const VkMemoryBarrier2 host{.dstStageMask = VK_PIPELINE_STAGE_HOST_BIT,
+                                .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    VkMemoryBarrier2 scope{};
+    size_t lastWriter = passCount;
+    for (const auto index : ordered) {
+      for (const auto &[output, access] : bufferAccesses[index]) {
+        if (access.srcStageMask != 0 && overlaps(slice, output)) {
+          mergeAccess(scope, access, host);
+          lastWriter = index;
         }
       }
     }
-    if (readback.srcStageMask == 0) {
+    if (lastWriter == passCount) {
       VULKGRAPH_EXEC_ERROR("Graph readback needs a matching buffer write");
     }
-    auto &barrier = barriers.back();
-    barrier.srcStageMask |= readback.srcStageMask;
-    barrier.srcAccessMask |= readback.srcAccessMask;
-    barrier.dstStageMask |= readback.dstStageMask;
-    barrier.dstAccessMask |= readback.dstAccessMask;
+    readbackBarriers[lastWriter].emplace_back(slice, scope);
   }
 
-  barriers_ = std::move(barriers);
-  VULKGRAPH_EXEC_INFO("Graph compiled: passes={}", passCount);
+  buffer_barriers_ = std::move(bufferBarriers);
+  image_barriers_ = std::move(imageBarriers);
+  readback_barriers_ = std::move(readbackBarriers);
+  indices_ = std::move(indices);
   ordered_passes_ = std::move(ordered);
   dependent_passes_ = std::move(dependencies);
+  VULKGRAPH_EXEC_INFO("Graph compiled: passes={}", passCount);
 }
 
-void Graph::create() {
+void Graph::create(VkQueueFlags queueFlags) {
   ensureBuilding();
-  compile();
+  compile(queueFlags);
   state_ = State::Creating;
 
   size_t created = 0;
@@ -326,7 +311,6 @@ void Graph::create() {
     for (const size_t index : ordered_passes_) {
       passes_[index]->create();
       ++created;
-      bindAttachments(index);
     }
   } catch (...) {
     while (created > 0) {
@@ -339,45 +323,6 @@ void Graph::create() {
   state_ = State::Created;
 }
 
-void Graph::bindAttachments(size_t consumerIndex) {
-  for (auto input = sampled_targets_.lower_bound({consumerIndex, 0, 0});
-       input != sampled_targets_.end() &&
-       std::get<0>(input->first) == consumerIndex;
-       ++input) {
-    const auto &[consumer, set, binding] = input->first;
-    auto &pass = *passes_[consumer];
-    const auto &[producer, aspect] = input->second;
-    const auto &source = *passes_[producer];
-    const auto target = source.capability<RenderTargetCapability>();
-    const auto descriptors = pass.capability<DescriptorCapability>();
-    if (!target || !descriptors) {
-      VULKGRAPH_EXEC_ERROR("Sampled target '{}' is unavailable for pass '{}'",
-                           source.name(), pass.name());
-    }
-    for (uint32_t frame = 0; frame < executor_.framesInFlight(); ++frame) {
-      const auto &output = target->get().target(frame);
-      const auto &attachment = aspect == VK_IMAGE_ASPECT_COLOR_BIT
-                                   ? output.color()
-                                   : output.depthStencil();
-      if ((attachment.aspects() & aspect) == 0) {
-        VULKGRAPH_EXEC_ERROR("Pass '{}' lacks the sampled image aspect",
-                             source.name());
-      }
-      if ((attachment.usage() & VK_IMAGE_USAGE_SAMPLED_BIT) == 0) {
-        VULKGRAPH_EXEC_ERROR("Pass '{}' attachment is not sampleable",
-                             source.name());
-      }
-      descriptors->get().bind(set, binding, frame, attachment);
-    }
-  }
-}
-
-void Graph::refresh() {
-  for (const auto index : ordered_passes_) {
-    bindAttachments(index);
-  }
-}
-
 void Graph::resize(VkExtent2D framebuffer) {
   if (framebuffer.width == 0 || framebuffer.height == 0) {
     VULKGRAPH_EXEC_ERROR("Graph resize requires a drawable framebuffer");
@@ -387,62 +332,90 @@ void Graph::resize(VkExtent2D framebuffer) {
     VULKGRAPH_EXEC_ERROR("Graph resize requires a created graph");
   }
 
-  executor_.waitForPendingSubmissions();
-
-  try {
-    for (const auto index : ordered_passes_) {
-      passes_[index]->resize(framebuffer);
-    }
-  } catch (...) {
-    refresh();
-    throw;
+  for (const auto index : ordered_passes_) {
+    passes_[index]->resize(framebuffer);
   }
-  refresh();
 }
 
 void Graph::destroy() noexcept {
   if (state_ == State::Created) {
-    executor_.waitForPendingSubmissions();
     for (auto it = ordered_passes_.rbegin(); it != ordered_passes_.rend();
          ++it) {
       passes_[*it]->destroy();
     }
   }
-
+  indices_.clear();
   ordered_passes_.clear();
   dependent_passes_.clear();
-  barriers_.clear();
+  buffer_barriers_.clear();
+  image_barriers_.clear();
+  readback_barriers_.clear();
   state_ = State::Building;
 }
 
-void Graph::record() {
-  if (state_ != State::Created) {
-    VULKGRAPH_EXEC_ERROR("Graph executed before create");
+void Graph::record(VkCommandBuffer commands, const Pass &pass) {
+  if (state_ != State::Created || commands == VK_NULL_HANDLE) {
+    VULKGRAPH_EXEC_ERROR("Record a pass on a created graph and command buffer");
   }
-
-  const auto commands = executor_.commandBuffer();
-
-  const auto recordBarrier = [this](const VkMemoryBarrier2 &barrier) -> void {
-    if (barrier.srcStageMask != 0) {
-      executor_.barrier(static_cast<VkPipelineStageFlags>(barrier.srcStageMask),
-                        static_cast<VkAccessFlags>(barrier.srcAccessMask),
-                        static_cast<VkPipelineStageFlags>(barrier.dstStageMask),
-                        static_cast<VkAccessFlags>(barrier.dstAccessMask));
-    }
-  };
-  const auto profiler = executor_.profiler();
-  for (const size_t index : ordered_passes_) {
-    recordBarrier(barriers_[index]);
-    auto &pass = *passes_[index];
-    if (profiler) {
-      profiler->get().beginScope(commands, pass.name());
-    }
-    pass.record();
-    if (profiler) {
-      profiler->get().endScope(commands);
-    }
+  const auto entry = indices_.find(pass.name());
+  if (entry == indices_.end() || passes_[entry->second].get() != &pass) {
+    VULKGRAPH_EXEC_ERROR("Pass '{}' is not in the graph", pass.name());
   }
-  recordBarrier(barriers_.back());
+  const auto index = entry->second;
+  VkPipelineStageFlags sourceStages = 0;
+  VkPipelineStageFlags destinationStages = 0;
+  std::vector<VkBufferMemoryBarrier> buffers;
+  buffers.reserve(buffer_barriers_[index].size());
+  for (const auto &[slice, scope] : buffer_barriers_[index]) {
+    sourceStages |= static_cast<VkPipelineStageFlags>(scope.srcStageMask);
+    destinationStages |= static_cast<VkPipelineStageFlags>(scope.dstStageMask);
+    buffers.push_back({VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER, nullptr,
+                       static_cast<VkAccessFlags>(scope.srcAccessMask),
+                       static_cast<VkAccessFlags>(scope.dstAccessMask),
+                       VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                       slice.buffer(), slice.offset(), slice.size()});
+  }
+  std::vector<VkImageMemoryBarrier> images;
+  images.reserve(image_barriers_[index].size());
+  for (const auto &[texture, scope] : image_barriers_[index]) {
+    const auto &image = texture.get().imageResource();
+    const auto layout = texture.get().layout();
+    sourceStages |= static_cast<VkPipelineStageFlags>(scope.srcStageMask);
+    destinationStages |= static_cast<VkPipelineStageFlags>(scope.dstStageMask);
+    images.push_back(
+        {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+         nullptr,
+         static_cast<VkAccessFlags>(scope.srcAccessMask),
+         static_cast<VkAccessFlags>(scope.dstAccessMask),
+         layout,
+         layout,
+         VK_QUEUE_FAMILY_IGNORED,
+         VK_QUEUE_FAMILY_IGNORED,
+         texture.get().image(),
+         {image.aspects(), 0, image.mipLevels(), 0, image.arrayLayers()}});
+  }
+  if (sourceStages != 0) {
+    vkCmdPipelineBarrier(commands, sourceStages, destinationStages, 0, 0,
+                         nullptr, static_cast<uint32_t>(buffers.size()),
+                         buffers.data(), static_cast<uint32_t>(images.size()),
+                         images.data());
+  }
+  passes_[index]->record(commands);
+  for (const auto &[slice, scope] : readback_barriers_[index]) {
+    const VkBufferMemoryBarrier access{
+        VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+        nullptr,
+        static_cast<VkAccessFlags>(scope.srcAccessMask),
+        VK_ACCESS_HOST_READ_BIT,
+        VK_QUEUE_FAMILY_IGNORED,
+        VK_QUEUE_FAMILY_IGNORED,
+        slice.buffer(),
+        slice.offset(),
+        slice.size()};
+    vkCmdPipelineBarrier(
+        commands, static_cast<VkPipelineStageFlags>(scope.srcStageMask),
+        VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1, &access, 0, nullptr);
+  }
 }
 
 auto Graph::passes() -> std::vector<std::reference_wrapper<Pass>> {
@@ -464,6 +437,19 @@ auto Graph::passes() const -> std::vector<std::reference_wrapper<const Pass>> {
     result.emplace_back(*pass);
   }
 
+  return result;
+}
+
+auto Graph::executionOrder() -> std::vector<std::reference_wrapper<Pass>> {
+  if (state_ == State::Building) {
+    VULKGRAPH_EXEC_ERROR(
+        "Create the graph before inspecting its execution order");
+  }
+  std::vector<std::reference_wrapper<Pass>> result;
+  result.reserve(ordered_passes_.size());
+  for (const auto index : ordered_passes_) {
+    result.emplace_back(*passes_[index]);
+  }
   return result;
 }
 

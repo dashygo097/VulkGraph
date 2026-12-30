@@ -1,9 +1,8 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capabilities/descriptor.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
 #include "vulkgraph/exec/capabilities/present.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include <string>
@@ -15,13 +14,12 @@ struct PresentPassDesc {
 };
 
 class PresentPass final : public Pass,
-                          public DescriptorCapability,
+                          public GraphicsPipelineCapability,
                           public PresentCapability {
 public:
-  explicit PresentPass(std::string name, Executor &executor,
-                       const core::Device &device,
+  explicit PresentPass(std::string name, const core::Device &device,
                        pipe::PipelineCache &pipelineCache,
-                       const core::Swapchain &swapchain);
+                       const core::Swapchain &swapchain, const Pass &source);
   ~PresentPass() override;
 
   void update(const PresentPassDesc &desc);
@@ -32,14 +30,15 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void onCreate() override;
-  void onDestroy() noexcept override;
-  void record() override;
-  void resize(VkExtent2D framebuffer) override;
+  void onRecord(VkCommandBuffer commands) override;
+  void resizing(VkExtent2D) override;
+
+  // dependencies
+  const Pass &source_;
 
   // components
-  pipe::GraphicsPipeline pipeline_;
-  PresentPassDesc desc_{};
+  pipe::GraphicsPipelineDesc pipeline_desc_{};
+  VkClearColorValue clear_{{0.0f, 0.0f, 0.0f, 1.0f}};
 };
 
 } // namespace vulkgraph::exec

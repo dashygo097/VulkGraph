@@ -1,11 +1,11 @@
 #include "vulkgraph/ui/components/resources_panel.hh"
-#include "../icons.hh"
 #include "panel_text.hh"
 #include "vulkgraph/res/buffers/uniform_buffer.hh"
 #include "vulkgraph/res/textures/cubemap.hh"
 #include "vulkgraph/res/textures/texture_2d.hh"
 #include "vulkgraph/scene/geometry/mesh.hh"
 #include "vulkgraph/scene/material.hh"
+#include "vulkgraph/ui/icons.hh"
 #include <algorithm>
 
 namespace vulkgraph::ui {
@@ -81,8 +81,7 @@ void ResourcesPanel::renderDirectory(
       type = SelectionType::Material;
       icon = icons::material;
       color = ImGui::GetColorU32(material_color_);
-    } else if (resources_.find<res::UniformBuffer>(path) ||
-               resources_.find<std::vector<res::UniformBuffer>>(path)) {
+    } else if (resources_.find<res::UniformBuffer>(path)) {
       type = SelectionType::UniformBuffer;
       icon = icons::buffer;
       color = ImGui::GetColorU32(buffer_color_);

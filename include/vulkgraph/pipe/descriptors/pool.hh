@@ -1,8 +1,9 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/pipe/descriptors/set.hh"
+#include "vulkgraph/pipe/descriptors/sets.hh"
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace vulkgraph::pipe {
@@ -16,8 +17,7 @@ struct DescriptorPoolDesc {
 
 class DescriptorPool {
 public:
-  explicit DescriptorPool(const core::Device &device,
-                          const std::vector<DescriptorSetLayout> &setLayouts);
+  explicit DescriptorPool(const core::Device &device);
   ~DescriptorPool();
 
   DescriptorPool(const DescriptorPool &) = delete;
@@ -30,10 +30,9 @@ public:
   void destroy();
   void update(const DescriptorPoolDesc &desc);
 
-  [[nodiscard]] auto allocate(uint32_t set, uint32_t count)
-      -> std::vector<DescriptorSet>;
-  [[nodiscard]] auto allocates(uint32_t number)
-      -> std::vector<std::vector<DescriptorSet>>;
+  void
+  allocate(const std::vector<std::reference_wrapper<DescriptorSets>> &groups,
+           const std::vector<VkCommandBuffer> &commands = {});
 
   [[nodiscard]] auto flags() const noexcept -> VkDescriptorPoolCreateFlags {
     return desc_.flags;
@@ -48,7 +47,6 @@ public:
 private:
   // dependencies
   const core::Device &device_;
-  const std::vector<DescriptorSetLayout> &set_layouts_;
 
   // components
   DescriptorPoolDesc desc_{};

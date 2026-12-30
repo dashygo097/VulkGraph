@@ -4,7 +4,6 @@
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
 #include "vulkgraph/exec/capabilities/render_target.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/descriptors/set.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
@@ -38,8 +37,7 @@ class OverlayPass final : public Pass,
                           public GraphicsPipelineCapability,
                           public RenderTargetCapability {
 public:
-  explicit OverlayPass(std::string name, Executor &executor,
-                       const core::Device &device,
+  explicit OverlayPass(std::string name, const core::Device &device,
                        pipe::PipelineCache &pipelineCache,
                        const core::CommandPool &commandPool,
                        const Pass &source);
@@ -56,8 +54,7 @@ public:
   void visible(bool value) noexcept { visible_ = value; }
   [[nodiscard]] auto visible() const noexcept -> bool { return visible_; }
 
-  [[nodiscard]] auto target(uint32_t frameIndex) const
-      -> const pipe::OffscreenTarget & override;
+  [[nodiscard]] auto target() const -> const pipe::OffscreenTarget & override;
 
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
@@ -65,18 +62,17 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void onCreate() override;
-  void onDestroy() noexcept override;
-  void record() override;
+  [[nodiscard]] auto onPrepare(VkCommandBuffer commands) -> bool override;
+  void onRecord(VkCommandBuffer commands) override;
 
   // dependencies
-  Executor &executor_;
   const core::Device &device_;
   const core::CommandPool &command_pool_;
   const Pass &source_;
 
   // components
-  OverlayPassDesc desc_{};
+  pipe::GraphicsPipelineDesc pipeline_desc_{};
+  VkImageAspectFlags aspects_{VK_IMAGE_ASPECT_COLOR_BIT};
   std::optional<std::reference_wrapper<const scene::Mesh>> mesh_{};
   std::unique_ptr<scene::IndexBuffer> line_indices_;
   uint64_t mesh_revision_{0};

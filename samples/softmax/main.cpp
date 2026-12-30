@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 #include <vulkgraph.hh>
+#include <vulkgraph/pipe/descriptors/pool.hh>
 
 using namespace vulkgraph::util;
 using namespace vulkgraph::core;
@@ -50,27 +51,26 @@ auto main(int, char **) -> int {
   ComputePassDesc passDesc{};
   passDesc.shader("softmax", std::move(shader)).dispatchX(1);
 
-  Executor executor{device, commandPool};
-
   PipelineCache pipelineCache{device};
   pipelineCache.create();
 
-  Graph graph{executor, device, commandPool};
-  auto &pass = graph.addPass<ComputePass>("softmax", executor, device, pipelineCache);
+  DescriptorPool descriptorPool{device};
+  Graph graph;
+  auto &pass = graph.addPass<ComputePass>("softmax", device, pipelineCache);
   pass.update(passDesc);
 
   pass.bind(0, 0, inBuffer).bind(0, 1, outBuffer);
-  pass.read(inBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-            VK_ACCESS_SHADER_READ_BIT)
-      .write(outBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-             VK_ACCESS_SHADER_WRITE_BIT);
   graph.readback(outBuffer);
-  graph.create();
+  graph.create(commandPool.queueFlags());
 
   // execution
-  executor.beginRecording();
-  graph.record();
-  executor.submitAndWait();
+  auto commands = commandPool.allocate();
+  descriptorPool.allocate({pass.resource<DescriptorSets>().value()},
+                          {commands.buffer()});
+  commands.begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
+  graph.record(commands.buffer(), pass);
+  commands.end();
+  commands.submitAndWait();
 
   // after execution
   outBuffer.read(out);

@@ -37,11 +37,10 @@ private:
         "teapot_model", engine().scene().node(teapot_).worldTransform());
   }
 
-  void buildGraph() override {
+  auto buildGraph() -> const Pass & override {
     auto desc = RasterPassDesc::offscreen(
         "teapot-local", VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_D32_SFLOAT,
         TexturedSurfaceVBO::vertexInputDesc());
-    desc.target = desc.target.resolve(engine().swapchain().extent2D());
     desc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/teapot/teapot.vert")))
@@ -50,9 +49,9 @@ private:
         .noCull();
 
     auto &graph = engine().graph();
-    auto &raster = graph.addPass<RasterPass>(
-        "raster", engine().device(), engine().pipelineCache(), engine().scene(),
-        engine().executor());
+    auto &raster =
+        graph.addPass<RasterPass>("raster", engine().device(),
+                                  engine().pipelineCache(), engine().scene());
     raster.update(desc);
     auto &resources = engine().resources();
     raster.bind(0, 0, resources.uniform("camera"))
@@ -61,32 +60,30 @@ private:
 
     auto postDesc = FullscreenPassDesc::postProcess("postprocess",
                                                     VK_FORMAT_R8G8B8A8_UNORM);
-    postDesc.target = postDesc.target.resolve(engine().swapchain().extent2D());
     postDesc.pipeline
         .vertexShader(ShaderModuleDesc::vertexGlslFile(
             resolve("shaders/postprocess/postprocess.vert")))
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/postprocess/postprocess.frag")));
 
-    auto &post = graph.addPass<FullscreenPass>(
-        "postprocess", engine().executor(), engine().device(),
-        engine().pipelineCache());
+    auto &post = graph.addPass<FullscreenPass>("postprocess", engine().device(),
+                                               engine().pipelineCache());
 
     post.update(postDesc);
-    graph.sample(post, raster, 1, 0);
-    engine().present(post);
+    post.bind(1, 0, raster.target());
+    post.dependsOn(raster);
+    return post;
   }
 
   void onDraw() override {
-    const uint32_t frameIndex = engine().executor().frameSlot();
 
     const CameraUBO uniform{camera().view(), camera().proj()};
     auto &resources = engine().resources();
-    resources.uniform("camera")[frameIndex].update(uniform);
+    resources.uniform("camera").update(uniform);
     const auto &scene = engine().scene();
     if (scene.contains(teapot_)) {
-      resources.uniform("teapot_model")[frameIndex].update(
-          scene.node(teapot_).worldTransform());
+      resources.uniform("teapot_model")
+          .update(scene.node(teapot_).worldTransform());
     }
   }
 

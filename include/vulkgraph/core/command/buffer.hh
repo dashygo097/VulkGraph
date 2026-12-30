@@ -19,15 +19,13 @@ public:
   CommandBuffer(CommandBuffer &&other) noexcept;
   auto operator=(CommandBuffer &&) -> CommandBuffer & = delete;
 
+  void destroy() noexcept;
   void begin(VkCommandBufferUsageFlags flags = 0);
   void end();
-
   void submit(const VkSubmitInfo &synchronization = {});
   [[nodiscard]] auto wait() noexcept -> VkResult;
   void submitAndWait(const VkSubmitInfo &synchronization = {});
-
   void reset(VkCommandBufferResetFlags flags = 0);
-  void destroy() noexcept;
 
   [[nodiscard]] auto buffer() const noexcept -> VkCommandBuffer {
     return vk_command_buffer_;

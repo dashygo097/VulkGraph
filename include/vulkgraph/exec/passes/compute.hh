@@ -1,8 +1,7 @@
 #pragma once
 
 #include "vulkgraph/core/device.hh"
-#include "vulkgraph/exec/capabilities/descriptor.hh"
-#include "vulkgraph/exec/executor.hh"
+#include "vulkgraph/exec/capabilities/compute_pipeline.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/compute_pipeline.hh"
 #include "vulkgraph/res/shader/module.hh"
@@ -64,10 +63,9 @@ private:
   }
 };
 
-class ComputePass final : public Pass, public DescriptorCapability {
+class ComputePass final : public Pass, public ComputePipelineCapability {
 public:
-  explicit ComputePass(std::string name, Executor &executor,
-                       const core::Device &device,
+  explicit ComputePass(std::string name, const core::Device &device,
                        pipe::PipelineCache &pipelineCache);
   ~ComputePass() override;
 
@@ -76,22 +74,23 @@ public:
 
   void update(const ComputePassDesc &desc);
 
+  [[nodiscard]] auto buffers() const
+      -> std::vector<std::pair<res::BufferSlice, VkMemoryBarrier2>> override;
+
 private:
   [[nodiscard]] auto requiredQueueFlags() const noexcept
       -> VkQueueFlags override {
     return VK_QUEUE_COMPUTE_BIT;
   }
 
-  void onCreate() override;
-  void onDestroy() noexcept override;
-  void record() override;
+  void onRecord(VkCommandBuffer commands) override;
 
   // dependencies
-  Executor &executor_;
+  const core::Device &device_;
 
   // components
-  ComputePassDesc desc_{};
-  pipe::ComputePipeline pipeline_;
+  pipe::ComputePipelineDesc pipeline_desc_{};
+  VkExtent3D groups_{};
 
   void validate(const ComputePassDesc &desc) const;
 };

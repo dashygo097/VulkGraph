@@ -1,75 +1,83 @@
 #include "vulkgraph/exec/passes/compute.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
+#include <algorithm>
 #include <utility>
 
 namespace vulkgraph::exec {
 
-ComputePass::ComputePass(std::string name, Executor &executor,
-                         const core::Device &device,
+ComputePass::ComputePass(std::string name, const core::Device &device,
                          pipe::PipelineCache &pipelineCache)
-    : Pass(std::move(name)), DescriptorCapability(device), executor_(executor),
-      pipeline_(device, layout_, pipelineCache) {}
-
-ComputePass::~ComputePass() { destroy(); }
-
-void ComputePass::onCreate() {
-  validate(desc_);
-  if (!pipeline_.valid()) {
-    pipeline_.create();
-  }
-  createDescriptors();
+    : Pass(std::move(name)),
+      ComputePipelineCapability(device, pipelineCache, pipeline_desc_,
+                                Pass::name()),
+      device_(device) {
+  add(static_cast<ComputePipelineCapability &>(*this));
 }
 
-void ComputePass::onDestroy() noexcept {
-  pipeline_.destroy();
-  destroyDescriptors();
-}
+ComputePass::~ComputePass() = default;
 
 void ComputePass::update(const ComputePassDesc &desc) {
   ensureConfigurable();
 
-  if (pipeline_.valid()) {
-    VULKGRAPH_EXEC_ERROR(
-        "ComputePass '{}' must be destroyed before updating its "
-        "configuration",
-        name());
-  }
-
   validate(desc);
-  pipeline_.update(desc.pipeline);
 
-  resetDescriptors();
-  reflectDescriptors(*pipeline_.shaderModule()->reflection());
-  allocateDescriptors(executor_.framesInFlight());
+  pipeline_desc_ = desc.pipeline;
+  groups_ = desc.groupCount;
 
-  pipeline_.create();
-  desc_ = desc;
+  Pass::update();
 }
 
-void ComputePass::record() {
-  if (!pipeline_.valid()) {
-    VULKGRAPH_EXEC_ERROR(
-        "ComputePass '{}' recorded without a valid compute pipeline", name());
+void ComputePass::onRecord(VkCommandBuffer commands) {
+  vkCmdDispatch(commands, groups_.width, groups_.height, groups_.depth);
+}
+
+auto ComputePass::buffers() const
+    -> std::vector<std::pair<res::BufferSlice, VkMemoryBarrier2>> {
+  const auto declared = Pass::buffers();
+  auto accesses = declared;
+  constexpr auto computeStages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                                 VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+  constexpr auto readAccess =
+      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
+  constexpr auto writeAccess =
+      VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+  for (const auto &access : storageAccesses()) {
+    const auto &slice = access.first;
+    const auto &reflected = access.second;
+    if (reflected.srcAccessMask && reflected.dstAccessMask &&
+        std::any_of(declared.begin(), declared.end(),
+                    [&](const auto &entry) -> bool {
+                      const auto &[range, scope] = entry;
+                      const bool covers = range.buffer() == slice.buffer() &&
+                                          range.offset() <= slice.offset() &&
+                                          range.offset() + range.size() >=
+                                              slice.offset() + slice.size();
+                      const bool reads = (scope.dstStageMask & computeStages) &&
+                                         (scope.dstAccessMask & readAccess);
+                      const bool writes = (scope.srcStageMask & computeStages) &&
+                                          (scope.srcAccessMask & writeAccess);
+                      return covers && (reads || writes);
+                    })) {
+      continue;
+    }
+    const auto existing = std::find_if(
+        accesses.begin(), accesses.end(), [&slice](const auto &entry) -> bool {
+          const auto &declared = entry.first;
+          return declared.buffer() == slice.buffer() &&
+                 declared.offset() == slice.offset() &&
+                 declared.size() == slice.size();
+        });
+    if (existing == accesses.end()) {
+      accesses.emplace_back(slice, reflected);
+      continue;
+    }
+    auto &scope = existing->second;
+    scope.srcStageMask |= reflected.srcStageMask;
+    scope.srcAccessMask |= reflected.srcAccessMask;
+    scope.dstStageMask |= reflected.dstStageMask;
+    scope.dstAccessMask |= reflected.dstAccessMask;
   }
-
-  const auto frame = executor_.frameSlot();
-
-  flushDescriptors(frame);
-
-  executor_.bindPipeline(pipeline_, layout_);
-  const auto commands = executor_.commandBuffer();
-  uint32_t setIndex = 0;
-
-  for (const auto &set : descriptorSets(frame)) {
-    const auto handle = set.set();
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            layout_.layout(), setIndex++, 1, &handle, 0,
-                            nullptr);
-  }
-
-  const auto &groups = desc_.groupCount;
-  executor_.dispatch(groups.width, groups.height, groups.depth);
+  return accesses;
 }
 
 void ComputePass::validate(const ComputePassDesc &desc) const {
@@ -77,8 +85,12 @@ void ComputePass::validate(const ComputePassDesc &desc) const {
     VULKGRAPH_EXEC_ERROR("ComputePass '{}' has an invalid pipeline descriptor",
                          name());
   }
-  if (desc.groupCount.width == 0 || desc.groupCount.height == 0 ||
-      desc.groupCount.depth == 0) {
+
+  const auto &limits = device_.properties().limits.maxComputeWorkGroupCount;
+  const auto &groups = desc.groupCount;
+  if (groups.width == 0 || groups.width > limits[0] || groups.height == 0 ||
+      groups.height > limits[1] || groups.depth == 0 ||
+      groups.depth > limits[2]) {
     VULKGRAPH_EXEC_ERROR("ComputePass '{}' has invalid dispatch group counts",
                          name());
   }

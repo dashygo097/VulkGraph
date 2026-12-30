@@ -3,6 +3,7 @@
 #include "vulkgraph/ui/components/ui_component.hh"
 #include "vulkgraph/ui/selection.hh"
 #include <functional>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <optional>
 #include <string>
@@ -25,17 +26,19 @@ class Scene;
 
 namespace vulkgraph::ui {
 
+class SceneEditor;
 class TexturePreview;
 
 class ViewportPanel final : public UiComponent {
 public:
   ViewportPanel(VkViewport &viewport, bool &focused, bool &hovered,
-                scene::Scene &scene, const scene::Camera &camera,
-                const Selection &selection);
+                scene::Scene &scene, scene::Camera &camera,
+                const Selection &selection, SceneEditor &editor);
   void bindGraph(exec::Graph &graph, const exec::Pass &output);
   void unbindGraph() noexcept;
   void show(std::string_view pass, VkImageAspectFlagBits aspect);
-  void prepare(uint32_t frame, VkDescriptorSet texture, TexturePreview &preview,
+  void focusSelection();
+  void prepare(VkDescriptorSet texture, TexturePreview &preview,
                bool inputBlocked);
   void clearPreview() noexcept { preview_.reset(); }
   [[nodiscard]] auto fullscreenRequested() noexcept -> bool {
@@ -66,10 +69,14 @@ private:
   bool &focused_;
   bool &hovered_;
   scene::Scene &scene_;
-  const scene::Camera &camera_;
+  scene::Camera &camera_;
   const Selection &selection_;
+  SceneEditor &editor_;
   ImGuiID input_item_id_{0};
   int transform_operation_;
+  bool local_axes_{false};
+  bool snapping_{false};
+  glm::vec3 snap_steps_{0.25f, 15.0f, 0.10f};
   uint64_t transform_node_{0};
   glm::vec4 translation_plane_{};
   bool input_blocked_{false};
@@ -78,7 +85,6 @@ private:
   VkDescriptorSet texture_{VK_NULL_HANDLE};
   bool flip_y_{false};
   bool fullscreen_requested_{false};
-  uint32_t frame_index_{0};
   std::optional<std::reference_wrapper<TexturePreview>> preview_{};
   std::vector<std::pair<std::reference_wrapper<const exec::Pass>,
                         VkImageAspectFlagBits>>

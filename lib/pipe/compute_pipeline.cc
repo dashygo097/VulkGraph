@@ -21,10 +21,12 @@ void ComputePipeline::update(const ComputePipelineDesc &desc) {
 
   auto module = std::make_unique<res::ShaderModule>(device_);
   module->update(desc.shader);
+
   if (module->reflection()->stage() != VK_SHADER_STAGE_COMPUTE_BIT) {
     VULKGRAPH_PIPE_ERROR("Shader '{}' entry point '{}' is not a compute stage",
                          desc.shader.label(), desc.shader.entryPoint());
   }
+
   desc_ = desc;
   shader_module_ = std::move(module);
 }

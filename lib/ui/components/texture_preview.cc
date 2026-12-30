@@ -100,7 +100,7 @@ TexturePreview::TexturePreview(const core::Device &device,
                                const Selection &selection)
     : device_(device), resources_(resources), selection_(selection),
       color_format_(colorFormat), layout_(device, set_layouts_),
-      descriptor_pool_(device, set_layouts_), nearest_sampler_(device),
+      descriptor_pool_(device), nearest_sampler_(device),
       linear_sampler_(device), pipeline_(device, layout_, pipelineCache) {
   static_assert(sizeof(DisplayUBO) == 32);
   static_assert(offsetof(DisplayUBO, exposure) == 16);
@@ -142,7 +142,13 @@ TexturePreview::TexturePreview(const core::Device &device,
     layout.create();
   }
   layout_.create();
-  descriptor_sets_ = descriptor_pool_.allocates(framesInFlight * slotsPerFrame);
+  const auto draws = framesInFlight * slotsPerFrame;
+  std::vector<std::reference_wrapper<pipe::DescriptorSets>> requests;
+  descriptor_sets_.reserve(draws);
+  for (uint32_t index = 0; index < draws; ++index) {
+    requests.emplace_back(descriptor_sets_.emplace_back(set_layouts_));
+  }
+  descriptor_pool_.allocate(requests);
   pipeline_.create();
   nearest_sampler_.update(res::SamplerDesc::nearestClampToEdge());
   linear_sampler_.update(res::SamplerDesc::linearClampToEdge());
@@ -151,7 +157,7 @@ TexturePreview::TexturePreview(const core::Device &device,
     frames_.push_back(std::make_unique<Frame>(device));
     for (uint32_t slot = 0; slot < slotsPerFrame; ++slot) {
       const auto index = frame * slotsPerFrame + slot;
-      const auto &parameters = descriptor_sets_[index][1];
+      const auto &parameters = descriptor_sets_[index].at(1);
       const auto &uniform =
           slot < assetSlots ? frames_.back()->parameters[slot]
                             : frames_.back()->attachments[slot - assetSlots];
@@ -164,8 +170,8 @@ TexturePreview::TexturePreview(const core::Device &device,
       write.descriptorType = parameters.type(0);
       write.pBufferInfo = &info;
       vkUpdateDescriptorSets(device_.device(), 1, &write, 0, nullptr);
-      draws_.push_back({pipeline_, layout_.layout(), descriptor_sets_[index][0],
-                        parameters});
+      draws_.push_back({pipeline_, layout_.layout(),
+                        descriptor_sets_[index].at(0), parameters});
     }
   }
 }
@@ -300,7 +306,7 @@ void TexturePreview::beginFrame(uint32_t frameIndex) {
   frame_index_ = frameIndex;
   next_attachment_ = 0;
   auto &frame = *frames_.at(frameIndex);
-  // The executor has already waited for this slot's fence. Coherent mapped
+  // Frame preparation has already waited for this slot. Coherent mapped
   // memory is read only here, never by waiting for a probe in the UI thread.
   if (frame.probe) {
     const auto current = image();

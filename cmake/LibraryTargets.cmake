@@ -7,9 +7,12 @@ target_precompile_headers(vulkgraph PRIVATE
   $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/include/vulkgraph/pch.hh>
 )
 
-target_include_directories(vulkgraph PUBLIC
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+target_include_directories(vulkgraph
+  PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  PRIVATE
+    "${PROJECT_BINARY_DIR}"
 )
 
 if(WINDOW_BACKEND STREQUAL "SDL3" AND TARGET SDL3::Headers)

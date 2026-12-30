@@ -4,122 +4,16 @@
 
 namespace vulkgraph::exec {
 
+RenderApplication::RenderApplication()
+    : window_(std::make_unique<core::Window>()),
+      fs_(std::make_unique<util::FileSystem>()),
+      engine_(std::make_unique<RenderEngine>(*window_)),
+      timer_(std::make_unique<util::Timer>()) {}
+
 RenderApplication::~RenderApplication() {
   if (ui_) {
     ui_->unbindGraph();
   }
-}
-
-auto RenderApplication::fs() -> util::FileSystem & {
-  if (!fs_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::fs() requested before initialization");
-  }
-
-  return *fs_;
-}
-
-auto RenderApplication::fs() const -> const util::FileSystem & {
-  if (!fs_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::fs() requested before initialization");
-  }
-
-  return *fs_;
-}
-
-auto RenderApplication::engine() -> RenderEngine & {
-  if (!engine_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::engine() requested before initialization");
-  }
-
-  return *engine_;
-}
-
-auto RenderApplication::engine() const -> const RenderEngine & {
-  if (!engine_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::engine() requested before initialization");
-  }
-
-  return *engine_;
-}
-
-auto RenderApplication::window() noexcept -> core::Window & { return window_; }
-
-auto RenderApplication::window() const noexcept -> const core::Window & {
-  return window_;
-}
-
-auto RenderApplication::inputTracer() -> util::InputTracer & {
-  if (!input_tracer_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::inputTracer() requested before initialization");
-  }
-
-  return *input_tracer_;
-}
-
-auto RenderApplication::inputTracer() const -> const util::InputTracer & {
-  if (!input_tracer_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::inputTracer() requested before initialization");
-  }
-
-  return *input_tracer_;
-}
-
-auto RenderApplication::camera() -> scene::Camera & {
-  if (!camera_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::camera() requested before initialization");
-  }
-
-  return *camera_;
-}
-
-auto RenderApplication::camera() const -> const scene::Camera & {
-  if (!camera_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::camera() requested before initialization");
-  }
-
-  return *camera_;
-}
-
-auto RenderApplication::timer() -> util::Timer & {
-  if (!timer_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::timer() requested before initialization");
-  }
-
-  return *timer_;
-}
-
-auto RenderApplication::timer() const -> const util::Timer & {
-  if (!timer_) {
-    VULKGRAPH_EXEC_ERROR(
-        "RenderApplication::timer() requested before initialization");
-  }
-
-  return *timer_;
-}
-
-auto RenderApplication::ui() -> ui::UI & {
-  if (!ui_) {
-    VULKGRAPH_EXEC_ERROR("UI requested before initialization");
-  }
-
-  return *ui_;
-}
-
-auto RenderApplication::ui() const -> const ui::UI & {
-  if (!ui_) {
-    VULKGRAPH_EXEC_ERROR("UI requested before initialization");
-  }
-
-  return *ui_;
 }
 
 void RenderApplication::run() {
@@ -143,9 +37,7 @@ void RenderApplication::run() {
     }
     static_cast<void>(snapshot().save(snapshotPath()));
   } catch (...) {
-    if (engine_) {
-      engine_->waitIdle();
-    }
+    engine_->waitIdle();
     static_cast<void>(snapshot().save(snapshotPath()));
     throw;
   }
@@ -159,30 +51,28 @@ void RenderApplication::initVulkan() {
   }
 
   // file system
-  fs_ = std::make_unique<util::FileSystem>();
   fs_->update(ctx.fs);
 
   // window
-  window_.update(ctx.window);
-  window_.waitUntilDrawable();
+  window_->update(ctx.window);
+  window_->waitUntilDrawable();
 
   // input
-  input_tracer_ = std::make_unique<util::InputTracer>(&window_.nativeWindow());
+  input_tracer_ = std::make_unique<util::InputTracer>(&window_->nativeWindow());
   input_tracer_->installCallbacks();
 
   // timer and camera
-  timer_ = std::make_unique<util::Timer>();
+  timer_->start();
 
   camera_ = std::make_unique<scene::Camera>(*timer_, *input_tracer_);
   camera_->update(ctx.camera);
 
   const auto saved = loadSnapshot();
   if (saved) {
-    window_.restore(saved->window);
+    window_->restore(saved->window);
     camera_->restore(saved->camera);
   }
 
-  engine_ = std::make_unique<RenderEngine>(window_);
   engine_->update(ctx.engine);
 
   if (!ctx.cacheDirectory.empty()) {
@@ -210,31 +100,38 @@ void RenderApplication::initVulkan() {
   createResources();
 
   if (ctx.ui) {
-    ui_ = std::make_unique<ui::UI>(window_, engine_->instance(),
-                                   engine_->device(), engine_->pipelineCache(),
-                                   engine_->scene(), engine_->resources(), *fs_,
-                                   *camera_, *input_tracer_, *timer_);
+    ui_.emplace(*window_, engine_->instance(), engine_->device(),
+                engine_->pipelineCache(), engine_->scene(),
+                engine_->resources(), *fs_, *camera_, *input_tracer_, *timer_);
     ui_->update(*ctx.ui);
     if (saved && saved->ui) {
       ui_->restore(*saved->ui);
     }
-    engine_->attach(*ui_);
   }
 
-  buildGraph();
+  const auto &source = buildGraph();
+  if (ui_) {
+    ui_->attach(*engine_, source);
+  } else {
+    engine_->present(source);
+  }
 
   engine_->create();
+
+  if (ui_) {
+    ui_->bindGraph(*engine_);
+  }
 }
 
 void RenderApplication::mainLoop() {
   timer_->start();
 
-  while (!window_.shouldClose() && !shouldClose()) {
+  while (!window_->shouldClose() && !shouldClose()) {
     timer_->beginFrame();
     input_tracer_->beginFrame();
 
-    window_.pollEvents();
-    if (window_.shouldClose()) {
+    window_->pollEvents();
+    if (window_->shouldClose()) {
       break;
     }
 
@@ -254,7 +151,7 @@ void RenderApplication::mainLoop() {
         }
 
         ui_->viewportAspect(constraint.value_or(0.0f));
-        ui_->prepare(engine_->executor().frameSlot());
+        ui_->prepare(*engine_);
       }
 
       if (constraint || !ui_) {
@@ -279,7 +176,7 @@ void RenderApplication::mainLoop() {
 
 auto RenderApplication::snapshot() const -> RenderAppSnapshot {
   RenderAppSnapshot saved;
-  saved.window = window_.snapshot();
+  saved.window = window_->snapshot();
 
   if (camera_ && camera_->valid()) {
     saved.camera = camera_->snapshot();
@@ -318,6 +215,68 @@ auto RenderApplication::loadSnapshot() const
   }
 
   return saved;
+}
+
+auto RenderApplication::fs() -> util::FileSystem & { return *fs_; }
+
+auto RenderApplication::fs() const -> const util::FileSystem & { return *fs_; }
+
+auto RenderApplication::engine() -> RenderEngine & { return *engine_; }
+
+auto RenderApplication::engine() const -> const RenderEngine & {
+  return *engine_;
+}
+
+auto RenderApplication::window() noexcept -> core::Window & { return *window_; }
+
+auto RenderApplication::window() const noexcept -> const core::Window & {
+  return *window_;
+}
+
+auto RenderApplication::inputTracer() -> util::InputTracer & {
+  if (!input_tracer_) {
+    VULKGRAPH_EXEC_ERROR("Input tracer requested before initialization");
+  }
+  return *input_tracer_;
+}
+
+auto RenderApplication::inputTracer() const -> const util::InputTracer & {
+  if (!input_tracer_) {
+    VULKGRAPH_EXEC_ERROR("Input tracer requested before initialization");
+  }
+  return *input_tracer_;
+}
+
+auto RenderApplication::camera() -> scene::Camera & {
+  if (!camera_) {
+    VULKGRAPH_EXEC_ERROR("Camera requested before initialization");
+  }
+  return *camera_;
+}
+
+auto RenderApplication::camera() const -> const scene::Camera & {
+  if (!camera_) {
+    VULKGRAPH_EXEC_ERROR("Camera requested before initialization");
+  }
+  return *camera_;
+}
+
+auto RenderApplication::timer() -> util::Timer & { return *timer_; }
+
+auto RenderApplication::timer() const -> const util::Timer & { return *timer_; }
+
+auto RenderApplication::ui() -> ui::UI & {
+  if (!ui_) {
+    VULKGRAPH_EXEC_ERROR("UI requested before initialization");
+  }
+  return *ui_;
+}
+
+auto RenderApplication::ui() const -> const ui::UI & {
+  if (!ui_) {
+    VULKGRAPH_EXEC_ERROR("UI requested before initialization");
+  }
+  return *ui_;
 }
 
 } // namespace vulkgraph::exec

@@ -2,6 +2,8 @@
 
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/pipe/descriptors/set_layout.hh"
+#include <optional>
+#include <string>
 #include <vector>
 #include <vulkan/vulkan.hpp>
 
@@ -22,6 +24,8 @@ public:
   void reflect(const util::SpvReflection &shader);
 
   [[nodiscard]] auto supports(const util::SpvReflection &shader) const -> bool;
+  [[nodiscard]] auto incompatibility(const util::SpvReflection &shader) const
+      -> std::optional<std::string>;
   [[nodiscard]] auto layout() const noexcept -> VkPipelineLayout {
     return static_cast<VkPipelineLayout>(layout_.get());
   }

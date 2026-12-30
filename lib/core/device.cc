@@ -39,6 +39,7 @@ void Device::update(const DeviceDesc &desc) {
     available_extensions_.clear();
     enabled_extensions_.clear();
     queue_families_.clear();
+    command_families_.clear();
     graphics_family_ = VK_QUEUE_FAMILY_IGNORED;
     present_family_ = VK_QUEUE_FAMILY_IGNORED;
     compute_family_ = VK_QUEUE_FAMILY_IGNORED;
@@ -178,9 +179,6 @@ void Device::createLogicalDevice() {
   if (enableGraphics()) {
     uniqueQueueFamilies.insert(graphics_family_);
   }
-  if (enablePresent()) {
-    uniqueQueueFamilies.insert(present_family_);
-  }
   if (enableCompute()) {
     uniqueQueueFamilies.insert(compute_family_);
   }
@@ -188,13 +186,24 @@ void Device::createLogicalDevice() {
     uniqueQueueFamilies.insert(transfer_family_);
   }
 
-  float queuePriority = 1.0f;
+  command_families_.assign(uniqueQueueFamilies.begin(),
+                           uniqueQueueFamilies.end());
+  if (enablePresent()) {
+    uniqueQueueFamilies.insert(present_family_);
+  }
+
+  const bool separateComputeQueue =
+      enableGraphics() && enableCompute() &&
+      graphics_family_ == compute_family_ &&
+      queue_families_[compute_family_].queueCount > 1;
+  const float queuePriorities[] = {1.0f, 1.0f};
   for (uint32_t queueFamily : uniqueQueueFamilies) {
     VkDeviceQueueCreateInfo queueCreateInfo{};
     queueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
     queueCreateInfo.queueFamilyIndex = queueFamily;
-    queueCreateInfo.queueCount = 1;
-    queueCreateInfo.pQueuePriorities = &queuePriority;
+    queueCreateInfo.queueCount =
+        separateComputeQueue && queueFamily == compute_family_ ? 2 : 1;
+    queueCreateInfo.pQueuePriorities = queuePriorities;
     queueCreateInfos.push_back(queueCreateInfo);
   }
 
@@ -269,8 +278,8 @@ void Device::createLogicalDevice() {
   }
 
   if (enableCompute()) {
-    vkGetDeviceQueue(vk_logical_device_, compute_family_, 0,
-                     &vk_compute_queue_);
+    vkGetDeviceQueue(vk_logical_device_, compute_family_,
+                     separateComputeQueue ? 1 : 0, &vk_compute_queue_);
   }
 
   if (enableTransfer()) {

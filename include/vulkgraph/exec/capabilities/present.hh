@@ -1,51 +1,42 @@
 #pragma once
 
 #include "vulkgraph/core/swapchain.hh"
-#include "vulkgraph/core/sync/semaphore.hh"
-#include "vulkgraph/exec/executor.hh"
+#include "vulkgraph/exec/capabilities/capacity.hh"
 #include "vulkgraph/pipe/targets/swapchain.hh"
-#include <cstdint>
-#include <optional>
-#include <vector>
 
 namespace vulkgraph::exec {
 
-class PresentCapability {
+class PresentCapability : public Capacity {
+  static constexpr VkClearColorValue black_{{0.0f, 0.0f, 0.0f, 1.0f}};
+
 public:
-  virtual ~PresentCapability();
+  ~PresentCapability() override = default;
 
   PresentCapability(const PresentCapability &) = delete;
   auto operator=(const PresentCapability &) -> PresentCapability & = delete;
 
-  [[nodiscard]] auto acquire(uint64_t timeout = UINT64_MAX) -> VkResult;
-  [[nodiscard]] auto present() -> VkResult;
-
 protected:
-  explicit PresentCapability(Executor &executor, const core::Device &device,
-                             const core::Swapchain &swapchain);
+  explicit PresentCapability(const core::Device &device,
+                             const core::Swapchain &swapchain,
+                             const VkClearColorValue &color = black_);
 
-  void updateTarget(const pipe::SwapchainTargetDesc &desc);
-  void destroyTarget() noexcept;
-  [[nodiscard]] auto imageIndex() const -> uint32_t;
+  [[nodiscard]] auto format() const noexcept -> VkFormat {
+    return target_.format();
+  }
+
+private:
+  void onCreate() override;
+  void onDestroy() noexcept override;
+  void onResize(VkExtent2D extent) override;
+  void onBegin(VkCommandBuffer commands) override;
+  void onEnd(VkCommandBuffer commands) const override;
 
   // dependencies
-  Executor &executor_;
+  const core::Swapchain &swapchain_;
+  const VkClearColorValue &clear_;
 
   // components
   pipe::SwapchainTarget target_;
-
-private:
-  // dependencies
-  const core::Device &device_;
-  const core::Swapchain &swapchain_;
-
-  // components
-  std::vector<core::Semaphore> image_available_{};
-  std::vector<core::Semaphore> render_finished_{};
-
-  // states
-  std::optional<uint32_t> image_index_{};
-  bool presentation_pending_{false};
 };
 
 } // namespace vulkgraph::exec

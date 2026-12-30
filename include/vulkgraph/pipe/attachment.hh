@@ -30,6 +30,7 @@ struct AttachmentDesc {
             .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
             .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE};
   }
+
   auto sampled() -> AttachmentDesc & {
     usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
     if (!sampler) {
@@ -45,17 +46,11 @@ struct AttachmentDesc {
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     const auto role = usage & attachmentUsage;
-    return extent.width != 0 && extent.height != 0 &&
+    return (extent.width == 0) == (extent.height == 0) &&
            format != VK_FORMAT_UNDEFINED &&
            (role == VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT ||
             role == VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) &&
            (!sampler || (usage & VK_IMAGE_USAGE_SAMPLED_BIT) != 0);
-  }
-  [[nodiscard]] auto outputStoreOp() const noexcept -> VkAttachmentStoreOp {
-    return (usage &
-            (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT)) != 0
-               ? VK_ATTACHMENT_STORE_OP_STORE
-               : storeOp;
   }
 };
 
@@ -69,6 +64,13 @@ public:
 
   void update(const AttachmentDesc &desc);
   void destroy() noexcept;
+  void transition(VkCommandBuffer commands, VkImageLayout from,
+                  VkImageLayout to) const;
+
+  [[nodiscard]] auto outputLayout() const noexcept -> VkImageLayout;
+  [[nodiscard]] auto renderingInfo(VkAttachmentLoadOp loadOp,
+                                   VkClearValue clear = {}) const noexcept
+      -> VkRenderingAttachmentInfo;
 
   [[nodiscard]] auto format() const noexcept -> VkFormat {
     return desc_.format;
@@ -80,7 +82,11 @@ public:
     return desc_.usage;
   }
   [[nodiscard]] auto storeOp() const noexcept -> VkAttachmentStoreOp {
-    return desc_.outputStoreOp();
+    constexpr auto retainedUsage = VK_IMAGE_USAGE_SAMPLED_BIT |
+                                   VK_IMAGE_USAGE_STORAGE_BIT |
+                                   VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    return (desc_.usage & retainedUsage) != 0 ? VK_ATTACHMENT_STORE_OP_STORE
+                                              : desc_.storeOp;
   }
   [[nodiscard]] auto image() const noexcept -> VkImage {
     return image_ ? image_->image() : VK_NULL_HANDLE;
@@ -95,12 +101,8 @@ public:
     return sampler_ ? sampler_->sampler() : VK_NULL_HANDLE;
   }
   [[nodiscard]] auto aspects() const noexcept -> VkImageAspectFlags {
-    return image_ ? image_->aspects() : 0;
+    return aspects_;
   }
-  [[nodiscard]] auto outputLayout() const noexcept -> VkImageLayout;
-  [[nodiscard]] auto renderingInfo(VkAttachmentLoadOp loadOp,
-                                   VkClearValue clear = {}) const noexcept
-      -> VkRenderingAttachmentInfo;
 
 private:
   // dependencies
@@ -108,6 +110,7 @@ private:
 
   // components
   AttachmentDesc desc_{};
+  VkImageAspectFlags aspects_{0};
   std::unique_ptr<res::Image> image_;
   std::unique_ptr<res::ImageView> view_;
   std::unique_ptr<res::ImageView> sampled_view_;

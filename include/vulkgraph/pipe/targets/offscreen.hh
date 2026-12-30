@@ -64,6 +64,7 @@ struct OffscreenTargetDesc {
 
   [[nodiscard]] auto isValid() const noexcept -> bool {
     if ((framebufferDivisor && *framebufferDivisor == 0) ||
+        (!framebufferDivisor && extent().width == 0) ||
         (!color && !depthStencil) ||
         (color &&
          (!color->isValid() ||
@@ -91,6 +92,15 @@ public:
   void update(const OffscreenTargetDesc &desc);
   void resize(VkExtent2D framebuffer);
   void destroy() noexcept;
+  void begin(VkCommandBuffer commands,
+             VkAttachmentLoadOp loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+             VkImageAspectFlags aspects = VK_IMAGE_ASPECT_COLOR_BIT |
+                                          VK_IMAGE_ASPECT_DEPTH_BIT |
+                                          VK_IMAGE_ASPECT_STENCIL_BIT) const;
+  void end(VkCommandBuffer commands,
+           VkImageAspectFlags aspects = VK_IMAGE_ASPECT_COLOR_BIT |
+                                        VK_IMAGE_ASPECT_DEPTH_BIT |
+                                        VK_IMAGE_ASPECT_STENCIL_BIT) const;
 
   [[nodiscard]] auto colorClear() const noexcept -> VkClearColorValue {
     return desc_.colorClear;

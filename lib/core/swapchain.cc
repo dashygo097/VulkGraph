@@ -1,5 +1,6 @@
 #include "vulkgraph/core/swapchain.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/util/time/timer.hh"
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -92,24 +93,20 @@ void Swapchain::update(const SwapchainDesc &desc) {
     VULKGRAPH_CORE_ERROR("Invalid swapchain descriptor");
   }
   desc_ = desc;
-  if (vk_swapchain_ == VK_NULL_HANDLE) {
-    create(desc.extent);
-  } else {
-    recreate(desc.extent);
-  }
+  create(desc.extent, true);
 }
 
-void Swapchain::recreate(VkExtent2D extent) {
-  VULKGRAPH_CORE_DEBUG("Recreating swapchain...");
-  destroy();
-  create(extent);
-}
+void Swapchain::resize(VkExtent2D extent, bool force) { create(extent, force); }
 
-void Swapchain::create(VkExtent2D requestedExtent) {
+void Swapchain::create(VkExtent2D requestedExtent, bool force) {
   if (!desc_.isValid()) {
     VULKGRAPH_CORE_ERROR("Invalid swapchain descriptor");
   }
-  VULKGRAPH_CORE_DEBUG("Creating swapchain...");
+
+  if (acquired()) {
+    VULKGRAPH_CORE_ERROR(
+        "Present the acquired image before recreating the swapchain");
+  }
 
   VkSurfaceCapabilitiesKHR capabilities{};
   if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device_.physicalDevice(),
@@ -186,6 +183,19 @@ void Swapchain::create(VkExtent2D requestedExtent) {
     imageCount = capabilities.maxImageCount;
   }
 
+  const bool replacing = vk_swapchain_ != VK_NULL_HANDLE;
+  if (replacing && !force && extent.width == extent_.width &&
+      extent.height == extent_.height &&
+      surfaceFormat.format == surface_format_.format &&
+      surfaceFormat.colorSpace == surface_format_.colorSpace &&
+      presentMode == present_mode_ &&
+      capabilities.currentTransform == transform_ &&
+      images_.size() >= imageCount &&
+      (capabilities.maxImageCount == 0 ||
+       images_.size() <= capabilities.maxImageCount)) {
+    return;
+  }
+
   VkSwapchainCreateInfoKHR createInfo{};
   createInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
   createInfo.surface = surface_.surface();
@@ -211,15 +221,35 @@ void Swapchain::create(VkExtent2D requestedExtent) {
       chooseCompositeAlpha(capabilities.supportedCompositeAlpha);
   createInfo.presentMode = presentMode;
   createInfo.clipped = VK_TRUE;
+  createInfo.oldSwapchain = vk_swapchain_;
+
+  util::Timer timer;
+  if (replacing) {
+    const auto graphics = device_.graphicsQueue();
+    const auto presentation = device_.presentQueue();
+    if (vkQueueWaitIdle(graphics) != VK_SUCCESS ||
+        (presentation != graphics &&
+         vkQueueWaitIdle(presentation) != VK_SUCCESS)) {
+      VULKGRAPH_CORE_ERROR("Failed to wait for graphics and presentation "
+                           "before recreating the swapchain");
+    }
+  }
+  timer.sample();
+  const auto waitMilliseconds = timer.elapsedMilliseconds();
+  timer.reset();
 
   VkSwapchainKHR swapchain{VK_NULL_HANDLE};
-  if (vkCreateSwapchainKHR(device_.device(), &createInfo, nullptr,
-                           &swapchain) != VK_SUCCESS) {
-    VULKGRAPH_CORE_ERROR("Failed to create swapchain");
+  if (const auto status = vkCreateSwapchainKHR(device_.device(), &createInfo,
+                                               nullptr, &swapchain);
+      status != VK_SUCCESS) {
+    destroy();
+    VULKGRAPH_CORE_ERROR("Failed to create swapchain: {}",
+                         static_cast<int>(status));
   }
 
   std::vector<VkImage> images;
   std::vector<VkImageView> views;
+  std::vector<Semaphore> finished;
   try {
     uint32_t count = 0;
     VkResult result;
@@ -239,6 +269,7 @@ void Swapchain::create(VkExtent2D requestedExtent) {
     images.resize(count);
 
     views.reserve(images.size());
+    finished.reserve(images.size());
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
@@ -252,21 +283,33 @@ void Swapchain::create(VkExtent2D requestedExtent) {
         VULKGRAPH_CORE_ERROR("Failed to create swapchain image view");
       }
       views.push_back(view);
+      finished.emplace_back(device_);
     }
   } catch (...) {
     for (const auto view : views) {
       vkDestroyImageView(device_.device(), view, nullptr);
     }
     vkDestroySwapchainKHR(device_.device(), swapchain, nullptr);
+    destroy();
     throw;
   }
 
+  destroy();
   vk_swapchain_ = swapchain;
   surface_format_ = surfaceFormat;
+  transform_ = capabilities.currentTransform;
   extent_ = extent;
   images_ = std::move(images);
   views_ = std::move(views);
+  render_finished_ = std::move(finished);
   present_mode_ = presentMode;
+  timer.sample();
+
+  if (replacing) {
+    VULKGRAPH_CORE_DEBUG(
+        "Swapchain recreation waited {:.2f} ms for queues and took {:.2f} ms",
+        waitMilliseconds, timer.elapsedMilliseconds());
+  }
 
   VULKGRAPH_CORE_INFO(
       "Swapchain created: extent={}x{}, images={}, format={}, presentMode={}",
@@ -276,6 +319,9 @@ void Swapchain::create(VkExtent2D requestedExtent) {
 }
 
 void Swapchain::destroy() {
+  acquired_commands_ = VK_NULL_HANDLE;
+  available_.clear();
+  render_finished_.clear();
   for (const auto view : views_) {
     vkDestroyImageView(device_.device(), view, nullptr);
   }
@@ -285,9 +331,77 @@ void Swapchain::destroy() {
     vk_swapchain_ = VK_NULL_HANDLE;
   }
   surface_format_ = {};
+  transform_ = {};
   extent_ = {};
   images_.clear();
   present_mode_ = VK_PRESENT_MODE_MAX_ENUM_KHR;
+}
+
+auto Swapchain::acquire(CommandBuffer &commands, uint64_t timeout) -> VkResult {
+  if (acquired() || !commands.valid()) {
+    VULKGRAPH_CORE_ERROR(
+        "Swapchain acquire requires an available command buffer");
+  }
+  if (const auto result = commands.wait(); result != VK_SUCCESS) {
+    VULKGRAPH_CORE_ERROR("Wait for swapchain commands failed: {}",
+                         static_cast<int>(result));
+  }
+
+  const auto handle = commands.buffer();
+  const auto &available = available_.try_emplace(handle, device_).first->second;
+  const auto result = vkAcquireNextImageKHR(device_.device(), vk_swapchain_,
+                                            timeout, available.semaphore(),
+                                            VK_NULL_HANDLE, &acquired_image_);
+  if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+    acquired_commands_ = handle;
+    suboptimal_ = result == VK_SUBOPTIMAL_KHR;
+  } else if (result != VK_NOT_READY && result != VK_TIMEOUT &&
+             result != VK_ERROR_OUT_OF_DATE_KHR) {
+    VULKGRAPH_CORE_ERROR("Swapchain acquire failed: {}",
+                         static_cast<int>(result));
+  }
+  return result;
+}
+
+auto Swapchain::imageIndex() const -> uint32_t {
+  if (!acquired()) {
+    VULKGRAPH_CORE_ERROR("Swapchain has no acquired image");
+  }
+  return acquired_image_;
+}
+
+auto Swapchain::present(CommandBuffer &commands) -> VkResult {
+  const auto image = imageIndex();
+  if (commands.buffer() != acquired_commands_) {
+    VULKGRAPH_CORE_ERROR(
+        "Present requires the command buffer used to acquire the image");
+  }
+
+  const auto available = available_.at(acquired_commands_).semaphore();
+  const auto finished = render_finished_[image].semaphore();
+  constexpr VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+  commands.submit({.waitSemaphoreCount = 1,
+                   .pWaitSemaphores = &available,
+                   .pWaitDstStageMask = &stage,
+                   .signalSemaphoreCount = 1,
+                   .pSignalSemaphores = &finished});
+
+  VkPresentInfoKHR info{};
+  info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+  info.waitSemaphoreCount = 1;
+  info.pWaitSemaphores = &finished;
+  info.swapchainCount = 1;
+  info.pSwapchains = &vk_swapchain_;
+  info.pImageIndices = &image;
+  const auto result = vkQueuePresentKHR(device_.presentQueue(), &info);
+  acquired_commands_ = VK_NULL_HANDLE;
+  if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR &&
+      result != VK_ERROR_OUT_OF_DATE_KHR && result != VK_NOT_READY &&
+      result != VK_TIMEOUT) {
+    VULKGRAPH_CORE_ERROR("Swapchain presentation failed: {}",
+                         static_cast<int>(result));
+  }
+  return result == VK_SUCCESS && suboptimal_ ? VK_SUBOPTIMAL_KHR : result;
 }
 
 } // namespace vulkgraph::core

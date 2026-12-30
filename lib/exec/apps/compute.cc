@@ -4,18 +4,23 @@
 
 namespace vulkgraph::exec {
 
+ComputeApplication::ComputeApplication()
+    : fs_(std::make_unique<util::FileSystem>()),
+      timer_(std::make_unique<util::Timer>()),
+      engine_(std::make_unique<ComputeEngine>()) {}
+
 void ComputeApplication::run() {
   initialize();
 
   try {
-    auto report = engine_.execute();
+    auto report = engine_->execute();
     if (ctx.engine.profiler.logReport) {
       report.log();
     }
     afterExecute(report);
     savePipelineCache();
   } catch (...) {
-    engine_.device().waitIdle();
+    engine_->device().waitIdle();
     throw;
   }
 }
@@ -24,14 +29,14 @@ void ComputeApplication::benchmark(uint32_t warmupRuns, uint32_t measuredRuns) {
   initialize();
 
   try {
-    auto report = engine_.benchmark(warmupRuns, measuredRuns);
+    auto report = engine_->benchmark(warmupRuns, measuredRuns);
     if (ctx.engine.profiler.logReport) {
       report.log();
     }
     afterExecute(report);
     savePipelineCache();
   } catch (...) {
-    engine_.device().waitIdle();
+    engine_->device().waitIdle();
     throw;
   }
 }
@@ -43,14 +48,13 @@ void ComputeApplication::initialize() {
     VULKGRAPH_EXEC_ERROR("invalid compute app config");
   }
 
-  fs_ = std::make_unique<util::FileSystem>();
   fs_->update(ctx.fs);
 
-  timer_ = std::make_unique<util::Timer>();
-  engine_.update(ctx.engine);
+  timer_->start();
+  engine_->update(ctx.engine);
 
   if (!ctx.cacheDirectory.empty()) {
-    auto &cache = engine_.pipelineCache();
+    auto &cache = engine_->pipelineCache();
     const auto path = fs_->userRoot() / ctx.cacheDirectory /
                       ("vulkgraph-pipelines-" + cache.key() + ".bin");
     std::error_code error;
@@ -68,7 +72,7 @@ void ComputeApplication::initialize() {
 
   buildGraph();
 
-  engine_.create();
+  engine_->create();
 }
 
 void ComputeApplication::savePipelineCache() {
@@ -76,7 +80,7 @@ void ComputeApplication::savePipelineCache() {
     return;
   }
 
-  const auto &cache = engine_.pipelineCache();
+  const auto &cache = engine_->pipelineCache();
   const auto savedCache = cache.snapshot();
   if (savedCache.bytes.empty()) {
     return;
@@ -92,45 +96,19 @@ void ComputeApplication::savePipelineCache() {
   }
 }
 
-auto ComputeApplication::fs() -> util::FileSystem & {
-  if (!fs_) {
-    VULKGRAPH_EXEC_ERROR(
-        "ComputeApplication::fs() requested before initialization");
-  }
+auto ComputeApplication::fs() -> util::FileSystem & { return *fs_; }
 
-  return *fs_;
-}
+auto ComputeApplication::fs() const -> const util::FileSystem & { return *fs_; }
 
-auto ComputeApplication::fs() const -> const util::FileSystem & {
-  if (!fs_) {
-    VULKGRAPH_EXEC_ERROR(
-        "ComputeApplication::fs() requested before initialization");
-  }
-
-  return *fs_;
-}
-
-auto ComputeApplication::engine() -> ComputeEngine & { return engine_; }
+auto ComputeApplication::engine() -> ComputeEngine & { return *engine_; }
 
 auto ComputeApplication::engine() const -> const ComputeEngine & {
-  return engine_;
+  return *engine_;
 }
 
-auto ComputeApplication::timer() -> util::Timer & {
-  if (!timer_) {
-    VULKGRAPH_EXEC_ERROR(
-        "ComputeApplication::timer() requested before initialization");
-  }
-
-  return *timer_;
-}
+auto ComputeApplication::timer() -> util::Timer & { return *timer_; }
 
 auto ComputeApplication::timer() const -> const util::Timer & {
-  if (!timer_) {
-    VULKGRAPH_EXEC_ERROR(
-        "ComputeApplication::timer() requested before initialization");
-  }
-
   return *timer_;
 }
 

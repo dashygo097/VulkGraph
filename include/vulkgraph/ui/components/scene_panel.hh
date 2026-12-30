@@ -8,9 +8,11 @@
 
 namespace vulkgraph::ui {
 
+class ViewportPanel;
+
 class ScenePanel final : public UiComponent {
 public:
-  ScenePanel(const scene::Scene &scene, Selection &selection);
+  ScenePanel(const scene::Scene &scene, Selection &selection, ViewportPanel &viewport);
 
 private:
   void render() override;
@@ -21,6 +23,7 @@ private:
   // dependencies
   const scene::Scene &scene_;
   Selection &selection_;
+  ViewportPanel &viewport_;
 
   // components
   ImGuiTextFilter filter_{};

@@ -1,6 +1,6 @@
 #include "vulkgraph/ui/components/filesystem_panel.hh"
-#include "../icons.hh"
 #include "panel_text.hh"
+#include "vulkgraph/ui/icons.hh"
 #include <algorithm>
 #include <cfloat>
 #include <spdlog/fmt/fmt.h>
@@ -79,48 +79,43 @@ void FileSystemPanel::navigation() {
   const ImVec2 buttonSize{width, height};
 
   ImGui::BeginDisabled(history_index_ == 0);
-  if (ImGui::Button(icons::back, buttonSize)) {
+  if (panelIconButton(icons::back, "Back", buttonSize)) {
     const auto &[root, directory] = history_[history_index_ - 1];
     if (open(root, directory)) {
       --history_index_;
     }
   }
-  ImGui::SetItemTooltip("Back");
   ImGui::EndDisabled();
   ImGui::SameLine(0.0f, spacing);
   ImGui::BeginDisabled(history_index_ + 1 >= history_.size());
-  if (ImGui::Button(icons::forward, buttonSize)) {
+  if (panelIconButton(icons::forward, "Forward", buttonSize)) {
     const auto &[root, directory] = history_[history_index_ + 1];
     if (open(root, directory)) {
       ++history_index_;
     }
   }
-  ImGui::SetItemTooltip("Forward");
   ImGui::EndDisabled();
   ImGui::SameLine(0.0f, spacing);
   ImGui::BeginDisabled(directory_.empty());
-  if (ImGui::Button(icons::up, buttonSize)) {
+  if (panelIconButton(icons::up, "Parent folder", buttonSize)) {
     navigate(root_, directory_.parent_path());
   }
-  ImGui::SetItemTooltip("Parent folder");
   ImGui::EndDisabled();
   ImGui::SameLine(0.0f, spacing);
-  if (ImGui::Button(icons::refresh, buttonSize)) {
+  if (panelIconButton(icons::refresh, "Refresh", buttonSize)) {
     if (history_.empty()) {
       navigate(root_, directory_);
     } else {
       static_cast<void>(open(root_, directory_));
     }
   }
-  ImGui::SetItemTooltip("Refresh");
   ImGui::SameLine(0.0f, spacing);
   ImGui::BeginDisabled(history_.empty());
-  if (ImGui::Button(icons::newFolder, buttonSize)) {
+  if (panelIconButton(icons::newFolder, "New folder", buttonSize)) {
     folder_name_.fill('\0');
     folder_error_.clear();
     ImGui::OpenPopup("New folder");
   }
-  ImGui::SetItemTooltip("New folder");
   ImGui::EndDisabled();
 
   if (ImGui::BeginPopup("New folder")) {
@@ -181,53 +176,79 @@ void FileSystemPanel::navigation() {
                  crumbPadding.x * 2.0f;
   }
   const bool overflow = pathWidth > ImGui::GetContentRegionAvail().x;
-  const float pathHeight = ImGui::GetFrameHeight() + padding.y * 2.0f +
-                           (overflow ? style.ScrollbarSize : 0.0f);
+  const float pathHeight = ImGui::GetFrameHeight() + padding.y * 2.0f;
   std::optional<std::filesystem::path> destination;
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.FrameRounding);
   ImGui::PushStyleColor(ImGuiCol_ChildBg, style.Colors[ImGuiCol_FrameBg]);
   if (ImGui::BeginChild("##filesystem_path", {0.0f, pathHeight},
                         ImGuiChildFlags_AlwaysUseWindowPadding,
-                        overflow ? ImGuiWindowFlags_HorizontalScrollbar
-                                 : ImGuiWindowFlags_NoScrollbar)) {
+                        ImGuiWindowFlags_NoScrollbar)) {
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, crumbPadding);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{});
     ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
-    if (directory_.empty()) {
+    if (overflow && !directory_.empty()) {
+      if (ImGui::Button("…##parents")) {
+        ImGui::OpenPopup("##parent_folders");
+      }
+      ImGui::SetItemTooltip("Parent folders");
+      ImGui::SameLine(0.0f, gap);
+      ImGui::AlignTextToFramePadding();
+      panelText(directory_.filename().string());
+      ImGui::SetItemTooltip("%s", directory_.generic_string().c_str());
+
+      if (ImGui::BeginPopup("##parent_folders")) {
+        if (ImGui::MenuItem(rootLabel.c_str())) {
+          destination = std::filesystem::path{};
+        }
+        std::filesystem::path crumb;
+        for (const auto &part : directory_) {
+          crumb /= part;
+          if (crumb == directory_) {
+            break;
+          }
+          const auto key = crumb.generic_string();
+          ImGui::PushID(key.c_str());
+          if (ImGui::MenuItem(part.string().c_str())) {
+            destination = crumb;
+          }
+          ImGui::PopID();
+        }
+        ImGui::EndPopup();
+      }
+    } else if (directory_.empty()) {
       ImGui::PushStyleColor(ImGuiCol_Text, textColor);
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + crumbPadding.x);
       ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(rootLabel.c_str());
+      panelText(rootLabel);
       ImGui::PopStyleColor();
     } else if (ImGui::Button(rootLabel.c_str())) {
       destination = std::filesystem::path{};
     }
-    std::filesystem::path crumb;
-    for (const auto &part : directory_) {
-      crumb /= part;
-      const auto label = part.string();
-      ImGui::SameLine(0.0f, gap);
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(icons::chevronRight);
-      ImGui::SameLine(0.0f, gap);
-      if (crumb == directory_) {
-        ImGui::PushStyleColor(ImGuiCol_Text, textColor);
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + crumbPadding.x);
+    if (!overflow) {
+      std::filesystem::path crumb;
+      for (const auto &part : directory_) {
+        crumb /= part;
+        const auto label = part.string();
+        ImGui::SameLine(0.0f, gap);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label.c_str());
-        ImGui::PopStyleColor();
-      } else {
-        const auto key = crumb.generic_string();
-        ImGui::PushID(key.c_str());
-        if (ImGui::Button(label.c_str())) {
-          destination = crumb;
+        ImGui::TextUnformatted(icons::chevronRight);
+        ImGui::SameLine(0.0f, gap);
+        if (crumb == directory_) {
+          ImGui::PushStyleColor(ImGuiCol_Text, textColor);
+          ImGui::SetCursorPosX(ImGui::GetCursorPosX() + crumbPadding.x);
+          ImGui::AlignTextToFramePadding();
+          panelText(label);
+          ImGui::PopStyleColor();
+        } else {
+          const auto key = crumb.generic_string();
+          ImGui::PushID(key.c_str());
+          if (ImGui::Button(label.c_str())) {
+            destination = crumb;
+          }
+          ImGui::PopID();
         }
-        ImGui::PopID();
       }
-    }
-    if (overflow && (reset_scroll_ || ImGui::IsWindowAppearing())) {
-      ImGui::SetScrollHereX(1.0f);
     }
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar();

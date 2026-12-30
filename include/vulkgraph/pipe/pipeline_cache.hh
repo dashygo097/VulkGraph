@@ -21,8 +21,8 @@ public:
   auto operator=(const PipelineCache &) -> PipelineCache & = delete;
 
   void create();
-  void restore(const PipelineCacheSnapshot &snapshot);
   void destroy() noexcept;
+  void restore(const PipelineCacheSnapshot &snapshot);
 
   [[nodiscard]] auto snapshot() const -> PipelineCacheSnapshot;
   [[nodiscard]] auto key() const -> std::string;

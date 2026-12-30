@@ -1,9 +1,12 @@
 #pragma once
 
+#include "vulkgraph/core/command/buffer.hh"
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/core/surface.hh"
+#include "vulkgraph/core/sync/semaphore.hh"
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <vector>
 #include <vulkan/vulkan_core.h>
 
@@ -36,7 +39,15 @@ public:
   auto operator=(const Swapchain &) -> Swapchain & = delete;
 
   void update(const SwapchainDesc &desc);
-  void recreate(VkExtent2D extent);
+  void resize(VkExtent2D extent, bool force = false);
+  [[nodiscard]] auto acquire(CommandBuffer &commands,
+                             uint64_t timeout = UINT64_MAX) -> VkResult;
+  [[nodiscard]] auto present(CommandBuffer &commands) -> VkResult;
+
+  [[nodiscard]] auto imageIndex() const -> uint32_t;
+  [[nodiscard]] auto acquired() const noexcept -> bool {
+    return acquired_commands_ != VK_NULL_HANDLE;
+  }
 
   [[nodiscard]] auto swapchain() const noexcept -> VkSwapchainKHR {
     return vk_swapchain_;
@@ -76,15 +87,21 @@ private:
   // components
   SwapchainDesc desc_{};
   VkSwapchainKHR vk_swapchain_{VK_NULL_HANDLE};
+  std::map<VkCommandBuffer, Semaphore> available_{};
+  std::vector<Semaphore> render_finished_{};
 
   // state
+  VkCommandBuffer acquired_commands_{VK_NULL_HANDLE};
+  uint32_t acquired_image_{0};
+  bool suboptimal_{false};
   VkSurfaceFormatKHR surface_format_{};
+  VkSurfaceTransformFlagBitsKHR transform_{};
   VkExtent2D extent_{};
   std::vector<VkImage> images_{};
   std::vector<VkImageView> views_{};
   VkPresentModeKHR present_mode_{VK_PRESENT_MODE_MAX_ENUM_KHR};
 
-  void create(VkExtent2D requestedExtent);
+  void create(VkExtent2D requestedExtent, bool force);
   void destroy();
 };
 

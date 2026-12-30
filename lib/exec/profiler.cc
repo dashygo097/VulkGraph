@@ -10,15 +10,17 @@ struct ProfileScope {
   std::string name{};
   uint32_t beginQuery{0};
   uint32_t endQuery{0};
+  bool batch{false};
 };
 
-auto ProfileReport::aggregate(const std::vector<ProfileReport> &reports)
+auto ProfileReport::aggregate(
+    const std::vector<std::reference_wrapper<const ProfileReport>> &reports)
     -> ProfileReport {
   ProfileReport result{};
   auto aggregateSamples =
       [&reports](auto samples) -> std::vector<ProfileSample> {
     std::unordered_map<std::string, std::vector<double>> timings{};
-    for (const auto &report : reports) {
+    for (const ProfileReport &report : reports) {
       for (const auto &sample : report.*samples) {
         timings[sample.name].push_back(sample.milliseconds);
       }
@@ -27,18 +29,21 @@ auto ProfileReport::aggregate(const std::vector<ProfileReport> &reports)
     std::vector<ProfileSample> aggregated{};
     aggregated.reserve(timings.size());
     for (auto &[name, values] : timings) {
-      std::sort(values.begin(), values.end());
       const double sum = std::accumulate(values.begin(), values.end(), 0.0);
-      double median = values[values.size() / 2];
+      const auto middle = values.begin() + values.size() / 2;
+      std::nth_element(values.begin(), middle, values.end());
+      double median = *middle;
       if (values.size() % 2 == 0) {
-        median = (values[(values.size() / 2) - 1] + median) * 0.5;
+        median = (*std::max_element(values.begin(), middle) + median) * 0.5;
       }
+      const auto [minimum, maximum] =
+          std::minmax_element(values.begin(), values.end());
       aggregated.push_back(ProfileSample{
           .name = name,
           .milliseconds = sum / static_cast<double>(values.size()),
-          .minMilliseconds = values.front(),
+          .minMilliseconds = *minimum,
           .medianMilliseconds = median,
-          .maxMilliseconds = values.back(),
+          .maxMilliseconds = *maximum,
           .captureCount = static_cast<uint32_t>(values.size()),
       });
     }
@@ -50,8 +55,18 @@ auto ProfileReport::aggregate(const std::vector<ProfileReport> &reports)
     return aggregated;
   };
 
-  for (const auto &report : reports) {
+  double gpuBatchTotal = 0.0;
+  size_t measuredFrames = 0;
+  for (const ProfileReport &report : reports) {
     result.gpuTimestampsEnabled |= report.gpuTimestampsEnabled;
+    if (report.gpuBatchMilliseconds) {
+      gpuBatchTotal += *report.gpuBatchMilliseconds;
+      ++measuredFrames;
+    }
+  }
+  if (measuredFrames != 0) {
+    result.gpuBatchMilliseconds =
+        gpuBatchTotal / static_cast<double>(measuredFrames);
   }
   result.cpuSamples = aggregateSamples(&ProfileReport::cpuSamples);
   result.gpuSamples = aggregateSamples(&ProfileReport::gpuSamples);
@@ -80,6 +95,9 @@ void ProfileReport::log() const {
   };
   logSamples("CPU", cpuSamples);
   logSamples("Device", gpuSamples);
+  if (gpuBatchMilliseconds) {
+    VULKGRAPH_EXEC_INFO("GPU batches: {:.6f} ms", *gpuBatchMilliseconds);
+  }
 }
 
 Profiler::Profiler(const core::Device &device,
@@ -100,6 +118,7 @@ void Profiler::update(const ProfilerDesc &desc) {
     VULKGRAPH_EXEC_ERROR("Invalid profiler descriptor");
   }
   desc_ = desc;
+  record_ms_.reset();
 
   if (!desc_.enableGpuTimestamps) {
     VULKGRAPH_EXEC_DEBUG("Device profiler disabled by config");
@@ -150,48 +169,45 @@ void Profiler::update(const ProfilerDesc &desc) {
       desc_.maxScopes, timestamp_period_);
 }
 
-void Profiler::beginFrame(VkCommandBuffer commandBuffer) {
-  if (!enabled()) {
-    return;
-  }
-
+void Profiler::beginCapture(VkCommandBuffer commandBuffer) {
   if (commandBuffer == VK_NULL_HANDLE) {
-    VULKGRAPH_EXEC_ERROR("Profiler::beginFrame received null command buffer");
+    VULKGRAPH_EXEC_ERROR("Profiler::beginCapture received null command buffer");
   }
 
+  active_ = true;
+  record_ms_.reset();
+  timer_.reset();
   scopes_.clear();
   scope_stack_.clear();
   next_query_ = 0;
-  frame_active_ = true;
-
-  vkCmdResetQueryPool(commandBuffer, query_pool_, 0, queryCount());
+  if (enabled()) {
+    vkCmdResetQueryPool(commandBuffer, query_pool_, 0, queryCount());
+  }
 }
 
-void Profiler::endFrame() {
-  if (!enabled()) {
-    return;
+void Profiler::endCapture() {
+  if (!active_) {
+    VULKGRAPH_EXEC_ERROR("Profiler::endCapture called without active capture");
   }
-
-  if (!frame_active_) {
-    VULKGRAPH_EXEC_ERROR("Profiler::endFrame called without active frame");
-  }
-
   if (!scope_stack_.empty()) {
-    VULKGRAPH_EXEC_ERROR("Profiler frame ended with {} active scope(s)",
+    VULKGRAPH_EXEC_ERROR("Profiler capture ended with {} active scope(s)",
                          scope_stack_.size());
   }
 
-  frame_active_ = false;
+  timer_.sample();
+  record_ms_ = timer_.elapsedMilliseconds();
+  active_ = false;
 }
 
-void Profiler::beginScope(VkCommandBuffer commandBuffer, std::string_view name,
+void Profiler::beginScope(VkCommandBuffer commandBuffer,
+                          std::optional<std::string_view> name,
                           VkPipelineStageFlagBits stage) {
   if (!enabled()) {
     return;
   }
 
-  if (!frame_active_) {
-    VULKGRAPH_EXEC_ERROR("Profiler::beginScope called without active frame");
+  if (!active_) {
+    VULKGRAPH_EXEC_ERROR("Profiler::beginScope called without active capture");
   }
 
   if (commandBuffer == VK_NULL_HANDLE) {
@@ -201,13 +217,14 @@ void Profiler::beginScope(VkCommandBuffer commandBuffer, std::string_view name,
   if (next_query_ + 1 >= queryCount()) {
     VULKGRAPH_EXEC_WARN(
         "Device profiler scope limit reached, skipping scope '{}'",
-        std::string(name));
+        name.value_or("queue batch"));
     scope_stack_.push_back(scopes_.size());
     return;
   }
 
   ProfileScope scope{};
-  scope.name = name.empty() ? "unnamed" : std::string(name);
+  scope.name = name.value_or("queue batch");
+  scope.batch = !name;
   scope.beginQuery = next_query_++;
   scope.endQuery = next_query_++;
 
@@ -225,8 +242,8 @@ void Profiler::endScope(VkCommandBuffer commandBuffer,
     return;
   }
 
-  if (!frame_active_) {
-    VULKGRAPH_EXEC_ERROR("Profiler::endScope called without active frame");
+  if (!active_) {
+    VULKGRAPH_EXEC_ERROR("Profiler::endScope called without active capture");
   }
 
   if (commandBuffer == VK_NULL_HANDLE) {
@@ -252,6 +269,13 @@ void Profiler::endScope(VkCommandBuffer commandBuffer,
 auto Profiler::collect() -> ProfileReport {
   ProfileReport report{};
   report.gpuTimestampsEnabled = enabled();
+  if (record_ms_) {
+    report.cpuSamples.push_back({.name = "Record",
+                                 .milliseconds = *record_ms_,
+                                 .minMilliseconds = *record_ms_,
+                                 .medianMilliseconds = *record_ms_,
+                                 .maxMilliseconds = *record_ms_});
+  }
 
   if (!enabled() || scopes_.empty()) {
     return report;
@@ -274,6 +298,14 @@ auto Profiler::collect() -> ProfileReport {
                                           timestamps[scope.endQuery]);
     const double nanoseconds = static_cast<double>(delta) * timestamp_period_;
     const double milliseconds = nanoseconds / 1'000'000.0;
+    if (scope.batch) {
+      report.gpuBatchMilliseconds =
+          report.gpuBatchMilliseconds.value_or(0.0) + milliseconds;
+      continue;
+    }
+    if (logReport()) {
+      VULKGRAPH_EXEC_TRACE("GPU {}: {:.6f} ms", scope.name, milliseconds);
+    }
     report.gpuSamples.push_back(ProfileSample{
         .name = scope.name,
         .milliseconds = milliseconds,

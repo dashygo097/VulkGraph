@@ -1,26 +1,134 @@
 #include "vulkgraph/exec/pass.hh"
+#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
+#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/logger.hh"
+#include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/res/texture.hh"
 #include <algorithm>
 
 namespace vulkgraph::exec {
 
-void Pass::create() {
+void Pass::add(Capacity &capacity) {
   ensureConfigurable();
-  created_ = true;
-  try {
-    onCreate();
-  } catch (...) {
-    destroy();
-    throw;
+  capacities_.emplace_back(capacity);
+}
+
+void Pass::update() {
+  ensureConfigurable();
+  for (const auto capacity : capacities_) {
+    capacity.get().onUpdate();
   }
 }
 
-void Pass::destroy() noexcept {
-  if (created_) {
-    onDestroy();
-    created_ = false;
+void Pass::create() {
+  ensureConfigurable();
+  size_t created = 0;
+
+  try {
+    while (created < capacities_.size()) {
+      auto &capacity = capacities_[created++].get();
+      capacity.onCreate();
+    }
+  } catch (...) {
+    while (created > 0) {
+      capacities_[--created].get().onDestroy();
+    }
+    throw;
   }
+  created_ = true;
+}
+
+void Pass::destroy() noexcept {
+  if (!created_) {
+    return;
+  }
+  for (auto capacity = capacities_.rbegin(); capacity != capacities_.rend();
+       ++capacity) {
+    capacity->get().onDestroy();
+  }
+  created_ = false;
+}
+
+void Pass::resize(VkExtent2D extent) {
+  resizing(extent);
+  for (const auto capacity : capacities_) {
+    capacity.get().onResize(extent);
+  }
+}
+
+void Pass::record(VkCommandBuffer commands) {
+  if (!created_ || commands == VK_NULL_HANDLE) {
+    VULKGRAPH_EXEC_ERROR("Pass '{}' must be created before recording", name_);
+  }
+  if (!onPrepare(commands)) {
+    return;
+  }
+  for (const auto capacity : capacities_) {
+    capacity.get().onBegin(commands);
+  }
+  onRecord(commands);
+  for (auto capacity = capacities_.rbegin(); capacity != capacities_.rend();
+       ++capacity) {
+    std::as_const(capacity->get()).onEnd(commands);
+  }
+}
+
+template <>
+auto Pass::resource<const std::vector<pipe::DescriptorSetLayout>>() const
+    -> std::optional<
+        std::reference_wrapper<const std::vector<pipe::DescriptorSetLayout>>> {
+  if (const auto descriptors = find<const DescriptorCapability>()) {
+    return descriptors->get().layouts();
+  }
+  return std::nullopt;
+}
+
+template <>
+auto Pass::resource<pipe::DescriptorSets>()
+    -> std::optional<std::reference_wrapper<pipe::DescriptorSets>> {
+  if (const auto descriptors = find<DescriptorCapability>();
+      descriptors && !descriptors->get().layouts().empty()) {
+    return descriptors->get().sets();
+  }
+  return std::nullopt;
+}
+
+template <>
+auto Pass::resource<const pipe::DescriptorSets>() const
+    -> std::optional<std::reference_wrapper<const pipe::DescriptorSets>> {
+  if (const auto descriptors = find<const DescriptorCapability>();
+      descriptors && !descriptors->get().layouts().empty()) {
+    return descriptors->get().sets();
+  }
+  return std::nullopt;
+}
+
+template <>
+auto Pass::resource<const pipe::OffscreenTarget>() const
+    -> std::optional<std::reference_wrapper<const pipe::OffscreenTarget>> {
+  if (const auto target = find<const RenderTargetCapability>()) {
+    return target->get().target();
+  }
+  return std::nullopt;
+}
+
+template <>
+auto Pass::resource<const pipe::GraphicsPipeline>() const
+    -> std::optional<std::reference_wrapper<const pipe::GraphicsPipeline>> {
+  if (const auto pipeline = find<const GraphicsPipelineCapability>()) {
+    return pipeline->get().pipeline();
+  }
+  return std::nullopt;
+}
+
+template <>
+auto Pass::resource<pipe::GraphicsPipeline>() const
+    -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> {
+  if (const auto capability = find<GraphicsPipelineCapability>();
+      capability && capability->get().pipeline()) {
+    return capability->get().editor();
+  }
+  return std::nullopt;
 }
 
 void Pass::dependsOn(const Pass &source) {
@@ -90,18 +198,26 @@ auto Pass::addAccess(const res::Texture &texture, VkMemoryBarrier2 scope)
   return *this;
 }
 
-auto Pass::writeCount() const noexcept -> size_t {
+auto Pass::writeCount() const -> size_t {
+  const auto accesses = buffers();
   const auto writes = [](const auto &entry) -> bool {
     return entry.second.srcStageMask != 0;
   };
   return static_cast<size_t>(
-             std::count_if(buffers_.begin(), buffers_.end(), writes)) +
+             std::count_if(accesses.begin(), accesses.end(), writes)) +
          static_cast<size_t>(
              std::count_if(textures_.begin(), textures_.end(), writes));
 }
 
-auto Pass::readCount() const noexcept -> size_t {
-  return buffers_.size() + textures_.size() - writeCount();
+auto Pass::readCount() const -> size_t {
+  const auto accesses = buffers();
+  const auto reads = [](const auto &entry) -> bool {
+    return entry.second.dstStageMask != 0;
+  };
+  return static_cast<size_t>(
+             std::count_if(accesses.begin(), accesses.end(), reads)) +
+         static_cast<size_t>(
+             std::count_if(textures_.begin(), textures_.end(), reads));
 }
 
 void Pass::ensureConfigurable() const {

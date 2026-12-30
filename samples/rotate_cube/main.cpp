@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <glm/gtc/matrix_transform.hpp>
 #include <utility>
+#include <vector>
 #include <vulkgraph.hh>
+#include <vulkgraph/pipe/descriptors/pool.hh>
 
 using namespace vulkgraph::util;
 using namespace vulkgraph::core;
@@ -50,7 +52,7 @@ auto main(int, char **) -> int {
   commandPool.update({.queueRole = CommandQueueRole::Graphics});
 
   // resource & scene
-  ResourceTree resources{device, commandPool, MAX_FRAMES_IN_FLIGHT};
+  ResourceTree resources{device, commandPool};
 
   Scene scene{resources};
 
@@ -79,13 +81,15 @@ auto main(int, char **) -> int {
   resources.createPrefab("cube", {.name = "cube", .primitives = {{"cube"}}});
   scene.add("cube");
 
-  // render graph
-  Executor executor{device, commandPool, MAX_FRAMES_IN_FLIGHT};
-
+  // pipeline cache
   PipelineCache pipelineCache{device};
   pipelineCache.create();
 
-  Graph graph{executor, device, commandPool};
+  // descriptor pool
+  DescriptorPool descriptorPool{device};
+
+  // render graph
+  Graph graph;
 
   auto &sceneUniforms = resources.createUniformBuffer<CameraUBO>("camera");
   auto &modelUniforms =
@@ -112,15 +116,14 @@ auto main(int, char **) -> int {
       .noCull();
 
   auto &raster =
-      graph.addPass<RasterPass>("cube", device, pipelineCache, scene, executor);
+      graph.addPass<RasterPass>("cube", device, pipelineCache, scene);
   raster.update(cubeDesc);
   raster.bind(0, 0, sceneUniforms).bind(0, 1, modelUniforms);
 
-  auto &output = graph.addPass<PresentPass>("present", executor, device,
-                                            pipelineCache, swapchain);
+  auto &output = graph.addPass<PresentPass>("present", device, pipelineCache,
+                                            swapchain, raster);
   output.update({});
-  graph.sample(output, raster, 0, 0);
-  graph.create();
+  graph.create(commandPool.queueFlags());
 
   // input tracer / timer / camera
   InputTracer inputTracer{&window.nativeWindow()};
@@ -138,6 +141,16 @@ auto main(int, char **) -> int {
   camera.update(cameraDesc);
 
   // main loop
+  auto buffers = commandPool.allocate(MAX_FRAMES_IN_FLIGHT);
+  std::vector<VkCommandBuffer> handles;
+  for (const auto &buffer : buffers) {
+    handles.push_back(buffer.buffer());
+  }
+
+  descriptorPool.allocate({raster.resource<DescriptorSets>().value(),
+                           output.resource<DescriptorSets>().value()},
+                          handles);
+  uint32_t slot = 0;
   while (!window.shouldClose()) {
     timer.beginFrame();
     inputTracer.beginFrame();
@@ -149,20 +162,25 @@ auto main(int, char **) -> int {
     timer.sample();
     camera.track();
 
-    const auto acquired = output.acquire();
+    auto &commands = buffers[slot];
+
+    const auto acquired = swapchain.acquire(commands);
     if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) {
       break;
     }
-    executor.beginRecording();
 
-    const auto frame = executor.frameSlot();
     const auto placement = glm::translate(glm::mat4{1.0f}, {0.0f, 0.0f, -4.0f});
-    sceneUniforms[frame].update(CameraUBO{camera.view(), camera.proj()});
-    modelUniforms[frame].update(
+    sceneUniforms.update(CameraUBO{camera.view(), camera.proj()});
+    modelUniforms.update(
         glm::rotate(placement, timer.elapsedTime(), {0.0f, 1.0f, 0.0f}));
 
-    graph.record();
-    const auto presented = output.present();
+    commands.reset();
+    commands.begin(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
+    graph.record(commands.buffer(), raster);
+    graph.record(commands.buffer(), output);
+    commands.end();
+    const auto presented = swapchain.present(commands);
+
     timer.endFrame();
     if (presented != VK_SUCCESS) {
       break;

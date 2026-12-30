@@ -2,6 +2,7 @@
 
 #include "vulkgraph/exec/profiler.hh"
 #include "vulkgraph/ui/components/ui_component.hh"
+#include "vulkgraph/ui/selection.hh"
 #include "vulkgraph/util/time/timer.hh"
 #include <array>
 #include <cstdint>
@@ -12,7 +13,7 @@ static constexpr uint32_t FPS_PANEL_HISTORY_SIZE = 256;
 
 class FPSPanel final : public UiComponent {
 public:
-  explicit FPSPanel(util::Timer &timer);
+  explicit FPSPanel(util::Timer &timer, Selection &selection);
   ~FPSPanel() override = default;
 
   FPSPanel(const FPSPanel &) = delete;
@@ -27,9 +28,11 @@ private:
   void render() override;
   void renderFrameLimit();
   void renderHistory(float budget, float ceiling);
+  void renderGpuPasses();
 
   // dependencies
   util::Timer &timer_;
+  Selection &selection_;
 
   // components
   std::array<float, FPS_PANEL_HISTORY_SIZE> frame_times_{};

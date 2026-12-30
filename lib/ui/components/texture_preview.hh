@@ -25,8 +25,8 @@ namespace vulkgraph::ui {
 class TexturePreview final {
 public:
   TexturePreview(const core::Device &device, pipe::PipelineCache &pipelineCache,
-                 VkFormat colorFormat,
-                 uint32_t framesInFlight, const scene::ResourceTree &resources,
+                 VkFormat colorFormat, uint32_t framesInFlight,
+                 const scene::ResourceTree &resources,
                  const Selection &selection);
   ~TexturePreview();
 
@@ -104,7 +104,7 @@ private:
   std::vector<pipe::DescriptorSetLayout> set_layouts_{};
   pipe::PipelineLayout layout_;
   pipe::DescriptorPool descriptor_pool_;
-  std::vector<std::vector<pipe::DescriptorSet>> descriptor_sets_{};
+  std::vector<pipe::DescriptorSets> descriptor_sets_{};
   res::Sampler nearest_sampler_;
   res::Sampler linear_sampler_;
   pipe::GraphicsPipeline pipeline_;

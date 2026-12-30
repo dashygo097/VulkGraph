@@ -1,47 +1,35 @@
 #include "vulkgraph/exec/passes/ui.hh"
-#include "vulkgraph/exec/executor.hh"
+#include "vulkgraph/logger.hh"
 #include "vulkgraph/ui/ui.hh"
 #include <utility>
 
 namespace vulkgraph::exec {
 
 UiPass::UiPass(std::string name, const core::Device &device,
-               const core::Swapchain &swapchain, ui::UI &ui, Executor &executor)
-    : Pass(std::move(name)), DescriptorCapability(device),
-      PresentCapability(executor, device, swapchain), ui_(ui) {}
+               const core::Swapchain &swapchain, const Pass &source, ui::UI &ui)
+    : Pass(std::move(name)),
+      DescriptorCapability(device, ui.fragmentReflection(), Pass::name()),
+      PresentCapability(device, swapchain), ui_(ui) {
+  add(static_cast<PresentCapability &>(*this));
+  add(static_cast<DescriptorCapability &>(*this));
+  Pass::update();
 
-UiPass::~UiPass() { destroy(); }
-
-void UiPass::update() {
-  ensureConfigurable();
-
-  resetDescriptors();
-  reflectDescriptors(ui_.fragmentReflection());
-  allocateDescriptors(executor_.framesInFlight());
+  const auto target = source.resource<const pipe::OffscreenTarget>();
+  if (!target) {
+    VULKGRAPH_EXEC_ERROR("Presentation source '{}' has no render target",
+                         source.name());
+  }
+  bind(0, 0, target->get());
+  dependsOn(source);
 }
 
-void UiPass::onCreate() {
-  createDescriptors();
-  updateTarget({});
-  ui_.configureRenderer(target_.format(), executor_.framesInFlight());
-}
+UiPass::~UiPass() = default;
 
-void UiPass::onDestroy() noexcept {
-  destroyTarget();
-  destroyDescriptors();
-}
-
-void UiPass::resize(VkExtent2D) { onCreate(); }
-
-void UiPass::record() {
-  flushDescriptors(executor_.frameSlot());
-
-  const auto commands = executor_.commandBuffer();
+auto UiPass::onPrepare(VkCommandBuffer commands) -> bool {
   ui_.recordReadback(commands);
-
-  executor_.beginRendering(target_, imageIndex());
-  ui_.render(commands);
-  executor_.endRendering();
+  return true;
 }
+
+void UiPass::onRecord(VkCommandBuffer commands) { ui_.render(commands); }
 
 } // namespace vulkgraph::exec

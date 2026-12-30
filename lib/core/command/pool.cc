@@ -72,6 +72,20 @@ CommandPool::~CommandPool() {
   }
 }
 
+auto CommandPool::queueFlags() const -> VkQueueFlags {
+  const auto supported = device_.queueFamilies().at(queue_family_).queueFlags;
+  switch (queue_role_) {
+  case CommandQueueRole::Graphics:
+    return supported | VK_QUEUE_TRANSFER_BIT;
+  case CommandQueueRole::Compute:
+    return (supported | VK_QUEUE_TRANSFER_BIT) &
+           ~VkQueueFlags{VK_QUEUE_GRAPHICS_BIT};
+  case CommandQueueRole::Transfer:
+    return VK_QUEUE_TRANSFER_BIT;
+  }
+  return 0;
+}
+
 auto CommandPool::allocate() const -> CommandBuffer {
   return CommandBuffer{device_, *this};
 }

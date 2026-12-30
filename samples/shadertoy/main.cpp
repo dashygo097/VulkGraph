@@ -33,8 +33,7 @@ private:
   uint64_t shadertoy_pipeline_revision_{0};
   uint64_t shadertoy_frame_offset_{0};
   float shadertoy_time_offset_{0.0f};
-  std::vector<std::reference_wrapper<GraphicsPipelineCapability>>
-      shader_pipelines_{};
+  std::vector<std::reference_wrapper<const Pass>> shader_passes_{};
 
   [[nodiscard]] auto shadertoyMouse() const -> glm::vec4 {
     const auto &editor = ui();
@@ -62,7 +61,6 @@ private:
       -> FullscreenPassDesc {
     auto desc =
         FullscreenPassDesc::postProcess(name, VK_FORMAT_R16G16B16A16_SFLOAT);
-    desc.target = desc.target.resolve(engine().swapchain().extent2D());
     auto fragment = ShaderModuleDesc::fragmentGlslFile(
         resolve("shaders/shadertoy/" + fragmentShader));
     fragment.glslCompile.optimization = shaderc_optimization_level_zero;
@@ -76,8 +74,8 @@ private:
   [[nodiscard]] auto shadertoyPipelineRevision() -> uint64_t {
     uint64_t hash = 1469598103934665603ULL;
 
-    for (const auto &capability : shader_pipelines_) {
-      auto pipeline = capability.get().pipeline();
+    for (const Pass &pass : shader_passes_) {
+      auto pipeline = pass.resource<const vulkgraph::pipe::GraphicsPipeline>();
       if (!pipeline) {
         continue;
       }
@@ -93,49 +91,58 @@ private:
     engine().resources().createUniformBuffer<ShaderToyUBO>("shadertoy");
   }
 
-  void buildGraph() override {
-    shader_pipelines_.clear();
+  auto buildGraph() -> const Pass & override {
+    shader_passes_.clear();
     auto &graph = engine().graph();
-    auto &executor = engine().executor();
     const auto &device = engine().device();
     auto &pipelineCache = engine().pipelineCache();
 
-    auto &bufferA = graph.addPass<FullscreenPass>("buffer.a", executor, device,
-                                                  pipelineCache);
+    auto &bufferA =
+        graph.addPass<FullscreenPass>("buffer.a", device, pipelineCache);
     bufferA.update(fullscreenDesc("shadertoy.buffer.a", "buffer_a.frag"));
-    auto &bufferB = graph.addPass<FullscreenPass>("buffer.b", executor, device,
-                                                  pipelineCache);
+    auto &bufferB =
+        graph.addPass<FullscreenPass>("buffer.b", device, pipelineCache);
     bufferB.update(fullscreenDesc("shadertoy.buffer.b", "buffer_b.frag"));
-    auto &bufferC = graph.addPass<FullscreenPass>("buffer.c", executor, device,
-                                                  pipelineCache);
+    auto &bufferC =
+        graph.addPass<FullscreenPass>("buffer.c", device, pipelineCache);
     bufferC.update(fullscreenDesc("shadertoy.buffer.c", "buffer_c.frag"));
-    auto &bufferD = graph.addPass<FullscreenPass>("buffer.d", executor, device,
-                                                  pipelineCache);
+    auto &bufferD =
+        graph.addPass<FullscreenPass>("buffer.d", device, pipelineCache);
     bufferD.update(fullscreenDesc("shadertoy.buffer.d", "buffer_d.frag"));
 
     auto &imagePass =
-        graph.addPass<FullscreenPass>("image", executor, device, pipelineCache);
+        graph.addPass<FullscreenPass>("image", device, pipelineCache);
     imagePass.update(fullscreenDesc("shadertoy.image", "image.frag"));
 
-    graph.sample(bufferB, bufferA, 0, 1)
-        .sample(bufferC, bufferA, 0, 1)
-        .sample(bufferC, bufferB, 0, 2)
-        .sample(bufferD, bufferA, 0, 1)
-        .sample(bufferD, bufferB, 0, 2)
-        .sample(bufferD, bufferC, 0, 3)
-        .sample(imagePass, bufferA, 0, 1)
-        .sample(imagePass, bufferB, 0, 2)
-        .sample(imagePass, bufferC, 0, 3)
-        .sample(imagePass, bufferD, 0, 4);
+    bufferB.bind(0, 1, bufferA.target());
+    bufferB.dependsOn(bufferA);
+    bufferC.bind(0, 1, bufferA.target());
+    bufferC.dependsOn(bufferA);
+    bufferC.bind(0, 2, bufferB.target());
+    bufferC.dependsOn(bufferB);
+    bufferD.bind(0, 1, bufferA.target());
+    bufferD.dependsOn(bufferA);
+    bufferD.bind(0, 2, bufferB.target());
+    bufferD.dependsOn(bufferB);
+    bufferD.bind(0, 3, bufferC.target());
+    bufferD.dependsOn(bufferC);
+    imagePass.bind(0, 1, bufferA.target());
+    imagePass.dependsOn(bufferA);
+    imagePass.bind(0, 2, bufferB.target());
+    imagePass.dependsOn(bufferB);
+    imagePass.bind(0, 3, bufferC.target());
+    imagePass.dependsOn(bufferC);
+    imagePass.bind(0, 4, bufferD.target());
+    imagePass.dependsOn(bufferD);
 
     const auto &uniforms = engine().resources().uniform("shadertoy");
     for (auto entry : {std::ref(bufferA), std::ref(bufferB), std::ref(bufferC),
                        std::ref(bufferD), std::ref(imagePass)}) {
       auto &pass = entry.get();
       pass.bind(0, 0, uniforms);
-      shader_pipelines_.emplace_back(pass);
+      shader_passes_.emplace_back(pass);
     }
-    engine().present(imagePass);
+    return imagePass;
   }
 
   void onDraw() override {
@@ -182,7 +189,7 @@ private:
     }
 
     auto &uniforms = engine().resources().uniform("shadertoy");
-    uniforms[engine().executor().frameSlot()].update(ubo);
+    uniforms.update(ubo);
   }
 
   void configure() override {

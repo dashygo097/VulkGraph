@@ -145,13 +145,11 @@ private:
     }
   }
 
-  void buildGraph() override {
+  auto buildGraph() -> const Pass & override {
     auto &graph = engine().graph();
     const auto &device = engine().device();
     auto &pipelineCache = engine().pipelineCache();
     const auto &scene = engine().scene();
-    auto &executor = engine().executor();
-    const auto framebuffer = engine().swapchain().extent2D();
     const auto positionInput = SurfaceVBO::positionInputDesc();
 
     auto shadowDesc = RasterPassDesc::shadowMap(ShadowPass, ShadowExtent,
@@ -159,14 +157,13 @@ private:
                                                 1.2f, 1.75f, VK_CULL_MODE_NONE);
     shadowDesc.pipeline.vertexShader(ShaderModuleDesc::vertexGlslFile(
         resolve("shaders/shadow/shadow.vert")));
-    auto &shadow = graph.addPass<RasterPass>(ShadowPass, device, pipelineCache,
-                                             scene, executor);
+    auto &shadow =
+        graph.addPass<RasterPass>(ShadowPass, device, pipelineCache, scene);
     shadow.update(shadowDesc);
 
     auto sceneDesc =
         RasterPassDesc::offscreen("Cornell lighting", HdrFormat, DepthFormat,
                                   SurfaceVBO::vertexInputDesc());
-    sceneDesc.target = sceneDesc.target.resolve(framebuffer);
     sceneDesc.target.depthStencil->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     sceneDesc.clearColor(0.0f, 0.0f, 0.0f, 0.0f);
     sceneDesc.pipeline
@@ -176,7 +173,7 @@ private:
             resolve("shaders/cornell/cornell.frag")))
         .noCull();
     auto &lighting = graph.addPass<RasterPass>("Cornell lighting", device,
-                                               pipelineCache, scene, executor);
+                                               pipelineCache, scene);
     lighting.update(sceneDesc);
 
     auto &resources = engine().resources();
@@ -195,12 +192,11 @@ private:
 
     auto extractDesc = FullscreenPassDesc::postProcess(
         "Bloom extract", HdrFormat, BloomDownsample);
-    extractDesc.target = extractDesc.target.resolve(framebuffer);
     extractDesc.pipeline.vertexShader(fullscreenVertex)
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/bloom/extract.frag")));
-    auto &extract = graph.addPass<FullscreenPass>("Bloom extract", executor,
-                                                  device, pipelineCache);
+    auto &extract =
+        graph.addPass<FullscreenPass>("Bloom extract", device, pipelineCache);
     extract.update(extractDesc);
 
     auto selectionDesc =
@@ -212,9 +208,9 @@ private:
             resolve("shaders/selection/selection.vert")))
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/selection/selection.frag")));
-    auto &selection = graph.addPass<OverlayPass>(
-        SelectionOverlay, executor, device, pipelineCache,
-        engine().commandPool(), lighting);
+    auto &selection =
+        graph.addPass<OverlayPass>(SelectionOverlay, device, pipelineCache,
+                                   engine().commandPool(), lighting);
     selection.update(selectionDesc);
     selection.dependsOn(extract);
     selection.bind(0, 0, cameraUniforms).bind(0, 1, exhibitUniforms);
@@ -226,39 +222,43 @@ private:
     horizontalShader.glslCompile.macros.emplace_back("HORIZONTAL", "1");
     horizontalDesc.pipeline.setName("Bloom horizontal")
         .fragmentShader(std::move(horizontalShader));
-    auto &horizontal = graph.addPass<FullscreenPass>(
-        "Bloom horizontal", executor, device, pipelineCache);
+    auto &horizontal = graph.addPass<FullscreenPass>("Bloom horizontal", device,
+                                                     pipelineCache);
     horizontal.update(horizontalDesc);
 
     auto verticalDesc = horizontalDesc;
     verticalDesc.pipeline.setName("Bloom vertical").fragmentShader(blur);
-    auto &vertical = graph.addPass<FullscreenPass>("Bloom vertical", executor,
-                                                   device, pipelineCache);
+    auto &vertical =
+        graph.addPass<FullscreenPass>("Bloom vertical", device, pipelineCache);
     vertical.update(verticalDesc);
 
     auto compositeDesc = FullscreenPassDesc::postProcess(
         "Skybox and tone mapping", VK_FORMAT_R8G8B8A8_SRGB);
-    compositeDesc.target = compositeDesc.target.resolve(framebuffer);
     compositeDesc.pipeline.vertexShader(fullscreenVertex)
         .fragmentShader(ShaderModuleDesc::fragmentGlslFile(
             resolve("shaders/composite/composite.frag")));
-    auto &composite = graph.addPass<FullscreenPass>(
-        "Skybox and tone mapping", executor, device, pipelineCache);
+    auto &composite = graph.addPass<FullscreenPass>("Skybox and tone mapping",
+                                                    device, pipelineCache);
     composite.update(compositeDesc);
     composite.bind(0, 2, environment).bind(0, 3, cameraUniforms);
 
-    graph.sample(lighting, shadow, 0, 2, VK_IMAGE_ASPECT_DEPTH_BIT)
-        .sample(extract, lighting, 0, 0)
-        .sample(horizontal, extract, 0, 0)
-        .sample(vertical, horizontal, 0, 0)
-        .sample(composite, selection, 0, 0)
-        .sample(composite, vertical, 0, 1);
-    engine().present(composite);
+    lighting.bind(0, 2, shadow.target(), VK_IMAGE_ASPECT_DEPTH_BIT);
+    lighting.dependsOn(shadow);
+    extract.bind(0, 0, lighting.target());
+    extract.dependsOn(lighting);
+    horizontal.bind(0, 0, extract.target());
+    horizontal.dependsOn(extract);
+    vertical.bind(0, 0, horizontal.target());
+    vertical.dependsOn(horizontal);
+    composite.bind(0, 0, selection.target());
+    composite.dependsOn(selection);
+    composite.bind(0, 1, vertical.target());
+    composite.dependsOn(vertical);
+    return composite;
   }
 
   void onDraw() override {
     auto &scene = engine().scene();
-    const auto frame = engine().executor().frameSlot();
     const auto view = camera().view();
     const auto projection = camera().proj();
     const CameraUBO cameraUniform{
@@ -267,7 +267,7 @@ private:
         glm::vec4{camera().pos(), 1.0f}};
     auto &graph = engine().graph();
     auto &resources = engine().resources();
-    resources.uniform("camera")[frame].update(cameraUniform);
+    resources.uniform("camera").update(cameraUniform);
 
     auto &overlay = graph.getPass<OverlayPass>(SelectionOverlay)->get();
 
@@ -293,7 +293,7 @@ private:
     if (!highlighted) {
       overlay.clear();
     }
-    resources.uniform("exhibits")[frame].update(exhibits);
+    resources.uniform("exhibits").update(exhibits);
   }
 
   void configure() override {

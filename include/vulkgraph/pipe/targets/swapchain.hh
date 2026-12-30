@@ -30,6 +30,8 @@ public:
   void update(const SwapchainTargetDesc &desc = {});
   void resize();
   void destroy() noexcept;
+  void begin(VkCommandBuffer commands, uint32_t imageIndex) const;
+  void end(VkCommandBuffer commands, uint32_t imageIndex) const;
 
   [[nodiscard]] auto depthClear() const noexcept -> VkClearDepthStencilValue {
     return desc_.depthClear;

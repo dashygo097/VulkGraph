@@ -1,12 +1,13 @@
 #include "vulkgraph/ui/components/viewport_panel.hh"
-#include "../icons.hh"
 #include "panel_text.hh"
 #include "texture_preview.hh"
-#include "vulkgraph/exec/capabilities/render_target.hh"
 #include "vulkgraph/exec/graph.hh"
 #include "vulkgraph/exec/passes/overlay.hh"
+#include "vulkgraph/pipe/targets/offscreen.hh"
 #include "vulkgraph/scene/camera.hh"
 #include "vulkgraph/scene/scene.hh"
+#include "vulkgraph/ui/icons.hh"
+#include "vulkgraph/ui/scene_editor.hh"
 #include <ImGuizmo.h>
 #include <algorithm>
 #include <cmath>
@@ -17,11 +18,11 @@
 namespace vulkgraph::ui {
 
 ViewportPanel::ViewportPanel(VkViewport &viewport, bool &focused, bool &hovered,
-                             scene::Scene &scene, const scene::Camera &camera,
-                             const Selection &selection)
+                             scene::Scene &scene, scene::Camera &camera,
+                             const Selection &selection, SceneEditor &editor)
     : UiComponent("Viewport", true, PanelRegion::Workspace),
       viewport_(viewport), focused_(focused), hovered_(hovered), scene_(scene),
-      camera_(camera), selection_(selection),
+      camera_(camera), selection_(selection), editor_(editor),
       transform_operation_(ImGuizmo::TRANSLATE) {}
 
 void ViewportPanel::bindGraph(exec::Graph &graph, const exec::Pass &output) {
@@ -37,11 +38,11 @@ void ViewportPanel::bindGraph(exec::Graph &graph, const exec::Pass &output) {
         overlay->get().visible(saved->second);
       }
     }
-    const auto target = pass.capability<exec::RenderTargetCapability>();
+    const auto target = pass.resource<const pipe::OffscreenTarget>();
     if (!target) {
       continue;
     }
-    const auto &attachments = target->get().target(0);
+    const auto &attachments = target->get();
     if (attachments.hasColor() &&
         TexturePreview::canPreview(attachments.color())) {
       outputs_.emplace_back(pass, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -72,8 +73,8 @@ void ViewportPanel::show(std::string_view pass, VkImageAspectFlagBits aspect) {
   aspect_ = VK_IMAGE_ASPECT_COLOR_BIT;
 }
 
-void ViewportPanel::prepare(uint32_t frame, VkDescriptorSet texture,
-                            TexturePreview &preview, bool inputBlocked) {
+void ViewportPanel::prepare(VkDescriptorSet texture, TexturePreview &preview,
+                            bool inputBlocked) {
   const auto &io = ImGui::GetIO();
   const bool held = ImGui::IsMouseDown(ImGuiMouseButton_Left);
   input_blocked_ = inputBlocked || io.AppFocusLost || io.WantTextInput;
@@ -82,18 +83,22 @@ void ViewportPanel::prepare(uint32_t frame, VkDescriptorSet texture,
   } else if (input_blocked_) {
     blocked_until_release_ = true;
   }
-  if (transform_node_ != 0 &&
-      (!held || blocked_until_release_ || viewport_.width <= 0.0f ||
-       selection_.type != SelectionType::Node ||
-       selection_.instance != transform_node_)) {
-    cancelTransform();
-    blocked_until_release_ = held;
+  if (transform_node_ != 0) {
+    if (input_blocked_ || blocked_until_release_ || viewport_.width <= 0.0f ||
+        selection_.type != SelectionType::Node ||
+        selection_.instance != transform_node_ ||
+        editor_.editing() != transform_node_) {
+      cancelTransform();
+      blocked_until_release_ = held;
+    } else if (!held) {
+      editor_.commit();
+      cancelTransform();
+    }
   }
   if ((!held || io.AppFocusLost) && ImGui::GetActiveID() == input_item_id_ &&
       input_item_id_ != 0) {
     ImGui::ClearActiveID();
   }
-  frame_index_ = frame;
   texture_ = texture;
   preview_ = preview;
   input_item_id_ = 0;
@@ -104,6 +109,30 @@ auto ViewportPanel::windowFlags() const noexcept -> ImGuiWindowFlags {
   return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 }
 
+void ViewportPanel::focusSelection() {
+  if (selection_.type != SelectionType::Node ||
+      !scene_.contains(selection_.instance) || !camera_.valid()) {
+    return;
+  }
+  const glm::vec3 pivot{scene_.node(selection_.instance).worldTransform()[3]};
+  auto pose = camera_.snapshot();
+  const float depth = glm::length(pivot - pose.pos);
+  if (!std::isfinite(depth)) {
+    return;
+  }
+  const float margin = (pose.farPlane - pose.nearPlane) * 0.05f;
+  const float closest =
+      std::min(pose.nearPlane * 2.0f, pose.nearPlane + margin);
+  const float distance = std::clamp(depth, closest, pose.farPlane - margin);
+  pose.pos = pivot - camera_.front() * distance;
+  if (pose.isValid()) {
+    camera_.restore(pose);
+    show({}, VK_IMAGE_ASPECT_COLOR_BIT);
+    openRef() = true;
+    ImGui::SetWindowFocus(name().c_str());
+  }
+}
+
 void ViewportPanel::render() {
   const auto &style = ImGui::GetStyle();
   const float available = ImGui::GetContentRegionAvail().x;
@@ -111,9 +140,11 @@ void ViewportPanel::render() {
       ImGui::CalcTextSize("View").x + style.FramePadding.x * 2.0f;
   const float height = ImGui::GetFrameHeight();
   const float toolsWidth = height * 3.0f;
+  const bool editable = output_.empty() && selection_.type == SelectionType::Node &&
+                        scene_.contains(selection_.instance);
   const float inlineWidth = available - viewWidth - style.ItemSpacing.x;
   const bool inlineView = inlineWidth >= height * 2.0f;
-  const bool inlineTools =
+  const bool inlineTools = editable &&
       inlineWidth - toolsWidth - style.ItemSpacing.x >= height * 2.0f;
   const float outputWidth = inlineTools
                                 ? inlineWidth - toolsWidth - style.ItemSpacing.x
@@ -189,63 +220,60 @@ void ViewportPanel::render() {
         depth_range_ = {0.0f, 1.0f};
       }
     }
+    if (editable) {
+      ImGui::SeparatorText("Transform");
+      if (ImGui::MenuItem("Focus Selection")) {
+        focusSelection();
+      }
+      if (!inlineTools) {
+        if (ImGui::MenuItem("Move", nullptr,
+                            transform_operation_ == ImGuizmo::TRANSLATE)) {
+          transform_operation_ = ImGuizmo::TRANSLATE;
+        }
+        if (ImGui::MenuItem("Rotate", nullptr,
+                            transform_operation_ == ImGuizmo::ROTATE)) {
+          transform_operation_ = ImGuizmo::ROTATE;
+        }
+        if (ImGui::MenuItem("Scale", nullptr,
+                            transform_operation_ == ImGuizmo::SCALE)) {
+          transform_operation_ = ImGuizmo::SCALE;
+        }
+      }
+      ImGui::Checkbox("Local axes", &local_axes_);
+      ImGui::Checkbox("Snapping", &snapping_);
+      if (snapping_) {
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        ImGui::DragFloat("Move step", &snap_steps_.x, 0.01f, 0.001f, 1000.0f,
+                         "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        ImGui::DragFloat("Angle step", &snap_steps_.y, 1.0f, 1.0f, 180.0f,
+                         "%.0f°", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0f);
+        ImGui::DragFloat("Scale step", &snap_steps_.z, 0.01f, 0.001f, 10.0f,
+                         "%.3f", ImGuiSliderFlags_AlwaysClamp);
+      }
+    }
     ImGui::EndPopup();
   }
-  if (inlineTools) {
-    ImGui::SameLine();
+  if (!inlineTools) {
+    ImGui::Separator();
+    drawOutput();
+    return;
   }
+  ImGui::SameLine();
   const float toolWidth = std::clamp(ImGui::GetContentRegionAvail().x / 3.0f,
                                      ImGui::GetFontSize(), height);
   const ImVec2 buttonSize{toolWidth, height};
   const auto toolbarMin = ImGui::GetCursorScreenPos();
   const ImVec2 toolbarMax{toolbarMin.x + toolWidth * 3.0f,
                           toolbarMin.y + height};
-  auto &draw = *ImGui::GetWindowDrawList();
-  const float inset = style.ItemInnerSpacing.y * 0.5f;
-  draw.AddRectFilled(toolbarMin, toolbarMax,
-                     ImGui::GetColorU32(ImGuiCol_FrameBg, 0.85f),
-                     style.FrameRounding);
-  draw.AddRect(toolbarMin, toolbarMax,
-               ImGui::GetColorU32(ImGuiCol_Border, 0.65f), style.FrameRounding);
-
-  const bool editable = output_.empty() &&
-                        selection_.type == SelectionType::Node &&
-                        scene_.contains(selection_.instance);
   ImGui::BeginGroup();
-  ImGui::BeginDisabled(!editable || transform_node_ != 0);
-  const auto tool = [this, &draw, buttonSize, inset,
-                     &style](const char *icon, const char *label,
-                             ImGuizmo::OPERATION mode) -> void {
-    if (ImGui::InvisibleButton(label, buttonSize, ImGuiButtonFlags_EnableNav)) {
+  ImGui::BeginDisabled(transform_node_ != 0 || editor_.editing() != 0);
+  const auto tool = [this, buttonSize](const char *icon, const char *label,
+                                       ImGuizmo::OPERATION mode) -> void {
+    if (panelIconButton(icon, label, buttonSize, transform_operation_ == mode)) {
       transform_operation_ = mode;
     }
-    if (!ImGui::IsItemVisible()) {
-      return;
-    }
-
-    const bool selected = transform_operation_ == mode;
-    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
-    const auto min = ImGui::GetItemRectMin();
-    const auto max = ImGui::GetItemRectMax();
-    if (selected || hovered) {
-      const auto fill = selected ? ImGuiCol_Header : ImGuiCol_HeaderHovered;
-      draw.AddRectFilled({min.x + inset, min.y + inset},
-                         {max.x - inset, max.y - inset},
-                         ImGui::GetColorU32(fill), style.FrameRounding);
-    }
-
-    unsigned int codepoint = 0;
-    ImTextCharFromUtf8(&codepoint, icon, nullptr);
-    const auto &glyph =
-        *ImGui::GetFontBaked()->FindGlyph(static_cast<ImWchar>(codepoint));
-    const ImVec2 position{
-        std::round((min.x + max.x - glyph.X0 - glyph.X1) * 0.5f),
-        std::round((min.y + max.y - glyph.Y0 - glyph.Y1) * 0.5f)};
-    const auto color = selected
-                           ? ImGuiCol_TextLink
-                           : (hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-    draw.AddText(position, ImGui::GetColorU32(color), icon);
-    ImGui::SetItemTooltip("%s", label);
   };
   tool(icons::move, "Move", ImGuizmo::TRANSLATE);
   ImGui::SameLine(0.0f, 0.0f);
@@ -257,6 +285,7 @@ void ViewportPanel::render() {
   transform_controls_hovered_ =
       ImGui::IsWindowHovered() &&
       ImGui::IsMouseHoveringRect(toolbarMin, toolbarMax);
+  ImGui::Separator();
   drawOutput();
 }
 
@@ -292,10 +321,8 @@ void ViewportPanel::drawOutput() {
         return entry.first.get().name() == output_ && entry.second == aspect_;
       });
   if (selected != outputs_.end() && preview_) {
-    const auto &target = selected->first.get()
-                             .capability<exec::RenderTargetCapability>()
-                             ->get()
-                             .target(frame_index_);
+    const auto &target =
+        selected->first.get().resource<const pipe::OffscreenTarget>()->get();
     const auto &attachment = aspect_ == VK_IMAGE_ASPECT_DEPTH_BIT
                                  ? target.depthStencil()
                                  : target.color();
@@ -352,7 +379,7 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   const auto parent = scene_.parent(id);
   const auto parentModel =
       parent == 0 ? glm::mat4{1.0f} : scene_.node(parent).worldTransform();
-  auto &node = scene_.node(id);
+  const auto &node = scene_.node(id);
   auto model = parentModel * node.transform();
   const glm::vec3 pivot(model[3]);
   const auto view = camera_.view();
@@ -397,7 +424,8 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   }
 
   const ImVec2 end{position.x + size.x, position.y + size.y};
-  const bool canStart = ImGui::IsWindowHovered() && !ImGui::IsAnyItemActive() &&
+  const bool canStart = !editor_.editing() && ImGui::IsWindowHovered() &&
+                        !ImGui::IsAnyItemActive() &&
                         ImGui::IsMouseHoveringRect(position, end);
   ImGuizmo::PushID(this);
   ImGuizmo::SetDrawlist(&draw);
@@ -406,17 +434,30 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   ImGuizmo::SetGizmoSizeClipSpace(
       std::min(0.25f, ImGui::GetFontSize() * 8.0f / std::max(size.x, size.y)));
   ImGuizmo::Enable(dragging || canStart);
-  const bool changed =
-      ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
-                           operation, ImGuizmo::WORLD, glm::value_ptr(model));
-  transform_node_ = ImGuizmo::IsUsing() ? selection_.instance : 0;
-  if (!dragging && transform_node_ != 0 && operation == ImGuizmo::TRANSLATE) {
+  const float step = operation == ImGuizmo::TRANSLATE ? snap_steps_.x
+                     : operation == ImGuizmo::ROTATE  ? snap_steps_.y
+                                                      : snap_steps_.z;
+  const glm::vec3 snap{step};
+  const bool changed = ImGuizmo::Manipulate(
+      glm::value_ptr(view), glm::value_ptr(projection), operation,
+      local_axes_ ? ImGuizmo::LOCAL : ImGuizmo::WORLD, glm::value_ptr(model),
+      nullptr, snapping_ ? glm::value_ptr(snap) : nullptr);
+  const bool usingGizmo = ImGuizmo::IsUsing();
+  if (!dragging && usingGizmo) {
+    editor_.begin(id);
+    editor_.preview(node.transform());
+    transform_node_ = id;
+  }
+  if (!dragging && usingGizmo && operation == ImGuizmo::TRANSLATE) {
     const auto handle = ImGuizmo::GetActiveHandleType();
     auto normal = camera_.front();
     if (handle >= ImGuizmo::MT_MOVE_X && handle <= ImGuizmo::MT_MOVE_XY) {
       const auto axis = (handle - ImGuizmo::MT_MOVE_X) % 3;
       normal = glm::vec3{0.0f};
       normal[axis] = 1.0f;
+      if (local_axes_) {
+        normal = glm::normalize(glm::vec3(model[axis]));
+      }
       if (handle <= ImGuizmo::MT_MOVE_Z) {
         const auto offset = pivot - camera_.pos();
         normal = glm::normalize(offset - normal * glm::dot(offset, normal));
@@ -426,7 +467,7 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
   }
   ImGuizmo::Enable(true);
   ImGuizmo::PopID();
-  if (changed) {
+  if (changed && transform_node_ != 0) {
     const auto nextClip = projection * view * model[3];
     if (!(nextClip.w > 0.0f && nextClip.z >= 0.0f &&
           nextClip.z <= nextClip.w)) {
@@ -439,13 +480,18 @@ void ViewportPanel::drawTransform(ImDrawList &draw, ImVec2 position,
     const auto basis = glm::determinant(glm::mat3{local});
     if (std::isfinite(translation.x) && std::isfinite(translation.y) &&
         std::isfinite(translation.z) && std::isfinite(basis) && basis != 0.0f) {
-      node.transform(local);
+      editor_.preview(local);
     }
+  }
+  if (dragging && !usingGizmo) {
+    editor_.commit();
+    cancelTransform();
   }
 }
 
 void ViewportPanel::cancelTransform() noexcept {
   if (transform_node_ != 0) {
+    editor_.cancel();
     ImGuizmo::PushID(this);
     ImGuizmo::Enable(false);
     ImGuizmo::Enable(true);

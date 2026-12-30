@@ -3,7 +3,6 @@
 #include "vulkgraph/core/device.hh"
 #include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
 #include "vulkgraph/exec/capabilities/render_target.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/exec/pass.hh"
 #include "vulkgraph/pipe/graphics_pipeline.hh"
 #include "vulkgraph/pipe/targets/offscreen.hh"
@@ -124,7 +123,7 @@ class RasterPass final : public Pass,
 public:
   explicit RasterPass(std::string name, const core::Device &device,
                       pipe::PipelineCache &pipelineCache,
-                      const scene::Scene &scene, Executor &executor);
+                      const scene::Scene &scene);
   ~RasterPass() override;
 
   RasterPass(const RasterPass &) = delete;
@@ -138,18 +137,14 @@ private:
     return VK_QUEUE_GRAPHICS_BIT;
   }
 
-  void onCreate() override;
-  void onDestroy() noexcept override;
-  void record() override;
-  void resize(VkExtent2D framebuffer) override;
+  void onRecord(VkCommandBuffer commands) override;
 
   // dependencies
-  const core::Device &device_;
   const scene::Scene &scene_;
-  Executor &executor_;
 
   // components
-  RasterPassDesc desc_{};
+  pipe::GraphicsPipelineDesc pipeline_desc_{};
+  pipe::OffscreenTargetDesc target_desc_{};
 
   // helpers
   void validate(const RasterPassDesc &desc) const;

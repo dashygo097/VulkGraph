@@ -73,20 +73,13 @@ class MMulApplication final : public ComputeApplication {
         .dispatch2D(LocalSize, M, LocalSize, N);
 
     auto &graph = engine().graph();
-    auto &pass =
-        graph.addPass<ComputePass>("mmul", engine().executor(),
-                                   engine().device(), engine().pipelineCache());
+    auto &pass = graph.addPass<ComputePass>("mmul", engine().device(),
+                                            engine().pipelineCache());
     pass.update(passDesc);
     pass.bind(0, 0, *input_A_)
         .bind(0, 1, *input_B_)
         .bind(0, 2, *output_C_)
         .bind(1, 0, *params_);
-    pass.read(*input_A_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-              VK_ACCESS_SHADER_READ_BIT)
-        .read(*input_B_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-              VK_ACCESS_SHADER_READ_BIT)
-        .write(*output_C_, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-               VK_ACCESS_SHADER_WRITE_BIT);
     graph.readback(*output_C_);
   }
 
@@ -116,7 +109,9 @@ class MMulApplication final : public ComputeApplication {
           {.name = "cpu", .milliseconds = timer().elapsedMilliseconds()});
     }
 
-    const auto cpuStats = ProfileReport::aggregate(cpuRuns).cpuSamples.front();
+    const auto cpuStats =
+        ProfileReport::aggregate({cpuRuns.cbegin(), cpuRuns.cend()})
+            .cpuSamples.front();
 
     for (uint32_t i = 0; i < M * N; ++i) {
       if (!std::isfinite(gpuResult[i]) ||

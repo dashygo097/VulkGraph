@@ -82,26 +82,67 @@ inline void panelHeading(std::string_view title,
   ImGui::PopFont();
 }
 
-inline constexpr float treeIndentScale = 0.5f;
+inline constexpr float treeIndentScale = 0.55f;
 
 inline auto rowTextY(float center) -> float {
-  const auto &cap = *ImGui::GetFontBaked()->FindGlyph('H');
-  return std::round(center - (cap.Y0 + cap.Y1) * 0.5f);
+  if (const auto *cap = ImGui::GetFontBaked()->FindGlyphNoFallback('H')) {
+    return std::round(center - (cap->Y0 + cap->Y1) * 0.5f);
+  }
+  return std::round(center - ImGui::GetFontSize() * 0.5f);
 }
 
-inline auto panelSelectable(const char *label, bool selected) -> bool {
+inline auto panelIconButton(const char *icon, const char *label, ImVec2 size,
+                            bool selected = false) -> bool {
+  const bool pressed = ImGui::InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
+  if (ImGui::IsItemVisible()) {
+    const auto min = ImGui::GetItemRectMin();
+    const auto max = ImGui::GetItemRectMax();
+    auto *draw = ImGui::GetWindowDrawList();
+    const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
+    const auto background = selected ? ImGuiCol_Header
+                          : ImGui::IsItemActive() ? ImGuiCol_ButtonActive
+                          : hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button;
+    draw->AddRectFilled(min, max, ImGui::GetColorU32(background),
+                        ImGui::GetStyle().FrameRounding);
+    const auto color = ImGui::GetColorU32(selected ? ImGuiCol_TextLink : ImGuiCol_Text);
+    unsigned int codepoint = 0;
+    ImTextCharFromUtf8(&codepoint, icon, nullptr);
+    if (const auto *glyph = ImGui::GetFontBaked()->FindGlyphNoFallback(
+            static_cast<ImWchar>(codepoint))) {
+      draw->AddText({std::round((min.x + max.x - glyph->X0 - glyph->X1) * 0.5f),
+                     std::round((min.y + max.y - glyph->Y0 - glyph->Y1) * 0.5f)},
+                    color, icon);
+    } else {
+      const auto extent = ImGui::CalcTextSize(label, label + 1);
+      draw->AddText({(min.x + max.x - extent.x) * 0.5f,
+                     rowTextY((min.y + max.y) * 0.5f)}, color, label, label + 1);
+    }
+    if (ImGui::IsItemFocused()) {
+      draw->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_NavCursor),
+                    ImGui::GetStyle().FrameRounding);
+    }
+  }
+  ImGui::SetItemTooltip("%s", label);
+  return pressed;
+}
+
+inline auto panelSelectable(const char *label, bool selected,
+                            ImGuiSelectableFlags flags = 0) -> bool {
   const float x = ImGui::GetCursorScreenPos().x;
+  const float columnEnd = x + ImGui::GetContentRegionAvail().x;
   const char *end = ImGui::FindRenderedTextEnd(label);
   const auto size = ImGui::CalcTextSize(label, end);
   ImGui::PushID(label);
   const bool pressed =
       ImGui::Selectable("##option", selected,
-                        ImGuiSelectableFlags_SpanAvailWidth, {size.x, size.y});
+                        flags | ImGuiSelectableFlags_SpanAvailWidth,
+                        {size.x, ImGui::GetFrameHeight()});
   ImGui::PopID();
   if (ImGui::IsItemVisible()) {
     const auto min = ImGui::GetItemRectMin();
     const auto max = ImGui::GetItemRectMax();
-    const float right = max.x - ImGui::GetStyle().ItemSpacing.x * 0.5f;
+    const float right = std::min(max.x, columnEnd) -
+                        ImGui::GetStyle().ItemInnerSpacing.x;
     if (x < right) {
       ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),
                                 {x, rowTextY((min.y + max.y) * 0.5f)},
@@ -164,19 +205,20 @@ inline auto treeRow(const char *id, std::string_view name, const char *icon,
   const auto max = ImGui::GetItemRectMax();
   const float center = (min.y + max.y) * 0.5f;
   const float y = rowTextY(center);
-  const float column = start + em + padding.x * 2.0f;
+  const float column = start + em + padding.x;
   unsigned int codepoint = 0;
   ImTextCharFromUtf8(&codepoint, icon, nullptr);
-  const auto &glyph =
-      *ImGui::GetFontBaked()->FindGlyph(static_cast<ImWchar>(codepoint));
-  const ImVec2 iconPosition{
-      std::round(column + (em - glyph.X0 - glyph.X1) * 0.5f),
-      std::round(center - (glyph.Y0 + glyph.Y1) * 0.5f)};
   const ImVec2 label{column + em + gap, y};
   float right = max.x - padding.x;
   auto *draw = ImGui::GetWindowDrawList();
   draw->PushClipRect(min, max, true);
-  draw->AddText(iconPosition, iconColor, icon);
+  if (const auto *glyph = ImGui::GetFontBaked()->FindGlyphNoFallback(
+          static_cast<ImWchar>(codepoint))) {
+    const ImVec2 iconPosition{
+        std::round(column + (em - glyph->X0 - glyph->X1) * 0.5f),
+        std::round(center - (glyph->Y0 + glyph->Y1) * 0.5f)};
+    draw->AddText(iconPosition, iconColor, icon);
+  }
   if (!detail.empty()) {
     const float width =
         ImGui::CalcTextSize(detail.data(), detail.data() + detail.size()).x;

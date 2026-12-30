@@ -1,90 +1,51 @@
 #include "vulkgraph/exec/passes/present.hh"
 #include "shaders/present.frag.hh"
 #include "shaders/present.vert.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
-#include "vulkgraph/pipe/graphics_pipeline.hh"
-#include "vulkgraph/pipe/targets/swapchain.hh"
 #include <utility>
 
 namespace vulkgraph::exec {
 
-PresentPass::PresentPass(std::string name, Executor &executor,
-                         const core::Device &device,
+PresentPass::PresentPass(std::string name, const core::Device &device,
                          pipe::PipelineCache &pipelineCache,
-                         const core::Swapchain &swapchain)
-    : Pass(std::move(name)), DescriptorCapability(device),
-      PresentCapability(executor, device, swapchain),
-      pipeline_(device, layout_, pipelineCache) {}
+                         const core::Swapchain &swapchain, const Pass &source)
+    : Pass(std::move(name)),
+      GraphicsPipelineCapability(device, pipelineCache, pipeline_desc_,
+                                 Pass::name()),
+      PresentCapability(device, swapchain, clear_), source_(source) {
+  add(static_cast<PresentCapability &>(*this));
+  add(static_cast<GraphicsPipelineCapability &>(*this));
+  dependsOn(source_);
+}
 
-PresentPass::~PresentPass() { destroy(); }
+PresentPass::~PresentPass() = default;
 
 void PresentPass::update(const PresentPassDesc &desc) {
   ensureConfigurable();
-  if (pipeline_.valid()) {
-    VULKGRAPH_EXEC_ERROR(
-        "PresentPass '{}' must be destroyed before updating its "
-        "configuration",
-        name());
-  }
+  clear_ = desc.colorClear;
 
   auto pipeline = pipe::GraphicsPipelineDesc::fullscreen("present");
-  pipeline.rendering(target_.format());
-  pipeline
+
+  pipeline.rendering(format())
       .vertexShader(res::ShaderModuleDesc::vertexGlslSource(
           shaders::present_vert, "present.vert"))
       .fragmentShader(res::ShaderModuleDesc::fragmentGlslSource(
           shaders::present_frag, "present.frag"));
 
-  pipeline_.update(pipeline);
-
-  resetDescriptors();
-  for (const auto &module : pipeline_.shaderModules()) {
-    reflectDescriptors(*module->reflection());
+  pipeline_desc_ = std::move(pipeline);
+  Pass::update();
+  const auto target = source_.resource<const pipe::OffscreenTarget>();
+  if (!target) {
+    VULKGRAPH_EXEC_ERROR("Presentation source '{}' has no render target",
+                         source_.name());
   }
-  allocateDescriptors(executor_.framesInFlight());
-
-  pipeline_.create();
-  desc_ = desc;
+  bind(0, 0, target->get());
 }
 
-void PresentPass::onCreate() {
-  createDescriptors();
-  updateTarget({.colorClear = desc_.colorClear});
-  if (pipeline_.colorFormats().front() != target_.format()) {
-    auto pipeline = pipe::GraphicsPipelineDesc::fullscreen("present");
-    pipeline.rendering(target_.format()).shadersList(pipeline_.shaders());
-    pipeline_.update(pipeline);
-    pipeline_.create();
-  } else if (!pipeline_.valid()) {
-    pipeline_.create();
-  }
-}
+void PresentPass::resizing(VkExtent2D) { pipeline_desc_.rendering(format()); }
 
-void PresentPass::onDestroy() noexcept {
-  destroyTarget();
-  pipeline_.destroy();
-  destroyDescriptors();
-}
-
-void PresentPass::resize(VkExtent2D) { onCreate(); }
-
-void PresentPass::record() {
-  if (!pipeline_.valid()) {
-    VULKGRAPH_EXEC_ERROR("PresentPass recorded before create");
-  }
-
-  const auto frame = executor_.frameSlot();
-  flushDescriptors(frame);
-  executor_.beginRendering(target_, imageIndex());
-  executor_.bindPipeline(pipeline_, layout_);
-
-  const auto handle = descriptorSets(frame).front().set();
-  vkCmdBindDescriptorSets(executor_.commandBuffer(),
-                          VK_PIPELINE_BIND_POINT_GRAPHICS, layout_.layout(), 0,
-                          1, &handle, 0, nullptr);
-  executor_.draw(3);
-  executor_.endRendering();
+void PresentPass::onRecord(VkCommandBuffer commands) {
+  vkCmdDraw(commands, 3, 1, 0, 0);
 }
 
 } // namespace vulkgraph::exec

@@ -1,7 +1,5 @@
 #include "vulkgraph/ui/components/exec_graph_panel.hh"
 #include "panel_text.hh"
-#include "vulkgraph/exec/capabilities/graphics_pipeline.hh"
-#include "vulkgraph/exec/capabilities/render_target.hh"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -44,8 +42,8 @@ void ExecGraphPanel::attachGraph(const exec::Graph &graph,
     indices.emplace(pass.get().name(), passes_.size());
     passes_.push_back({
         pass,
-        pass.get().capability<exec::GraphicsPipelineCapability>().has_value(),
-        pass.get().capability<exec::RenderTargetCapability>().has_value(),
+        pass.get().resource<const pipe::GraphicsPipeline>().has_value(),
+        pass.get().resource<const pipe::OffscreenTarget>().has_value(),
         &pass.get() == &output,
         std::move(dependencies),
         0,

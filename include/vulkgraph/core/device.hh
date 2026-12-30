@@ -73,6 +73,10 @@ public:
       -> const std::vector<std::string> & {
     return enabled_extensions_;
   }
+  [[nodiscard]] auto commandFamilies() const noexcept
+      -> const std::vector<uint32_t> & {
+    return command_families_;
+  }
   [[nodiscard]] auto queueFamilies() const noexcept
       -> const std::vector<VkQueueFamilyProperties> & {
     return queue_families_;
@@ -161,6 +165,7 @@ private:
   std::vector<std::string> enabled_extensions_{};
 
   std::vector<VkQueueFamilyProperties> queue_families_{};
+  std::vector<uint32_t> command_families_{};
   uint32_t graphics_family_{VK_QUEUE_FAMILY_IGNORED};
   uint32_t present_family_{VK_QUEUE_FAMILY_IGNORED};
   uint32_t compute_family_{VK_QUEUE_FAMILY_IGNORED};

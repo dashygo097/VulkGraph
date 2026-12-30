@@ -12,6 +12,7 @@
 
 namespace {
 
+using vulkgraph::exec::Pass;
 using vulkgraph::exec::RasterPass;
 using vulkgraph::exec::RasterPassDesc;
 using vulkgraph::res::ShaderModuleDesc;
@@ -65,10 +66,9 @@ private:
     engine().scene().add("triangle");
   }
 
-  void buildGraph() override {
+  auto buildGraph() -> const Pass & override {
     auto desc = RasterPassDesc::offscreen("triangle", VK_FORMAT_R8G8B8A8_UNORM,
                                           CanvasVBO::vertexInputDesc());
-    desc.target = desc.target.resolve(engine().swapchain().extent2D());
     desc.clearColor(0.025f, 0.035f, 0.055f, 1.0f);
     desc.pipeline.noCull()
         .vertexShader(ShaderModuleDesc::vertexGlslSource(vertexShader))
@@ -76,9 +76,9 @@ private:
 
     auto &triangle = engine().graph().addPass<RasterPass>(
         "triangle", engine().device(), engine().pipelineCache(),
-        engine().scene(), engine().executor());
+        engine().scene());
     triangle.update(desc);
-    engine().present(triangle);
+    return triangle;
   }
 
   [[nodiscard]] auto shouldClose() const -> bool override {

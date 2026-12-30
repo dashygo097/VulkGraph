@@ -496,9 +496,9 @@ auto ShaderEditor::makeEditor() -> TextEditor {
   return ed;
 }
 
-ShaderEditor::ShaderEditor(ImFont &codeFont, const core::Device &device)
+ShaderEditor::ShaderEditor(ImFont &codeFont)
     : UiComponent("Shader Editor", true, PanelRegion::Workspace),
-      code_font_(codeFont), device_(device), vert_editor_(makeEditor()),
+      code_font_(codeFont), vert_editor_(makeEditor()),
       frag_editor_(makeEditor()) {}
 
 void ShaderEditor::attachGraph(exec::Graph &graph) {
@@ -506,10 +506,8 @@ void ShaderEditor::attachGraph(exec::Graph &graph) {
   const auto passes = graph.passes();
   pipeline_sources_.reserve(passes.size());
   for (const auto &pass : passes) {
-    const auto capability =
-        pass.get().capability<exec::GraphicsPipelineCapability>();
-    if (capability) {
-      pipeline_sources_.push_back({pass.get(), capability->get()});
+    if (pass.get().resource<pipe::GraphicsPipeline>()) {
+      pipeline_sources_.push_back(pass);
     }
   }
   if (loaded_target_key_.empty()) {
@@ -523,16 +521,19 @@ void ShaderEditor::detachGraph() noexcept { pipeline_sources_.clear(); }
 
 void ShaderEditor::update() {
   reloadFromPipelineIfChanged();
-  const auto targets = collectTargets();
-  refreshFileBackedShaders(targets);
+  const double now = ImGui::GetTime();
+  if (now - last_file_probe_time_ >= 0.25) {
+    last_file_probe_time_ = now;
+    refreshFileBackedShaders(collectTargets());
+  }
 }
 
 auto ShaderEditor::collectTargets() -> std::vector<PipelineTarget> {
   std::vector<PipelineTarget> targets{};
 
   for (const auto &source : pipeline_sources_) {
-    const auto &pass = source.pass.get();
-    auto pipeline = source.capability.get().pipeline();
+    const auto &pass = source.get();
+    auto pipeline = pass.resource<pipe::GraphicsPipeline>();
     if (!pipeline) {
       continue;
     }
@@ -567,18 +568,18 @@ auto ShaderEditor::activeTarget() -> std::optional<PipelineTarget> {
 }
 
 auto ShaderEditor::activePipeline()
-    -> std::optional<std::reference_wrapper<pipe::GraphicsPipeline>> {
+    -> std::optional<std::reference_wrapper<const pipe::GraphicsPipeline>> {
   const auto target = activeTarget();
   if (!target) {
     return std::nullopt;
   }
 
-  return target->pipeline;
+  return std::cref(target->pipeline.get());
 }
 
 auto ShaderEditor::hasPipeline() const -> bool {
   for (const auto &source : pipeline_sources_) {
-    if (source.capability.get().pipeline()) {
+    if (source.get().resource<pipe::GraphicsPipeline>()) {
       return true;
     }
   }
@@ -713,9 +714,9 @@ auto ShaderEditor::shaderSource(
 }
 
 void ShaderEditor::reloadFromPipelineIfChanged() {
-  auto pipeline = activePipeline();
+  const auto target = activeTarget();
 
-  if (!pipeline) {
+  if (!target) {
     if (!loaded_target_key_.empty()) {
       reloadFromPipeline();
     }
@@ -723,9 +724,10 @@ void ShaderEditor::reloadFromPipelineIfChanged() {
     return;
   }
 
-  const auto &shaders = pipeline->get().shaders();
-  if (loaded_target_key_ != activeTargetKey() ||
-      loaded_revision_ != pipeline->get().revision() ||
+  const auto &pipeline = target->pipeline.get();
+  const auto &shaders = pipeline.shaders();
+  if (loaded_target_key_ != target->label() ||
+      loaded_revision_ != pipeline.revision() ||
       vert_file_.path !=
           shaderPath(findShader(shaders, VK_SHADER_STAGE_VERTEX_BIT)) ||
       frag_file_.path !=
@@ -821,12 +823,6 @@ void ShaderEditor::reloadFromPipeline() {
 
 void ShaderEditor::refreshFileBackedShaders(
     const std::vector<PipelineTarget> &targets) {
-  const double now = ImGui::GetTime();
-  const bool probeContent = now - last_file_probe_time_ >= 0.25;
-  if (probeContent) {
-    last_file_probe_time_ = now;
-  }
-
   struct FileChange {
     std::filesystem::file_time_type writeTime{};
     std::string diskText{};
@@ -863,18 +859,12 @@ void ShaderEditor::refreshFileBackedShaders(
   };
 
   auto changedFile =
-      [probeContent](
-          const ShaderEditorFileState &state) -> std::optional<FileChange> {
+      [](const ShaderEditorFileState &state) -> std::optional<FileChange> {
     if (!state.file_backed) {
       return std::nullopt;
     }
 
     const auto time = fileWriteTime(state.path);
-    const bool timeChanged = time && *time != state.write_time;
-    if (!timeChanged && !probeContent) {
-      return std::nullopt;
-    }
-
     std::error_code error;
     const auto diskText = util::File::readText(state.path, error);
     if (error || diskText == state.disk_text) {
@@ -962,7 +952,7 @@ void ShaderEditor::refreshFileBackedShaders(
     }
 
     try {
-      apply(target, std::move(candidate));
+      pipeline.reload(std::move(candidate));
       if (active) {
         loaded_revision_ = pipeline.revision();
       }
@@ -975,29 +965,6 @@ void ShaderEditor::refreshFileBackedShaders(
       vert_file_ = state.vert;
       frag_file_ = state.frag;
     }
-  }
-}
-
-void ShaderEditor::apply(const PipelineTarget &target,
-                         std::vector<pipe::GraphicsShaderStageDesc> shaders) {
-  auto &pipeline = target.pipeline.get();
-  std::vector<std::unique_ptr<res::ShaderModule>> modules;
-  modules.reserve(shaders.size());
-  for (const auto &shader : shaders) {
-    auto module = std::make_unique<res::ShaderModule>(device_);
-    module->update(shader.module);
-    modules.push_back(std::move(module));
-  }
-
-  device_.waitIdle();
-  pipeline.shaders().swap(shaders);
-  pipeline.shaderModules().swap(modules);
-  try {
-    pipeline.create();
-  } catch (...) {
-    pipeline.shaders().swap(shaders);
-    pipeline.shaderModules().swap(modules);
-    throw;
   }
 }
 
@@ -1029,9 +996,9 @@ auto ShaderEditor::applyToPipeline(bool saveFiles) -> bool {
   frag->get().module.glslCompile.source = fragmentSource;
 
   try {
-    apply(*target, std::move(candidate));
+    pipeline.reload(std::move(candidate));
   } catch (const std::exception &error) {
-    setStatus("Shader compilation failed: " + std::string(error.what()), true);
+    setStatus("Shader reload failed: " + std::string(error.what()), true);
     return false;
   }
 

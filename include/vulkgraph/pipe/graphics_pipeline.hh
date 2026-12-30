@@ -1411,6 +1411,7 @@ public:
   void create();
   void destroy();
   void update(const GraphicsPipelineDesc &desc);
+  void reload(std::vector<GraphicsShaderStageDesc> shaders);
 
   [[nodiscard]] auto name() const noexcept -> const std::string & {
     return desc_.name;
@@ -1430,19 +1431,9 @@ public:
     return desc_.stencilFormat;
   }
 
-  [[nodiscard]] auto shaders() noexcept
-      -> std::vector<GraphicsShaderStageDesc> & {
-    return shaders_;
-  }
-
   [[nodiscard]] auto shaders() const noexcept
       -> const std::vector<GraphicsShaderStageDesc> & {
     return shaders_;
-  }
-
-  [[nodiscard]] auto shaderModules() noexcept
-      -> std::vector<std::unique_ptr<res::ShaderModule>> & {
-    return shader_modules_;
   }
 
   [[nodiscard]] auto shaderModules() const noexcept
@@ -1461,6 +1452,14 @@ public:
   [[nodiscard]] auto revision() const noexcept -> uint64_t { return revision_; }
 
 private:
+  [[nodiscard]] auto
+  compile(const std::vector<GraphicsShaderStageDesc> &shaders) const
+      -> std::vector<std::unique_ptr<res::ShaderModule>>;
+  [[nodiscard]] auto
+  build(const std::vector<GraphicsShaderStageDesc> &shaders,
+        const std::vector<std::unique_ptr<res::ShaderModule>> &modules) const
+      -> vk::UniquePipeline;
+
   // dependencies
   const core::Device &device_;
   const PipelineLayout &layout_;

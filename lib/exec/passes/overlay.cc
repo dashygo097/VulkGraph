@@ -1,5 +1,4 @@
 #include "vulkgraph/exec/passes/overlay.hh"
-#include "vulkgraph/exec/executor.hh"
 #include "vulkgraph/logger.hh"
 #include <algorithm>
 #include <unordered_set>
@@ -7,60 +6,35 @@
 
 namespace vulkgraph::exec {
 
-OverlayPass::OverlayPass(std::string name, Executor &executor,
-                         const core::Device &device,
+OverlayPass::OverlayPass(std::string name, const core::Device &device,
                          pipe::PipelineCache &pipelineCache,
                          const core::CommandPool &commandPool,
                          const Pass &source)
-    : Pass(std::move(name)), GraphicsPipelineCapability(device, pipelineCache),
-      executor_(executor), device_(device), command_pool_(commandPool),
-      source_(source) {
+    : Pass(std::move(name)),
+      GraphicsPipelineCapability(device, pipelineCache, pipeline_desc_,
+                                 Pass::name()),
+      RenderTargetCapability(aspects_), device_(device),
+      command_pool_(commandPool), source_(source) {
+  add(static_cast<RenderTargetCapability &>(*this));
+  add(static_cast<GraphicsPipelineCapability &>(*this));
   dependsOn(source_);
 }
 
-OverlayPass::~OverlayPass() { destroy(); }
+OverlayPass::~OverlayPass() = default;
 
 void OverlayPass::update(const OverlayPassDesc &desc) {
   ensureConfigurable();
-  if (pipeline_.valid()) {
-    VULKGRAPH_EXEC_ERROR(
-        "OverlayPass '{}' must be destroyed before updating its "
-        "configuration",
-        name());
-  }
   validate(desc);
-  auto pipeline = desc.pipeline;
-  pipeline.rendering(target(0).color().format(), validateTargets());
-  pipeline_.update(pipeline);
-  resetDescriptors();
-  for (const auto &module : pipeline_.shaderModules()) {
-    reflectDescriptors(*module->reflection());
+  pipeline_desc_ = desc.pipeline;
+  pipeline_desc_.rendering(target().color().format(), validateTargets());
+  aspects_ = VK_IMAGE_ASPECT_COLOR_BIT;
+  if (pipeline_desc_.depthFormat != VK_FORMAT_UNDEFINED) {
+    aspects_ |= VK_IMAGE_ASPECT_DEPTH_BIT;
   }
-  allocateDescriptors(executor_.framesInFlight());
-  pipeline_.create();
-  desc_ = desc;
-}
-
-void OverlayPass::onCreate() {
-  validate(desc_);
-  if (!pipeline_.valid()) {
-    auto pipeline = desc_.pipeline;
-    pipeline.rendering(target(0).color().format(), validateTargets());
-    pipeline_.update(pipeline);
-    pipeline_.create();
+  if (pipeline_desc_.stencilFormat != VK_FORMAT_UNDEFINED) {
+    aspects_ |= VK_IMAGE_ASPECT_STENCIL_BIT;
   }
-  createDescriptors();
-  if (mesh_) {
-    const auto &mesh = mesh_->get();
-    line_indices_ = createIndices(mesh.indexBuffer());
-    mesh_revision_ = mesh.revision();
-  }
-}
-
-void OverlayPass::onDestroy() noexcept {
-  line_indices_.reset();
-  pipeline_.destroy();
-  destroyDescriptors();
+  Pass::update();
 }
 
 auto OverlayPass::mesh(const scene::Mesh &mesh, uint32_t instances,
@@ -75,8 +49,7 @@ auto OverlayPass::mesh(const scene::Mesh &mesh, uint32_t instances,
     VULKGRAPH_EXEC_ERROR(
         "OverlayPass '{}' requires triangle-list source meshes", name());
   }
-  if (pipeline_.valid() &&
-      (!mesh_ || &mesh_->get() != &mesh || mesh_revision_ != mesh.revision())) {
+  if (!mesh_ || &mesh_->get() != &mesh || mesh_revision_ != mesh.revision()) {
     auto next = createIndices(triangles);
     if (line_indices_) {
       device_.waitIdle();
@@ -98,85 +71,75 @@ void OverlayPass::clear() {
   mesh_.reset();
 }
 
-auto OverlayPass::target(uint32_t frameIndex) const
-    -> const pipe::OffscreenTarget & {
-  const auto target = source_.capability<RenderTargetCapability>();
+auto OverlayPass::target() const -> const pipe::OffscreenTarget & {
+  const auto target = source_.resource<const pipe::OffscreenTarget>();
   if (!target) {
     VULKGRAPH_EXEC_ERROR("Overlay source '{}' has no render target",
                          source_.name());
   }
-  return target->get().target(frameIndex);
+  return target->get();
 }
 
-void OverlayPass::record() {
-  if (!pipeline_.valid()) {
-    VULKGRAPH_EXEC_ERROR("OverlayPass '{}' recorded before create", name());
-  }
+auto OverlayPass::onPrepare(VkCommandBuffer) -> bool {
   if (!visible_ || !mesh_) {
-    return;
+    return false;
   }
 
-  if (!line_indices_) {
-    VULKGRAPH_EXEC_ERROR("OverlayPass '{}' selected mesh has no line indices",
-                         name());
-  }
   const auto &mesh = mesh_->get();
-  if (mesh_revision_ != mesh.revision()) {
+  if (!line_indices_ || mesh_revision_ != mesh.revision()) {
     auto next = createIndices(mesh.indexBuffer());
-    device_.waitIdle();
+    if (line_indices_) {
+      device_.waitIdle();
+    }
     line_indices_ = std::move(next);
     mesh_revision_ = mesh.revision();
   }
-  const auto &output = target(executor_.frameSlot());
-  VkImageAspectFlags aspects = VK_IMAGE_ASPECT_COLOR_BIT;
-  if (pipeline_.depthFormat() != VK_FORMAT_UNDEFINED) {
-    aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
+  return true;
+}
+
+void OverlayPass::onRecord(VkCommandBuffer commands) {
+  const auto &mesh = mesh_->get();
+  const auto &bindings = graphicsPipeline().vertexBindings();
+  if (!bindings.empty()) {
+    const auto &binding = bindings.front();
+    const auto &vertices = mesh.vertexBuffer();
+    const auto buffer = vertices.buffer();
+    if (bindings.size() != 1 ||
+        binding.inputRate != VK_VERTEX_INPUT_RATE_VERTEX ||
+        buffer == VK_NULL_HANDLE || vertices.vertexCount() == 0 ||
+        vertices.stride() != binding.stride) {
+      VULKGRAPH_EXEC_ERROR("Pass '{}' has an incompatible vertex buffer",
+                           name());
+    }
+    constexpr VkDeviceSize offset = 0;
+    vkCmdBindVertexBuffers(commands, binding.binding, 1, &buffer, &offset);
   }
-  if (pipeline_.stencilFormat() != VK_FORMAT_UNDEFINED) {
-    aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
-  }
-  const auto frame = executor_.frameSlot();
-  flushDescriptors(frame);
-  executor_.beginRendering(output, VK_ATTACHMENT_LOAD_OP_LOAD, aspects);
-  executor_.bindPipeline(pipeline_, layout_);
-  const auto commands = executor_.commandBuffer();
-  uint32_t setIndex = 0;
-  for (const auto &set : descriptorSets(frame)) {
-    const auto handle = set.set();
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            layout_.layout(), setIndex++, 1, &handle, 0,
-                            nullptr);
-  }
-  executor_.bindVertices(mesh);
-  executor_.drawIndexed(*line_indices_, instances_, first_instance_);
-  executor_.endRendering();
+  vkCmdBindIndexBuffer(commands, line_indices_->buffer(), 0,
+                       line_indices_->indexType());
+  vkCmdDrawIndexed(commands,
+                   static_cast<uint32_t>(line_indices_->indices().size()),
+                   instances_, 0, 0, first_instance_);
 }
 
 auto OverlayPass::validateTargets() const -> VkFormat {
-  const auto &first = target(0);
-  const auto &depthState = desc_.pipeline.depthStencil;
+  const auto &output = target();
+  const auto &depthState = pipeline_desc_.depthStencil;
   const bool useDepthStencil =
       depthState.depthTestEnable || depthState.depthWriteEnable ||
       depthState.depthBoundsTestEnable || depthState.stencilTestEnable;
-  for (uint32_t frame = 0; frame < executor_.framesInFlight(); ++frame) {
-    const auto &output = target(frame);
-    if (!output.hasColor() || output.extent().width != first.extent().width ||
-        output.extent().height != first.extent().height ||
-        output.color().format() != first.color().format() ||
-        output.color().storeOp() != VK_ATTACHMENT_STORE_OP_STORE) {
-      VULKGRAPH_EXEC_ERROR(
-          "OverlayPass '{}' requires matching preserved color targets", name());
-    }
-    if (useDepthStencil &&
-        (!output.hasDepthStencil() ||
-         output.depthStencil().format() != first.depthStencil().format() ||
-         output.depthStencil().storeOp() != VK_ATTACHMENT_STORE_OP_STORE)) {
-      VULKGRAPH_EXEC_ERROR(
-          "OverlayPass '{}' requires matching preserved depth/stencil targets",
-          name());
-    }
+  if (!output.hasColor() ||
+      output.color().storeOp() != VK_ATTACHMENT_STORE_OP_STORE) {
+    VULKGRAPH_EXEC_ERROR(
+        "OverlayPass '{}' requires a preserved color attachment", name());
   }
-  return useDepthStencil ? first.depthStencil().format() : VK_FORMAT_UNDEFINED;
+  if (useDepthStencil &&
+      (!output.hasDepthStencil() ||
+       output.depthStencil().storeOp() != VK_ATTACHMENT_STORE_OP_STORE)) {
+    VULKGRAPH_EXEC_ERROR(
+        "OverlayPass '{}' requires a preserved depth/stencil attachment",
+        name());
+  }
+  return useDepthStencil ? output.depthStencil().format() : VK_FORMAT_UNDEFINED;
 }
 
 void OverlayPass::validate(const OverlayPassDesc &desc) const {
