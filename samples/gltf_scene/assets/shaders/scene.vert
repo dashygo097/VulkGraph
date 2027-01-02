@@ -35,9 +35,9 @@ layout(location = 6) flat out vec3 lightDirection;
 void main() {
     Instance object = scene.instances[gl_InstanceIndex];
     vec4 worldPosition = object.model * vec4(position, 1.0);
-#ifdef SHADOW_PASS
+    #ifdef SHADOW_PASS
     gl_Position = keyLight.viewProjection * worldPosition;
-#else
+    #else
     gl_Position = scene.viewProjection * worldPosition;
     worldNormal = transpose(inverse(mat3(object.model))) * normal;
     toEye = scene.eyePosition.xyz - worldPosition.xyz;
@@ -46,5 +46,5 @@ void main() {
     metallicRoughness = object.metallicRoughness;
     lightPosition = keyLight.viewProjection * worldPosition;
     lightDirection = keyLight.direction.xyz;
-#endif
+    #endif
 }

@@ -16,13 +16,13 @@ const uint SampleCount = 32u;
 
 vec3 environmentRadiance(vec3 direction) {
     float fill = smoothstep(0.80, 0.95,
-        dot(direction, normalize(vec3(-0.23, -0.10, 1.0))));
+            dot(direction, normalize(vec3(-0.23, -0.10, 1.0))));
     float rim = smoothstep(0.81, 0.95,
-        dot(direction, normalize(vec3(0.16, 0.44, -0.88))));
+            dot(direction, normalize(vec3(0.16, 0.44, -0.88))));
     vec3 studio = mix(vec3(0.05, 0.06, 0.08), vec3(0.17, 0.20, 0.26),
-                     0.5 + 0.5 * direction.y);
+            0.5 + 0.5 * direction.y);
     return studio + fill * vec3(0.9, 1.0, 1.2)
-                  + rim * vec3(1.2, 1.5, 2.2);
+        + rim * vec3(1.2, 1.5, 2.2);
 }
 
 vec3 fresnelSchlick(vec3 f0, float cosine) {
@@ -39,7 +39,7 @@ float keyVisibility(float nDotL) {
     vec3 projected = lightPosition.xyz / lightPosition.w;
     vec2 uv = projected.xy * 0.5 + 0.5;
     if (projected.z <= 0.0 || projected.z >= 1.0 ||
-        any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+            any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
         return 1.0;
     }
 
@@ -65,8 +65,7 @@ void main() {
     float alphaSquared = alpha * alpha;
     vec3 f0 = mix(vec3(0.04), baseColor, metallic);
 
-    vec3 axis = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0)
-                                      : vec3(1.0, 0.0, 0.0);
+    vec3 axis = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
     vec3 tangent = normalize(cross(axis, normal));
     mat3 basis = mat3(tangent, cross(normal, tangent), normal);
     vec3 reflectedLight = vec3(0.0);
@@ -81,20 +80,20 @@ void main() {
         vec3 diffuseHalf = normalize(view + diffuseDirection);
         vec3 diffuseFresnel = fresnelSchlick(f0, dot(view, diffuseHalf));
         reflectedLight += environmentRadiance(diffuseDirection) * baseColor
-            * (1.0 - metallic) * (1.0 - diffuseFresnel);
+                * (1.0 - metallic) * (1.0 - diffuseFresnel);
 
         // GGX half-vector sampling cancels the distribution term in the BRDF.
         float nDotH = sqrt((1.0 - u) / (1.0 + (alphaSquared - 1.0) * u));
         vec3 halfVector = basis * vec3(azimuth * sqrt(max(1.0 - nDotH * nDotH, 0.0)),
-                                      nDotH);
+                    nDotH);
         float vDotH = dot(view, halfVector);
         vec3 specularDirection = reflect(-view, halfVector);
         float nDotL = dot(normal, specularDirection);
         if (vDotH > 0.0 && nDotL > 0.0) {
             float weight = smithVisibility(nDotV, nDotL, alphaSquared)
-                         * (4.0 * vDotH * nDotL / nDotH);
+                    * (4.0 * vDotH * nDotL / nDotH);
             reflectedLight += environmentRadiance(specularDirection)
-                * fresnelSchlick(f0, vDotH) * weight;
+                    * fresnelSchlick(f0, vDotH) * weight;
         }
     }
 
@@ -108,12 +107,12 @@ void main() {
         float distribution = alphaSquared / (Pi * denominator * denominator);
         vec3 fresnel = fresnelSchlick(f0, dot(view, halfVector));
         vec3 specular = distribution * smithVisibility(nDotV, nDotL, alphaSquared)
-                      * fresnel;
+                * fresnel;
         vec3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * baseColor / Pi;
         hdr += (diffuse + specular) * vec3(4.5, 3.9, 3.3)
-             * nDotL * keyVisibility(nDotL);
+                * nDotL * keyVisibility(nDotL);
     }
     vec3 display = clamp((hdr * (2.51 * hdr + 0.03)) /
-                         (hdr * (2.43 * hdr + 0.59) + 0.14), 0.0, 1.0);
+                (hdr * (2.43 * hdr + 0.59) + 0.14), 0.0, 1.0);
     color = vec4(display, 1.0);
 }

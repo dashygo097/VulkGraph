@@ -8,7 +8,6 @@ RWStructuredBuffer<float> outputValues;
 
 groupshared float partial[LocalSize];
 
-// A single workgroup computes softmax over the entire input vector.
 [shader("compute")]
 [numthreads(LocalSize, 1, 1)]
 void main(uint3 groupThreadId: SV_GroupThreadID) {
@@ -32,7 +31,6 @@ void main(uint3 groupThreadId: SV_GroupThreadID) {
   }
 
   const float maximum = partial[0];
-  // Every lane must read the maximum before the shared scratch is reused.
   GroupMemoryBarrierWithGroupSync();
 
   float localSum = 0.0;

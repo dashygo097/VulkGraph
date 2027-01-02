@@ -12,7 +12,6 @@ layout(set = 0, binding = 1, std430) writeonly buffer Output {
 
 shared float partial[64];
 
-// A single workgroup computes softmax over the entire input vector.
 void main() {
   const uint lane = gl_LocalInvocationID.x;
   const uint elementCount = uint(inputValues.values.length());
@@ -32,7 +31,6 @@ void main() {
   }
 
   const float maximum = partial[0];
-  // Every lane must read the maximum before the shared scratch is reused.
   barrier();
 
   float localSum = 0.0;
